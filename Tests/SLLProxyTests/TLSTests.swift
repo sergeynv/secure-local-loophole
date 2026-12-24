@@ -297,6 +297,25 @@ final class TLSTests: XCTestCase {
         XCTAssertEqual(iPad.engine.reauthorizeConnections(), 0, "nothing more to close")
     }
 
+    func testAReauthorizationLeavesTheSetupPortsUnknownCertificatesAlone() throws {
+        let iPad = try Harness().connectTLS(as: certs.iPad)
+        func setup() throws -> Harness {
+            try Harness(service: Harness.service { $0.target = .local(FakeResponder()) }, mode: .optional, sharing: iPad)
+        }
+        let reEnrolling = try setup().connectTLS(as: certs.unenrolled)
+        let enrolledOnSetup = try setup().connectTLS(as: certs.iPad)
+        let anonymous = try setup().connectTLS(as: nil)
+        XCTAssertTrue(reEnrolling.handshakeCompleted)
+        XCTAssertEqual(iPad.registry.count, 4)
+        iPad.authorizer.remove(certs.iPad)
+        XCTAssertEqual(iPad.engine.reauthorizeConnections(), 2, "the removed device's, on both ports")
+        for h in [iPad, reEnrolling, enrolledOnSetup, anonymous] { h.pump() }
+        XCTAssertFalse(iPad.server.isActive)
+        XCTAssertFalse(enrolledOnSetup.server.isActive)
+        XCTAssertTrue(reEnrolling.server.isActive, "a device re-enrolling with an old identity keeps its setup connection")
+        XCTAssertTrue(anonymous.server.isActive)
+    }
+
     // MARK: The handshake deadline
 
     func testTheHandshakeTimesOutAt120Seconds() throws {

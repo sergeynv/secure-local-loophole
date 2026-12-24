@@ -342,6 +342,12 @@ final class TLSHandshakeHandler: ChannelInboundHandler, RemovableChannelHandler 
         }
         connection.identity = .certificate(fingerprint)
         let device = engine.authorizer.authorization(forCertificateSHA256: fingerprint, at: now).authorizedDevice
+        // Removed between the two looks: refused, so that every connection on a required port is a device's, and a
+        // later removal finds it.
+        if device == nil, configuration.clientCertificates == .required {
+            connection.log.event(.handshakeFailed, certificate: fingerprint, reason: ClientCertificateRejection.notEnrolled.rawValue)
+            return false
+        }
         if let id = connection.registryID,
             case .failure(let refusal) = engine.registry.authenticate(id, fingerprint: fingerprint, device: device)
         {

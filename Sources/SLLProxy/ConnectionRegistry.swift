@@ -103,7 +103,12 @@ public final class ConnectionRegistry: Sendable {
     /// list shrinks (a removal; an expiry, checked now and then). Returns how many were closed.
     @discardableResult
     public func reauthorize(using authorizer: any DeviceAuthorizer, at date: Date = Date()) -> Int {
-        let entries = state.withLockedValue { s in s.entries.values.map { ($0.channel, $0.fingerprint) } }
+        // Only connections that are a device's: on the setup port, a certificate the list doesn't know (a device
+        // re-enrolling with its old identity) was never authorized, so a removal elsewhere is no reason to drop it.
+        // Every connection on a required port is a device's: the handshake refuses one that isn't.
+        let entries = state.withLockedValue { s in
+            s.entries.values.filter { $0.device != nil }.map { ($0.channel, $0.fingerprint) }
+        }
         // The device list is asked outside the registry's lock: it has a lock of its own.
         let doomed: [any Channel] = entries.compactMap { channel, fingerprint in
             guard let fingerprint else { return nil }
