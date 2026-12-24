@@ -198,7 +198,7 @@ Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `L
 
 - **Ports close** at once when an interface leaves the trusted network, connections included. They reopen when it returns.
 - **Pinned:** `IP_BOUND_IF` on every listener, read back after the bind. A connection that arrives at another of the Mac's addresses is closed. Never on loopback.
-- **The open-port check** (kept from smgw): before opening a listener, the daemon scans the listening sockets once. It refuses a port that another process holds on `0.0.0.0` or on that address. Its own sockets are recognised by pid. If the scan fails, it retries every 30 s, and only until those openings are done. There's no regular scan.
+- **The open-port check** (kept from smgw): before opening a listener, the daemon scans the listening sockets once, on a thread of its own with a 10 s deadline, takes out the bindings that conflict and says why, then applies the rest. A conflict is another process's TCP listener on that port that takes IPv4 (`tcp4` or dual-stack), bound to `*` or to that address (`::ffff:a.b.c.d` included); UDP and IPv6-only sockets don't count. Its own sockets are recognised by pid. If the scan fails, it retries every 30 s, and only until those openings are done. There's no regular scan.
 - **Switching on a service** needs only the ports listening on `127.0.0.1`: the add form scans once when it opens.
 
 ## 6. Enrollment
@@ -249,7 +249,7 @@ Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `L
 
 1. It needs no Touch ID, and there's no prompt, queue or rate limit to wait on.
 2. The fingerprint leaves the in-memory list first, then `devices.json`.
-3. The daemon closes the device's open connections (`ConnectionRegistry.reauthorize`), idle keep-alives and SSE streams included.
+3. The daemon closes the device's open connections (`ConnectionRegistry.reauthorize`), idle keep-alives, SSE streams and WebSockets included. Only connections that are a device's: a setup connection made with a certificate the list doesn't know (a device re-enrolling with its old identity) stays.
 4. Its next connection fails at the handshake. A request on a connection that slipped through gets 403.
 
 **Expired** device certificates (825 days) are refused the same way; the home page warns 30 days ahead. The profile stays on the device until the user removes it, and does nothing.
@@ -297,10 +297,10 @@ Kept from smgw (`RequestGate.swift`, `ClientCertificatePolicy.swift`), on every 
 | Check | Rule |
 |---|---|
 | Handshake | TLS 1.2 or 1.3, no cap: Safari's sheet works under both (B2). The device-signing issuer is named. The callback accepts only a leaf the device signer issued: valid now, not a CA, EKU `clientAuth`, no SANs, no unknown critical extension. On required ports, the fingerprint must be on the list. 120 s, since Safari holds the handshake while its sheet is up |
-| Device list | Checked again **before every request**, so a revocation takes effect on the next one |
+| Device list | Checked again **before every request**, so a removal takes effect on the next one: "device not enrolled" or "device expired", 403 |
 | Target | Origin-form only. No `CONNECT`, absolute form, `.` or `..` segments, or control characters |
-| `Host` | The connection's local address, on this port; else 421 |
-| `Origin` | When sent, `https://<host>:<port>` |
+| `Host` | The connection's local address, on this port, which is never left out (it would mean 443); else 421 |
+| `Origin` | When sent, `https://<host>:<port>`; not asked of top-level GET and HEAD navigations, nor on the setup listener, whose plain-HTTP page probes HTTPS across origins |
 | `Sec-Fetch-Site` | Cross-site only for top-level GET or HEAD navigations; everything else same-origin, `none`, or absent |
 | WebSocket | Only if the service's switch is on, a GET, and `Origin` its own. Safari sends the device certificate on WebSockets too (B3, B4), so the switch is about the service, not the browser |
 | Headers | Hop-by-hop stripped; the client's `X-Forwarded-*` replaced; no cookie ever set by SLL |
