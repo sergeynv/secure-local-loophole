@@ -260,9 +260,16 @@ public enum SpikeServer {
                     try channel.pipeline.syncOperations.addHandler(WebSocketEcho(page: page))
                 }
             })
+        let pages = PageHandler(page: page, tag: tag)
+        // After a 101 the HTTP handlers leave the pipeline, and so must the pages: they sit ahead of the frame
+        // decoder the upgrader appends, and would get raw WebSocket bytes.
         try sync.configureHTTPServerPipeline(
-            withServerUpgrade: (upgraders: [upgrader], completionHandler: { _ in }), withErrorHandling: true)
-        try sync.addHandler(PageHandler(page: page, tag: tag))
+            withServerUpgrade: (
+                upgraders: [upgrader],
+                completionHandler: { context in context.pipeline.removeHandler(name: PageHandler.name, promise: nil) }
+            ),
+            withErrorHandling: true)
+        try sync.addHandler(pages, name: PageHandler.name)
     }
 }
 
@@ -368,6 +375,8 @@ extension SpikeMaterial {
 final class PageHandler: ChannelInboundHandler, RemovableChannelHandler {
     typealias InboundIn = HTTPServerRequestPart
     typealias OutboundOut = HTTPServerResponsePart
+
+    static let name = "spike.pages"
 
     let page: PageFacts
     let tag: String

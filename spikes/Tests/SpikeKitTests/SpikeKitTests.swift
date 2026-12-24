@@ -304,6 +304,55 @@ final class SpikeKitTests: XCTestCase {
         XCTAssertTrue(try get("/nothing", on: channel).hasPrefix("HTTP/1.1 404"))
     }
 
+    func testWebSocketUpgradeAndEcho() throws {
+        // The test page's HTTP and WebSocket handling, without TLS: the upgrade, then one masked text frame.
+        let spec = try spec(port: SpikePorts.both)
+        let channel = EmbeddedChannel()
+        try SpikeServer.configure(channel, page: PageFacts(spec: spec, ca: material.main, material: material), context: nil, required: true, tag: "test")
+        _ = try? channel.connect(to: try SocketAddress(ipAddress: "10.20.30.40", port: 50000)).wait()
+        try channel.writeInbound(ByteBuffer(string: """
+            GET /ws HTTP/1.1\r\nHost: 10.20.30.15:47280\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+            Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n
+            """))
+        channel.embeddedEventLoop.run()  // the upgrade completes through futures
+        var text = ""
+        while var b = try channel.readOutbound(as: ByteBuffer.self) { text += b.readString(length: b.readableBytes) ?? "" }
+        XCTAssertTrue(text.hasPrefix("HTTP/1.1 101 Switching Protocols"), "got: " + text.debugDescription)
+        XCTAssertTrue(text.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), text)
+        let payload = Array("hello".utf8), mask: [UInt8] = [1, 2, 3, 4]
+        let frame: [UInt8] = [0x81, 0x80 | UInt8(payload.count)] + mask + payload.enumerated().map { $1 ^ mask[$0 % 4] }
+        try channel.writeInbound(ByteBuffer(bytes: frame))
+        channel.embeddedEventLoop.run()
+        XCTAssertThrowsError(try channel.pipeline.syncOperations.context(name: PageHandler.name), "the pages leave with the HTTP handlers")
+        var reply: [UInt8] = []
+        while let b = try channel.readOutbound(as: ByteBuffer.self) { reply += Array(b.readableBytesView) }
+        XCTAssertEqual(reply.first, 0x81, "a text frame back")
+        let body = String(decoding: reply.dropFirst(reply.count > 127 ? 4 : 2), as: UTF8.self)
+        XCTAssertTrue(body.contains("\"echo\":\"hello\""), body)
+    }
+
+    func testServerSentEvents() throws {
+        let spec = try spec(port: SpikePorts.both)
+        let channel = EmbeddedChannel()
+        try SpikeServer.configure(channel, page: PageFacts(spec: spec, ca: material.main, material: material), context: nil, required: true, tag: "test")
+        _ = try? channel.connect(to: try SocketAddress(ipAddress: "10.20.30.40", port: 50000)).wait()
+        try channel.writeInbound(ByteBuffer(string: "GET /events HTTP/1.1\r\nHost: 10.20.30.15:47280\r\n\r\n"))
+        channel.embeddedEventLoop.advanceTime(by: .seconds(4))
+        var text = ""
+        while var b = try channel.readOutbound(as: ByteBuffer.self) { text += b.readString(length: b.readableBytes) ?? "" }
+        XCTAssertTrue(text.contains("Content-Type: text/event-stream"), text)
+        XCTAssertEqual(text.components(separatedBy: "data: ").count - 1, 3, text)
+        XCTAssertTrue(text.hasSuffix("0\r\n\r\n"), "the stream ends, chunked")
+    }
+
+    func testTerminalQRCode() throws {
+        let qr = try XCTUnwrap(TerminalQR.render("http://10.20.30.15:47100/"))
+        let lines = qr.split(separator: "\n")
+        // Version 2 at level M is 25 modules, plus 2 of margin each side, two rows per line.
+        XCTAssertGreaterThanOrEqual(lines.count, 14)
+        XCTAssertTrue(lines.allSatisfy { $0.hasSuffix("\u{1B}[0m") })
+    }
+
     func find(_ needle: [UInt8], in haystack: [UInt8]) -> Int? {
         guard needle.count <= haystack.count else { return nil }
         for i in 0...(haystack.count - needle.count) where haystack[i..<(i + needle.count)].elementsEqual(needle) { return i }

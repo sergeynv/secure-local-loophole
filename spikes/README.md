@@ -8,6 +8,7 @@ All of it is one executable, `sll-spike`, with throwaway keys and certificates. 
 - **Its files** live in `/tmp/sll-spikes` (mode 0700). `sll-spike clean` deletes them; on each device, also remove the "SLL spike" profiles in Settings › General › VPN & Device Management.
 - **Its ports** are 47100, 47280 to 47283, 47291 to 47293, 47380 and 443. They stay clear of 9171, 8443 and the ports a gateway already running on this Mac may use, so the two can run side by side.
 - **Its certificates last 30 days**, so a spike CA that's left trusted on a device soon stops mattering.
+- **Unlike the design, it serves the identity over plain HTTP**, from the profiles page. It's a throwaway identity that only the spike's listeners accept.
 
 | Command | Does | Needs |
 |---|---|---|
@@ -36,7 +37,7 @@ All of it is one executable, `sll-spike`, with throwaway keys and certificates. 
 
 | Check | Result |
 |---|---|
-| `swift test --disable-sandbox`: the certificates, profiles and PKCS#12; TLS 1.2 and 1.3 handshakes in memory, with and without the identity; the device-signing issuer in the TLS 1.2 CertificateRequest; the pages | 15 of 15 pass |
+| `swift test --disable-sandbox`: the certificates, profiles and PKCS#12; TLS 1.2 and 1.3 handshakes in memory, with and without the identity; the device-signing issuer in the TLS 1.2 CertificateRequest; the split listener's certificate; the pages, server-sent events, a WebSocket upgrade and echo; the QR code | 18 of 18 pass |
 | `sll-spike verify` on this Mac (macOS 26.6) | **all 19 cases as the design expects.** A CA naming two /23s accepts a leaf for an address in either, and one naming both. It refuses an address outside both ranges, a public host name, a `.local` name, an IPv6 address, and any leaf that adds one of those to good names. A later subnet's CA can't vouch for the first CA's subnets. A server leaf from the device-signing key is refused even with its issuer trusted, but accepted from the same issuer without its locks. |
 
 Nothing that listens could be run here: the sandbox refuses every listening socket.
