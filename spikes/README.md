@@ -91,19 +91,19 @@ Fill in ✅, ❌ or a short note. The notes' test numbers are in brackets.
 | # | Check | iPad | iPhone | Notes |
 |---|---|---|---|---|
 | A1 | `verify`: 19 of 19 as expected | ✅ here, this Mac | n/a | |
-| A2 | `bind443`: step 1 `EACCES`; 2 bound and pinned; 4 and 5 both bound | | n/a | |
-| A2b | `bind443`: steps 6 and 7 | | n/a | |
-| B1 | [1] A manual CA profile installs and its trust turns on; the identity installs with no password | | | |
-| B2 | [4] The one-tap sheet under TLS 1.3, offering only the spike identity | | | |
-| B2b | The device-signing issuer is named while the device doesn't trust it, and the identity still works | | | |
-| B3 | [3] fetch, SSE and WebSocket carry the certificate on a required port | | | |
-| B4 | [3] The same on the optional port: which of them carried it | | | |
-| B5 | [4] The sheet and the page under TLS 1.2; the Ethernet address under the same CA's second range | | | |
-| B6 | Two CA profiles, each listener presenting its own | | | |
-| B7 | [5] `https://<address>/` with no port, on both interfaces at once, each by its own listener | | | |
-| B8 | [2] Each connection keeps working when the other is unplugged or off | | | |
+| A2 | `bind443`: step 1 `EACCES`; 2 bound and pinned; 4 and 5 both bound | ✅ | n/a | Step 3 `EADDRINUSE` without `SO_REUSEPORT`; 4 and 5 bound, `IP_BOUND_IF` reading each interface's index. Step 8 (from the Mac to itself): no listener took it, as expected over loopback |
+| A2b | `bind443`: steps 6 and 7 | ✅ | n/a | 6 `EADDRINUSE`; 7 bound (unpinned, `IP_BOUND_IF` 0): an app of the same user can join the pair, so the gateway must notice it |
+| B1 | [1] A manual CA profile installs and its trust turns on; the identity installs with no password | ✅ | | On a managed iPad (iPadOS 27.3): the CA's trust toggle is offered beside the managed roots; the identity installed with no password |
+| B2 | [4] The one-tap sheet under TLS 1.3, offering only the spike identity | ✅ | | "Use the certificate 'SLL spike device (Dev iPad)'", Continue, the page over TLS 1.3. No TLS cap needed |
+| B2b | The device-signing issuer is named while the device doesn't trust it, and the identity still works | ✅ | | With the issuer's locks (EKU clientAuth, nothing permitted); `--plain-issuer` not needed |
+| B3 | [3] fetch, SSE and WebSocket carry the certificate on a required port | ✅ | | All three green and naming the certificate, over TLS 1.3 and 1.2 |
+| B4 | [3] The same on the optional port: which of them carried it | ✅ | | All three carried it, the WebSocket included |
+| B5 | [4] The sheet and the page under TLS 1.2; the Ethernet address under the same CA's second range | ✅ | | iOS takes a CA with two IP ranges: the Ethernet address (the second range) was accepted on :47282 |
+| B6 | Two CA profiles, each listener presenting its own | ✅ | | Both split CAs installed and trusted beside the main one; :47380 named its own subnet's CA on each address |
+| B7 | [5] `https://<address>/` with no port, on both interfaces at once, each by its own listener | ❌ | | Wi-Fi address: ✅, by `0.0.0.0:443 on en0`. Ethernet address, from the iPad on the Wi-Fi subnet: never loads; the Mac holds the connections in `SYN_RCVD`. The listener pinned to en8 doesn't scope its SYN-ACK, which leaves by the on-link route of the iPad's subnet (en0) with the Ethernet address as its source, and the network drops it. The per-address listeners on the same address, pinned the same way, work. So the home page stays on 8443, one listener per address |
+| B8 | [2] Each connection keeps working when the other is unplugged or off | | | Not run yet: needs the user at the Mac |
 | B8b | Whether `serve` had to restart after replugging | | | |
-| B9 | The CA refused for a public name, a `.local` name and an outside address | | | |
+| B9 | The CA refused for a public name, a `.local` name and an outside address | ✅ | | "This Connection Is Not Private" on :47291, :47292 and :47293, while the CA's good leaf is accepted everywhere |
 
 ## What a failure means
 
