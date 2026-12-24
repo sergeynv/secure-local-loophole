@@ -1,0 +1,210 @@
+# Secure Localhost Loophole: plan
+
+Captured 2026-12-24. The implementation in agent-sized steps, built from the bottom up, since SLL is a new codebase. Each step names what it ports from smgw (`main` at `91cd15e`; [DESIGN.md](DESIGN.md) section 14 has the file list), its tests, and when it's done.
+
+**Order.** The notes' section 8 order assumed changing smgw in place. Here:
+- its "split the CA and the device-signing key" is step 2;
+- "on/off services" is step 5;
+- "Touch ID only for enrollment" is step 7;
+- "the sockets pop-up, no developer mode" is step 8;
+- "simplify the build and install" is step 10;
+- the docs are step 12;
+- the rename has no step: the codebase starts with its name.
+
+**Rules for every step:**
+- Swift 6.2 tools, macOS 26, strict concurrency. Build and test with `swift build --disable-sandbox` and `swift test --disable-sandbox`.
+- **No test binds a socket**: EmbeddedChannels and fakes, as smgw's tests do. Anything that needs a socket goes into `loophole selftest --sockets` (step 9), which the user runs.
+- Commits are small, unsigned, on `main`, with titles starting `sll: `.
+- Generic wording in the repo: sample data from private and documentation ranges, "Home Wi-Fi", "My iPad".
+- A step changes [DESIGN.md](DESIGN.md) where it decides something new.
+
+## Step 0. The device spikes
+
+**The user** runs [spikes/README.md](../spikes/README.md) at the office, with Wi-Fi and Ethernet both connected, and fills in its results table.
+
+| Result | Decides |
+|---|---|
+| B1 or B9 fails | **Stop**: the design doesn't work on these devices, or the CA could vouch for too much |
+| B2 fails under 1.3 only | Cap TLS at 1.2 in step 4 |
+| B2b: identity offered only with `--plain-issuer` | Drop the issuer's locks in step 2 |
+| B3 and B4: no certificate on WebSockets | WebSocket stays a per-service switch, off by default, and the README says why |
+| B5 fails | One CA per subnet becomes the rule in step 6, not one CA for a trust step |
+| A2 or B7 fails | Home on 8443 in steps 3 and 9 |
+| B8: `serve` had to restart after replugging | Step 5 reopens listeners when an interface's index changes |
+
+**Done when** the table is filled in and each failure's consequence is written into DESIGN.md.
+
+## Step 1. Core types and the config files (`SLLCore`)
+
+- **Port:** `IPv4`, `Fingerprint`, `Identifiers` and `InterfaceLabel` without VPN, with their tests. Also smgw's `StateFiles` read and atomic-write helpers (lines 66-127).
+- **New:** `Config` (host label, rules, services, CAs in use with their ranges and number, home port), `DeviceList`, and the files of DESIGN.md section 12. Strict decoding: an unknown field or a bad value refuses the whole file.
+- **Tests:**
+  - round trips;
+  - strict decoding;
+  - writes are atomic and 0600, in a 0700 folder;
+  - a fresh state is valid and holds no rule, no CA and no device.
+- **Done when** they pass and nothing reads, signs or verifies a signature.
+
+## Step 2. Certificates and the CA set (`SLLCerts`)
+
+- **Port:**
+  - `PKCS12`, `SpawnedTool` and `CertificateDetails` as they are;
+  - `Profiles`, with each CA's own identifier;
+  - `DeviceIdentity`, issued by the device signer;
+  - the templates from `spikes/SpikeKit/Templates.swift`, with the design's validity (10 years, 397 days, 825 days).
+- **New:**
+  - `SigningKey`, a protocol: software keys in tests, the Secure Enclave in step 5;
+  - `CASet`: the CAs and their ranges, `covering(address)`, and the planner. A trust step's subnets become reuse, one new CA, or refused. Replace and remove are explicit;
+  - `ServerCertificates`: one per CA, with DESIGN.md section 3's reissue rules and last-seen times;
+  - `DeviceSigner`: the issuer certificate with its locks, issuing device identities.
+- **Tests:**
+  - every row of DESIGN.md section 4's case table, and its invariant that no address is covered by two CAs;
+  - the reissue table, event by event, on a virtual clock;
+  - the templates' extensions;
+  - **the `security verify-cert` matrix of `sll-spike verify`, as a test** (it needs no socket);
+  - the PKCS#12 holds only the device certificate;
+  - port smgw's `CANameListTests`: the device signer named in the CertificateRequest while the server certificate comes from a server CA, under TLS 1.2 and 1.3, required and optional.
+- **Done when** they pass, the 19 cases included.
+
+## Step 3. The network (`SLLNet`)
+
+- **Port as they are:** `IPConfigSummary`, `HardwarePorts`, `PCBList`, `Subprocess`, `SystemNetworkSource`, `ListenerSet`, and the fixtures.
+- **Adapt:**
+  - `NetworkClassifier` and `NetworkWatcher`: no VPN; a 60 s poll;
+  - `ListenerPlan`: a binding has a bind address and an expected local address. A pinned `0.0.0.0` is keyed by interface, and allowed only for home on 443;
+  - `NIOListenerFactory`: it compares the expected address, and sets `SO_REUSEPORT` for the pair;
+  - `SocketOptions`;
+  - `ListeningSockets`, for the open-port check: its own sockets known by pid, its own pinned `*.443` pair, and another app's `*.443` or `<address>:443` as a conflict.
+- **Tests:**
+  - the classifier over the fixtures;
+  - the plan: two pinned `0.0.0.0:443` on two interfaces allowed, any other `0.0.0.0` refused, loopback refused;
+  - the socket table with its own pid, an unpinned `*.443` and a specific `:443`.
+- **Done when** they pass and match step 0's answer on 443.
+
+## Step 4. The engine (`SLLProxy`)
+
+- **Port as they are:** `GatewayHandler`, `RelayHandler`, `HeaderRewriter`, `Upstream`, `ConnectionRegistry`, `ConnectionState`, `DeviceAuthorizer`, `Configuration`, `GatewayPages`, `ProxyLog`.
+- **Adapt:**
+  - `GatewayEngine`: the trust root and the client check are the device signer's; each listener has its CA's server certificate; the TLS cap is as step 0 decides;
+  - `ClientCertificatePolicy`;
+  - `RequestGate`: `Origin` at 443;
+  - drop `SourceFilter`, the path blocklist and read-only.
+- **Tests:** port `ProxyTests`, `StreamingTests`, `TLSTests` and `UnitTests`, and add:
+  - a certificate from a server CA refused as a client's;
+  - one signed by the device signer but not on the list, refused;
+  - a revocation mid-connection closes it, keep-alive and SSE included;
+  - `Origin: https://a` accepted on 443;
+  - WebSocket only with the switch on.
+- **Done when** they pass.
+
+## Step 5. The daemon's core (`SLLDaemon`)
+
+- **Port:** `Gateway`, without the signed state, the approver or dev mode:
+  - "no CA" is a normal state;
+  - each CA's certificate is ensured before its listeners open;
+  - failed scans and issuances are retried every 30 s, until they succeed.
+- **Also port:** `GatewayLog`, `Paths`, `Serve` (no socket loop), `Status`, `CLI` (`serve`, `status`, `version`, `keys`), `Adapters`.
+- **Keys:** `CAKey` becomes one keychain item per key, service `local.secure-local-loophole`.
+- **Tests,** with the environment injected (fakes for the network, the factory, the keys and the clock):
+  - a fresh start opens nothing and says "trust a network";
+  - with a CA and a service on: a listener on each trusted address, presenting its CA's certificate;
+  - unplugging Ethernet closes its listeners and reissues nothing;
+  - a new address in the ranges reissues once;
+  - removing a device closes its connections at once;
+  - a failed scan is retried, and only while it's needed.
+- **Done when** they pass, and DESIGN.md sections 5 and 7 hold as written.
+
+## Step 6. Trusting networks and the CA actions
+
+- **New** (`SLLDaemon` and the API's request types): the proposal, the trust step's confirmation (409 if the subnets changed), removing a rule, replacing CAs, removing a CA.
+- **Tests:**
+  - Wi-Fi and Ethernet in two subnets, trusted together: one CA, both ranges;
+  - a later rule inside it: reused;
+  - another subnet: a second CA;
+  - a wider subnet around a CA's: refused, with replace offered;
+  - replace: the old CAs retired, the new one's certificate issued, the page's warning;
+  - no path that retires or replaces a CA silently;
+  - the proposal lists the services that will open.
+- **Done when** they pass.
+
+## Step 7. Enrollment
+
+- **Port:**
+  - the setup app `loophole-setup`: `QRCode`, `SetupWindow` (no revoke, no changes panel), an `LAContext` gate (from `SecureEnclaveSigner`: no biometry-only, reuse 0, the error mapping), and a four-message protocol (from `Protocol` and `ApproverClient`);
+  - `SetupResponder` and `EnrollmentSetup`, with the CA covering the QR's address, no signer and no code-derived key;
+  - `web/device/`, the setup page showing the CA's ranges;
+  - `SetupHandoff`.
+- **The enroll page** offers the other CAs' profiles over HTTPS.
+- **Tests,** in memory, end to end with a fake app:
+  - the plain page and the right CA's profile;
+  - the probe;
+  - a wrong code, a used one, an expired one, and 5 wrong ones;
+  - the profile served once;
+  - the device list written;
+  - the setup closed when the network goes;
+  - the code never in any answer or log.
+- **Done when** they pass and a setup runs in memory from start to "enrolled".
+
+## Step 8. The admin page and its API (`SLLAdmin`, `web/ui`)
+
+- **Port:**
+  - `LocalUIServer` and `PeerLookup`, the peer now checked on every request;
+  - `LocalUI`, with DESIGN.md section 8's routes and the state's generation `ETag`;
+  - `PortsView`, as `/api/v1/sockets`;
+  - `CertificatesView`;
+  - `web/ui`: lib, models, the sockets tree in a pop-up, the expose and certificate dialogs, networks and CAs, devices;
+  - a small `web/api/v1` schema and routes, the fixtures and the contract tests on both sides;
+  - `web/tools/shot`.
+- **Tests:**
+  - Swift: the guards (Host, loopback, another user's process, CSRF, Origin); every route against the schema; the state unchanged until the generation moves;
+  - node with happy-dom: the page over every state fixture; the pop-up scans only while it's open.
+- **Done when** both sides pass, the shot tool renders every state, and nothing listens on 9173.
+
+## Step 9. The home page and the self-test
+
+- **Port:**
+  - `HomeResponder`: on 443, or 8443 as step 0 decides; links at the host the device used; every CA's profile over HTTPS;
+  - `Selftest`: the pinned pair on 443, `IP_BOUND_IF` read back, and the device signer named under TLS 1.3 and 1.2, checked with `openssl s_client`;
+  - `loophole selftest --sockets`, for the user.
+- **Tests:** the page in memory: links, the device's expiry warning, the CA downloads.
+- **Done when** they pass, and `selftest --sockets` passes on the user's Mac.
+
+## Step 10. Install and uninstall
+
+- **Port, cut down:** `scripts/install.sh` and `uninstall.sh`, with DESIGN.md section 11's steps; parts of `lib/install-common.sh`; `test-install-scripts.sh`; the LaunchAgent plist and the app's `Info.plist`.
+- **Tests:** dry runs in fake roots:
+  - builds as the user;
+  - `sudo` only to copy, and for the plist and the firewall;
+  - root-owned files;
+  - uncommitted files warned about, not refused;
+  - `loophole keys` run as the user;
+  - uninstall removes the keychain items under the service.
+- **Done when** the dry runs pass, and the user's first real install answers `loophole status`.
+
+## Step 11. On the devices: the notes' "done when"
+
+The user checks each item on the real iPad and iPhone:
+
+| Item | How |
+|---|---|
+| An enrolled iPad opens an exposed page at both the Ethernet and the Wi-Fi address | Both bookmarks |
+| Unplugging Ethernet leaves Wi-Fi working, with no new server certificate | The log: no "issued" line |
+| A new address in a trusted subnet works without touching the iPad | Renew the DHCP lease, or another desk |
+| A device without an enrolled certificate reaches nothing | A device with no identity |
+| A certificate signed by the device-signing key but not on the list is refused | `selftest`, or a removed device |
+| A removed device is refused at once and its connections drop, with no Touch ID | A page that streams, then Remove |
+| The CA can't vouch for an address outside its subnets or any usable host name, on iOS | spike B9, and the CA's details |
+| The device-signing key can't make a certificate a device accepts for a server | spike A1, case 15 |
+| Leaving the trusted network closes every port | `lsof -nP -iTCP -sTCP:LISTEN` after switching Wi-Fi off |
+| A fresh install has no CA; trusting the office's Wi-Fi and Ethernet together makes one, naming both subnets; a later rule in them reuses it | The page and its CA list |
+| With the sockets pop-up closed, no regular socket scan; a port already open on every address is still refused | The log, and a test app on `0.0.0.0` |
+| The home page opens at `https://<address>/` on both connections, lists every service that's on, doesn't answer on an untrusted network; the daemon isn't root; 9171 isn't reachable from the network | The iPad; `ps`; another machine |
+| Nothing listens on 9173; no code supports the old CA or records | `lsof`; `git grep` |
+| The build runs as the user; `sudo` only puts files in place and adds the firewall entry | The install's output |
+| Every Swift, web and installer test passes | `swift test`, `npm test`, the dry runs |
+
+**Done when** every item is ticked.
+
+## Step 12. The docs in line
+
+README: the install section for real. DESIGN.md: the spikes' and step 11's results, nothing pending left. spikes/: keep it as the record, or remove it once its results are in DESIGN.md, as the user prefers.
