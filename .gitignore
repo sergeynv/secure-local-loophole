@@ -1,0 +1,11 @@
+# SwiftPM's build products and caches; Xcode's, if the package is opened there.
+.build/
+.swiftpm/
+*.xcodeproj
+xcuserdata/
+DerivedData/
+
+# The web side's dev tools, once there is a web side.
+web/node_modules/
+
+.DS_Store
