@@ -1,0 +1,116 @@
+# Secure Localhost Loophole
+
+Open the pages running on your Mac's `localhost` from your own iPad and iPhone, and from nothing else.
+
+Secure Localhost Loophole (SLL) is a small macOS daemon. It puts HTTPS and per-device certificates in front of plain HTTP services on `127.0.0.1`. And yes, the abbreviation is deliberate: it brings TLS to places that never had it.
+
+> **Status: design.** This README describes the finished app. What exists so far is the design ([docs/DESIGN.md](docs/DESIGN.md)), the plan ([docs/PLAN.md](docs/PLAN.md)) and the device spikes that check the platform first ([spikes/README.md](spikes/README.md)).
+
+## Why
+
+Many useful tools are just a web page on `localhost`: a dashboard, or a viewer for a tool's logs. They have no encryption and no login, because only the Mac itself can reach them.
+
+That stops working when you want to read the same page on an iPad in a meeting room. Binding the service to the network would show it to everyone there. A mesh VPN would solve it, but it isn't an option on devices that already depend on a work VPN.
+
+SLL opens a narrow way through. The service stays on `localhost`, unchanged, and only devices you've enrolled can reach it.
+
+## What it does
+
+- **Exposes the services you choose.** Each one is simply on or off.
+- **Lets in only your devices.** A device without an enrolled certificate gets nothing.
+- **Works only on networks you trust.** Ports close when the Mac leaves the network, and reopen when it's back.
+- **Follows the Mac around.** A service answers on every trusted connection, so unplugging Ethernet and moving to Wi-Fi needs no changes.
+- **Revokes at once.** Remove a device and its next request is refused.
+
+## How it works
+
+```text
+ iPad or iPhone                     Mac
+ ┌──────────────┐   HTTPS, both     ┌─────────────────────┐   plain HTTP   ┌────────────────┐
+ │ Safari       │   sides show a    │ SLL                 │                │ your service   │
+ │ + its own    │ ────────────────► │ 192.168.1.20:4280   │ ─────────────► │ 127.0.0.1:4280 │
+ │   certificate│   certificate     │ checks the device   │                │ (unchanged)    │
+ └──────────────┘                   └─────────────────────┘                └────────────────┘
+```
+
+When you switch on a service on port 4280, SLL listens on the same port at the Mac's addresses on the trusted networks. For each connection:
+
+1. The Mac proves who it is with its server certificate.
+2. The device proves who it is with its own certificate.
+3. On every request, SLL looks up that certificate's fingerprint in its list of enrolled devices.
+4. If it's listed, the request goes to the service on `127.0.0.1`. If not, it's refused.
+
+### The certificates
+
+| Piece | What it's for |
+|---|---|
+| **Certificate authority (CA)** | Signs the Mac's server certificate. Your devices trust it, so it's limited to the subnets of the networks you trusted, and to no host name: it can't vouch for anything else |
+| **Server certificate** | Proves the Mac to your devices. One per CA, naming the Mac's addresses in that CA's subnets. It's reissued when a new address appears, not when one goes away, and devices don't notice |
+| **Device-signing key** | Signs the certificates given to your devices. It's separate from the CAs, and devices never trust it, so it can't be used to impersonate a server |
+| **Device certificates** | One per device. Each proves that device to the Mac |
+| **Device list** | The fingerprints of enrolled devices. This list decides who gets in; a valid signature alone isn't enough |
+
+The CA keys and the device-signing key are kept in the Mac's Secure Enclave.
+
+## Trusting a network
+
+A fresh install trusts no network and has no CA. You trust networks from the page on `localhost:9171`:
+
+1. Connect everything you'll use there: Wi-Fi and Ethernet, say.
+2. Choose **Trust networks**. The page lists each connection with what the Mac reads from it (the Wi-Fi's name and security, the router, the subnet) and shows the subnets the new CA will name.
+3. Confirm. One CA now names all those subnets, so each device installs a single CA profile.
+
+A network you trust later in a subnet that a CA already names uses that CA. One in a new subnet, another floor's Wi-Fi say, gets a new CA, and each device installs one more profile, over HTTPS from the home page. To fold several CAs into one, replace them explicitly; every device then installs the new profile. Nothing replaces a CA on its own.
+
+## Enrolling a device
+
+You do this once per device, with both on a trusted network.
+
+1. On the Mac, start a device setup and confirm with Touch ID. A QR code appears.
+2. Scan it with the device's camera, and install the CA profile from the page that opens.
+3. **Compare the CA's fingerprint on the device with the one on the Mac.** This first download is plain HTTP, and the comparison is what rules out a swapped certificate.
+4. Turn on trust for the CA in Settings.
+5. Back on the page, download and install the device's own certificate. This step is over HTTPS, and so is any other CA's profile it offers.
+
+The Mac creates the device's key, sends it once and doesn't keep a copy.
+
+Safari asks to use the certificate the first time you open each address and port, then remembers your answer.
+
+## Every day
+
+Bookmark `https://<the Mac's address>/`. That's the home page: it lists every service that's on, and it needs your device's certificate like every other port.
+
+## What a service needs
+
+- It speaks plain HTTP on `127.0.0.1`.
+- It isn't already listening on every network interface.
+- Its pages don't hard-code `http://localhost:…` links, which would point at the iPad itself.
+- Its page and API share one port.
+
+## Security
+
+SLL is built to keep out **other people on the same network**. Without an enrolled device certificate, they can't get past the connection setup.
+
+It is not built to stop:
+
+- **Malware running as you on the Mac.** It can already read your local services directly.
+- **Someone holding your unlocked device.** Remove the device. Removing never needs Touch ID and is never delayed.
+- **One exposed service snooping on another.** Browsers share cookies between ports on the same address, so expose only tools you trust.
+
+## Limits
+
+- **Web pages only.** SSH and other non-HTTP protocols won't work.
+- **Trusted subnets only.** On a subnet no CA names, the Mac needs a new CA, and each device installs its profile. The device certificates stay valid.
+- **Addresses, not names.** Bookmarks use the Mac's IP address, so Ethernet and Wi-Fi each need their own, and a bookmark breaks if that address changes.
+- **WebSockets depend on Safari** sending the device certificate for them. Pages that update by polling or server-sent events use ordinary requests.
+
+## Install
+
+*Not written yet: [docs/PLAN.md](docs/PLAN.md), step 10.* It will build as you, with the normal toolchain, and use `sudo` only to put the files in place:
+
+```sh
+scripts/install.sh            # build, sign, install, start
+scripts/uninstall.sh --purge  # and remove its state; then remove the profiles on each device
+```
+
+**If you used its predecessor, secure-mac-gateway:** first run `/usr/local/bin/smgw-uninstall --purge`, and on each device remove both of its profiles in Settings › General › VPN & Device Management. Its CA can vouch for every private address range, so it shouldn't stay trusted.
