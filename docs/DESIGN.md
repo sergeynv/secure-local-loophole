@@ -339,6 +339,8 @@ Limits, also kept: 64 KiB of headers, 100 fields; 512 connections, 128 per devic
 
 `~/Library/Application Support/secure-local-loophole/`, mode 0700. Files are 0600, written atomically (a temp file, then `rename`), and unsigned. Each part is independent: replacing a CA touches only `cas/`.
 
+**Read strictly.** Each JSON file names its format (`sll/config/1`, `sll/devices/1`, `sll/addresses/1`). A field this version doesn't know, anywhere in a file, or a value that doesn't decode or validate, refuses the whole file, and nothing opens on it.
+
 | Path | Holds |
 |---|---|
 | `config.json` | The host label, the rules, the services, the home port, the CAs in use (id, ranges, retired or not), the next CA number |
@@ -378,7 +380,7 @@ K: copied nearly verbatim. A: copied and changed. N: new.
 
 | SLL | From smgw | |
 |---|---|---|
-| `SLLCore` | `IPv4`, `Fingerprint`, `Identifiers`, `InterfaceLabel` | K |
+| `SLLCore` | `IPv4`, `Fingerprint`, `Identifiers`, `InterfaceLabel`, `DedicatedThread` (from `SMGApprove`, at `37d8c24`), the read and write helpers of `StateFiles` | K |
 | | `NetworkTrust` (no VPN), `Policy` → `Config` (no version chain, signature, `revoked` or pinned CA), `PolicyValidation` → `Ports` and the rule checks, `Exposure` (on/off × trusted interfaces), `DeviceRegistry` (the lookup, unsigned), `Enrollment` (the code only) | A |
 | | The CA plan: a trust step → reuse, new or refused | N |
 | `SLLCerts` | `PKCS12`, `SpawnedTool`, `CertificateDetails` | K |

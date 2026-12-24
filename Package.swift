@@ -1,9 +1,8 @@
 // swift-tools-version: 6.2
 // Secure Localhost Loophole (SLL). See README.md, docs/DESIGN.md and docs/PLAN.md.
 //
-// For now the package holds only the device spikes (spikes/README.md): throwaway tools that check the platform
-// behaviour the design depends on, before any product code is written. The product's targets arrive with
-// docs/PLAN.md, step by step.
+// The product's libraries (docs/DESIGN.md 2), which arrive with docs/PLAN.md step by step, and the device spikes
+// (spikes/README.md): throwaway tools that checked the platform first. The product never depends on the spikes.
 
 import PackageDescription
 
@@ -37,6 +36,16 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-asn1.git", from: "1.0.0"),
     ],
     targets: [
+        // The core types, the config files and the state on disk (docs/PLAN.md step 1). No certificates, no sockets.
+        .target(
+            name: "SLLCore",
+            dependencies: [.product(name: "Crypto", package: "swift-crypto")]
+        ),
+        .testTarget(
+            name: "SLLCoreTests",
+            dependencies: ["SLLCore", .product(name: "Crypto", package: "swift-crypto")]
+        ),
+
         // What the spikes share: throwaway certificates and profiles, the Mac's interfaces, the TLS listeners.
         .target(
             name: "SpikeKit",
