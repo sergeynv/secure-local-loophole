@@ -1,6 +1,6 @@
 # Secure Localhost Loophole: plan
 
-Captured 2026-12-24. The implementation in agent-sized steps, built from the bottom up, since SLL is a new codebase. Each step names what it ports from smgw (`main` at `91cd15e`; [DESIGN.md](DESIGN.md) section 14 has the file list), its tests, and when it's done.
+Captured 2026-12-24. The implementation in agent-sized steps, built from the bottom up, since SLL is a new codebase. Each step names what it ports from smgw (`main` at `37d8c24`; [DESIGN.md](DESIGN.md) section 14 has the file list), its tests, and when it's done. Port from `37d8c24`, not `91cd15e`: it bounds every blocking call (`DedicatedThread`, deadlines), reads a child's pipes to EOF, bounds the local API's answers, and starts the peer lookup at a request's head.
 
 **Order.** The notes' section 8 order assumed changing smgw in place. Here:
 - its "split the CA and the device-signing key" is step 2;
@@ -18,21 +18,16 @@ Captured 2026-12-24. The implementation in agent-sized steps, built from the bot
 - Generic wording in the repo: sample data from private and documentation ranges, "Home Wi-Fi", "My iPad".
 - A step changes [DESIGN.md](DESIGN.md) where it decides something new.
 
-## Step 0. The device spikes
+## Step 0. The device spikes: done
 
-**The user** runs [spikes/README.md](../spikes/README.md) at the office, with Wi-Fi and Ethernet both connected, and fills in its results table.
+**The user** ran [spikes/README.md](../spikes/README.md) on 2026-12-24 on a managed iPad (iPadOS 27.3), Wi-Fi and Ethernet both connected. Its results table has the details; DESIGN.md has the consequences.
 
-| Result | Decides |
+| Result | Decided |
 |---|---|
-| B1 or B9 fails | **Stop**: the design doesn't work on these devices, or the CA could vouch for too much |
-| B2 fails under 1.3 only | Cap TLS at 1.2 in step 4 |
-| B2b: identity offered only with `--plain-issuer` | Drop the issuer's locks in step 2 |
-| B3 and B4: no certificate on WebSockets | WebSocket stays a per-service switch, off by default, and the README says why |
-| B5 fails | One CA per subnet becomes the rule in step 6, not one CA for a trust step |
-| A2 or B7 fails | Home on 8443 in steps 3 and 9 |
-| B8: `serve` had to restart after replugging | Step 5 reopens listeners when an interface's index changes |
-
-**Done when** the table is filled in and each failure's consequence is written into DESIGN.md.
+| A2 passes, B7 fails: the pinned `0.0.0.0:443` pair binds, but its Ethernet listener never answers a device on the Wi-Fi subnet (`SYN_RCVD`) | **Home on 8443**, one listener per address, like every service. No 443 machinery |
+| B1 to B6 and B9 pass | No TLS cap. The issuer keeps its locks. A CA names several ranges, and several CAs coexist |
+| B3 and B4: WebSockets carry the device certificate | WebSockets work; each service keeps its WebSocket switch |
+| B8 (unplugging) and B10 (the iPhone) | Not run yet. B8 failing would make step 5 reopen listeners when an interface's index changes |
 
 ## Step 1. Core types and the config files (`SLLCore`)
 
@@ -69,31 +64,29 @@ Captured 2026-12-24. The implementation in agent-sized steps, built from the bot
 ## Step 3. The network (`SLLNet`)
 
 - **Port as they are:** `IPConfigSummary`, `HardwarePorts`, `PCBList`, `Subprocess`, `SystemNetworkSource`, `ListenerSet`, and the fixtures.
+- **Also port as they are:** `SocketOptions` and `NIOListenerFactory`: one listener per address, pinned, its local address compared on every accept.
 - **Adapt:**
   - `NetworkClassifier` and `NetworkWatcher`: no VPN; a 60 s poll;
-  - `ListenerPlan`: a binding has a bind address and an expected local address. A pinned `0.0.0.0` is keyed by interface, and allowed only for home on 443;
-  - `NIOListenerFactory`: it compares the expected address, and sets `SO_REUSEPORT` for the pair;
-  - `SocketOptions`;
-  - `ListeningSockets`, for the open-port check: its own sockets known by pid, its own pinned `*.443` pair, and another app's `*.443` or `<address>:443` as a conflict.
+  - `ListenerPlan`: bindings without a source filter; `0.0.0.0`, loopback and link-local refused;
+  - `ListeningSockets`, for the open-port check: its own sockets known by pid, and another process's `*.<port>` or `<address>:<port>` as a conflict.
 - **Tests:**
   - the classifier over the fixtures;
-  - the plan: two pinned `0.0.0.0:443` on two interfaces allowed, any other `0.0.0.0` refused, loopback refused;
-  - the socket table with its own pid, an unpinned `*.443` and a specific `:443`.
-- **Done when** they pass and match step 0's answer on 443.
+  - the plan: `0.0.0.0` refused, loopback refused, a port wanted twice on one address refused;
+  - the socket table with its own pid, another process's wildcard and its specific address.
+- **Done when** they pass.
 
 ## Step 4. The engine (`SLLProxy`)
 
 - **Port as they are:** `GatewayHandler`, `RelayHandler`, `HeaderRewriter`, `Upstream`, `ConnectionRegistry`, `ConnectionState`, `DeviceAuthorizer`, `Configuration`, `GatewayPages`, `ProxyLog`.
 - **Adapt:**
-  - `GatewayEngine`: the trust root and the client check are the device signer's; each listener has its CA's server certificate; the TLS cap is as step 0 decides;
+  - `GatewayEngine`: the trust root and the client check are the device signer's; each listener has its CA's server certificate; no TLS cap;
   - `ClientCertificatePolicy`;
-  - `RequestGate`: `Origin` at 443;
+  - `RequestGate`: no path blocklist, no read-only;
   - drop `SourceFilter`, the path blocklist and read-only.
 - **Tests:** port `ProxyTests`, `StreamingTests`, `TLSTests` and `UnitTests`, and add:
   - a certificate from a server CA refused as a client's;
   - one signed by the device signer but not on the list, refused;
   - a revocation mid-connection closes it, keep-alive and SSE included;
-  - `Origin: https://a` accepted on 443;
   - WebSocket only with the switch on.
 - **Done when** they pass.
 
@@ -132,7 +125,7 @@ Captured 2026-12-24. The implementation in agent-sized steps, built from the bot
 - **Port:**
   - the setup app `loophole-setup`: `QRCode`, `SetupWindow` (no revoke, no changes panel), an `LAContext` gate (from `SecureEnclaveSigner`: no biometry-only, reuse 0, the error mapping), and a four-message protocol (from `Protocol` and `ApproverClient`);
   - `SetupResponder` and `EnrollmentSetup`, with the CA covering the QR's address, no signer and no code-derived key;
-  - `web/device/`, the setup page showing the CA's ranges;
+  - `web/device/`, the setup page showing the CA's ranges, and the enroll page asking for the device's name;
   - `SetupHandoff`.
 - **The enroll page** offers the other CAs' profiles over HTTPS.
 - **Tests,** in memory, end to end with a fake app:
@@ -163,8 +156,8 @@ Captured 2026-12-24. The implementation in agent-sized steps, built from the bot
 ## Step 9. The home page and the self-test
 
 - **Port:**
-  - `HomeResponder`: on 443, or 8443 as step 0 decides; links at the host the device used; every CA's profile over HTTPS;
-  - `Selftest`: the pinned pair on 443, `IP_BOUND_IF` read back, and the device signer named under TLS 1.3 and 1.2, checked with `openssl s_client`;
+  - `HomeResponder`: on 8443, at each trusted address; links at the host the device used; every CA's profile over HTTPS;
+  - `Selftest`: `IP_BOUND_IF` read back, and the device signer named under TLS 1.3 and 1.2, checked with `openssl s_client`;
   - `loophole selftest --sockets`, for the user.
 - **Tests:** the page in memory: links, the device's expiry warning, the CA downloads.
 - **Done when** they pass, and `selftest --sockets` passes on the user's Mac.
@@ -198,7 +191,7 @@ The user checks each item on the real iPad and iPhone:
 | Leaving the trusted network closes every port | `lsof -nP -iTCP -sTCP:LISTEN` after switching Wi-Fi off |
 | A fresh install has no CA; trusting the office's Wi-Fi and Ethernet together makes one, naming both subnets; a later rule in them reuses it | The page and its CA list |
 | With the sockets pop-up closed, no regular socket scan; a port already open on every address is still refused | The log, and a test app on `0.0.0.0` |
-| The home page opens at `https://<address>/` on both connections, lists every service that's on, doesn't answer on an untrusted network; the daemon isn't root; 9171 isn't reachable from the network | The iPad; `ps`; another machine |
+| The home page opens at `https://<address>:8443/` on both connections, lists every service that's on, doesn't answer on an untrusted network; the daemon isn't root; 9171 isn't reachable from the network | The iPad; `ps`; another machine |
 | Nothing listens on 9173; no code supports the old CA or records | `lsof`; `git grep` |
 | The build runs as the user; `sudo` only puts files in place and adds the firewall entry | The install's output |
 | Every Swift, web and installer test passes | `swift test`, `npm test`, the dry runs |
@@ -207,4 +200,4 @@ The user checks each item on the real iPad and iPhone:
 
 ## Step 12. The docs in line
 
-README: the install section for real. DESIGN.md: the spikes' and step 11's results, nothing pending left. spikes/: keep it as the record, or remove it once its results are in DESIGN.md, as the user prefers.
+README: the install section for real. DESIGN.md: B8's, B10's and step 11's results, nothing pending left. spikes/ stays, as the record.

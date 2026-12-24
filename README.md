@@ -78,7 +78,7 @@ Safari asks to use the certificate the first time you open each address and port
 
 ## Every day
 
-Bookmark `https://<the Mac's address>/`. That's the home page: it lists every service that's on, and it needs your device's certificate like every other port.
+Bookmark `https://<the Mac's address>:8443/`. That's the home page: it lists every service that's on, and it needs your device's certificate like every other port.
 
 ## What a service needs
 
@@ -102,7 +102,7 @@ It is not built to stop:
 - **Web pages only.** SSH and other non-HTTP protocols won't work.
 - **Trusted subnets only.** On a subnet no CA names, the Mac needs a new CA, and each device installs its profile. The device certificates stay valid.
 - **Addresses, not names.** Bookmarks use the Mac's IP address, so Ethernet and Wi-Fi each need their own, and a bookmark breaks if that address changes.
-- **WebSockets depend on Safari** sending the device certificate for them. Pages that update by polling or server-sent events use ordinary requests.
+- **WebSockets only where you allow them.** Safari sends the device certificate on WebSockets too, but each service has its own WebSocket switch, off until you turn it on. Polling and server-sent events need no switch.
 
 ## Install
 
