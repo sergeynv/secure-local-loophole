@@ -1,0 +1,76 @@
+<dictionary> {
+  BSSID : 00:00:00:00:00:00
+  ConnectionID : 57
+  IPv4 : <array> {
+    0 : <dictionary> {
+      Addresses : <array> {
+        0 : 192.168.1.20
+      }
+      ChildServiceID : LINKLOCAL-en0
+      ConfigMethod : DHCP
+      DHCP : <dictionary> {
+        LeaseExpirationTime : 12/23/2026 10:06:41
+        LeaseStartTime : 12/23/2026 09:36:41
+        Packet : op = BOOTREPLY
+htype = 1
+flags = 0x0
+hlen = 6
+hops = 0
+xid = 0xbf8c1b79
+secs = 0
+ciaddr = 192.168.1.20
+yiaddr = 192.168.1.20
+siaddr = 0.0.0.0
+giaddr = 0.0.0.0
+chaddr = 00:00:00:00:00:00
+sname = 
+file = 
+options:
+Options count is 8
+dhcp_message_type (uint8): ACK 0x5
+server_identifier (ip): 192.168.0.1
+lease_time (uint32): 0x708
+subnet_mask (ip): 255.255.255.0
+router (ip_mult): {192.168.1.1}
+domain_name_server (ip_mult): {192.168.7.7, 192.168.8.8}
+domain_name (string): home.arpa
+end (none): 
+
+        State : BOUND
+      }
+      IsPublished : TRUE
+      Router : 192.168.1.1
+      RouterARPVerified : TRUE
+      ServiceID : 417AEE12-4544-4ED5-9399-4A39E32FDABA
+      SubnetMasks : <array> {
+        0 : 255.255.255.0
+      }
+    }
+    1 : <dictionary> {
+      ConfigMethod : LinkLocal
+      IsPublished : TRUE
+      ParentServiceID : 417AEE12-4544-4ED5-9399-4A39E32FDABA
+      ServiceID : LINKLOCAL-en0
+    }
+  }
+  IPv6 : <array> {
+    0 : <dictionary> {
+      ConfigMethod : Automatic
+      DHCPv6 : <dictionary> {
+        Mode : None
+        State : Inactive
+      }
+      IsPublished : FALSE
+      LastFailureStatus : network changed
+      RTADV : <dictionary> {
+        State : Solicit
+      }
+      ServiceID : 417AEE12-4544-4ED5-9399-4A39E32FDABA
+    }
+  }
+  InterfaceType : WiFi
+  LinkStatusActive : TRUE
+  NetworkID : 00000000-0000-0000-0000-000000000000
+  SSID : Home Wi-Fi
+  Security : WPA2_PSK
+}

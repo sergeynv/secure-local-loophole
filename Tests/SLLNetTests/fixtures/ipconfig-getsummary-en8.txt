@@ -1,0 +1,72 @@
+<dictionary> {
+  IPv4 : <array> {
+    0 : <dictionary> {
+      Addresses : <array> {
+        0 : 192.168.2.20
+      }
+      ChildServiceID : LINKLOCAL-en8
+      ConfigMethod : DHCP
+      DHCP : <dictionary> {
+        LeaseExpirationTime : 12/24/2026 03:36:23
+        LeaseStartTime : 12/23/2026 03:36:23
+        Packet : op = BOOTREPLY
+htype = 1
+flags = 0x0
+hlen = 6
+hops = 0
+xid = 0x8695ce56
+secs = 0
+ciaddr = 192.168.2.20
+yiaddr = 192.168.2.20
+siaddr = 0.0.0.0
+giaddr = 0.0.0.0
+chaddr = 00:00:00:00:00:00
+sname = 
+file = 
+options:
+Options count is 9
+dhcp_message_type (uint8): ACK 0x5
+server_identifier (ip): 192.168.0.1
+lease_time (uint32): 0x15180
+subnet_mask (ip): 255.255.255.0
+router (ip_mult): {192.168.2.1}
+domain_name_server (ip_mult): {192.168.7.7, 192.168.8.8}
+domain_name (string): home.arpa
+ldap_url (string): ldap://ldap.home.arpa:389/cn=config,dc=home,dc=arpa
+end (none): 
+
+        State : BOUND
+      }
+      IsPublished : TRUE
+      Router : 192.168.2.1
+      RouterARPVerified : TRUE
+      ServiceID : 02638C8C-2C85-409D-9484-CCA970087277
+      SubnetMasks : <array> {
+        0 : 255.255.255.0
+      }
+    }
+    1 : <dictionary> {
+      ConfigMethod : LinkLocal
+      IsPublished : TRUE
+      ParentServiceID : 02638C8C-2C85-409D-9484-CCA970087277
+      ServiceID : LINKLOCAL-en8
+    }
+  }
+  IPv6 : <array> {
+    0 : <dictionary> {
+      ConfigMethod : Automatic
+      DHCPv6 : <dictionary> {
+        Mode : None
+        State : Inactive
+      }
+      IsPublished : FALSE
+      LastFailureStatus : media inactive
+      RTADV : <dictionary> {
+        State : Solicit
+      }
+      ServiceID : 02638C8C-2C85-409D-9484-CCA970087277
+    }
+  }
+  InterfaceType : Ethernet
+  LinkStatusActive : TRUE
+}

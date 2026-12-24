@@ -46,6 +46,41 @@ let package = Package(
             dependencies: ["SLLCore", .product(name: "Crypto", package: "swift-crypto")]
         ),
 
+        // Certificates and the CA set (docs/PLAN.md step 2): templates, the CAs and their planning, server certificates,
+        // the device signer and identities, PKCS#12, profiles, certificate details. No sockets.
+        .target(
+            name: "SLLCerts",
+            dependencies: ["SLLCore"] + certificates
+        ),
+        .testTarget(
+            name: "SLLCertsTests",
+            dependencies: ["SLLCerts", "SLLCore"] + certificates + nio + [.product(name: "NIOEmbedded", package: "swift-nio")]
+        ),
+
+        // The network (docs/PLAN.md step 3): interfaces, ipconfig, classification, the watcher, the listener plan, set
+        // and factory, the socket scan.
+        .target(
+            name: "SLLNet",
+            dependencies: ["SLLCore"] + nio
+        ),
+        .testTarget(
+            name: "SLLNetTests",
+            dependencies: ["SLLNet", "SLLCore"] + nio + [.product(name: "NIOEmbedded", package: "swift-nio")],
+            resources: [.copy("fixtures")]
+        ),
+
+        // The engine (docs/PLAN.md step 4): TLS with the device signer as the client trust root, the device list on
+        // every request, the request checks, the proxy to 127.0.0.1, the WebSocket relay, the limits.
+        .target(
+            name: "SLLProxy",
+            dependencies: nio + certificates
+        ),
+        .testTarget(
+            name: "SLLProxyTests",
+            dependencies: ["SLLProxy", "SLLCerts", "SLLCore"] + nio + certificates
+                + [.product(name: "NIOEmbedded", package: "swift-nio")]
+        ),
+
         // What the spikes share: throwaway certificates and profiles, the Mac's interfaces, the TLS listeners.
         .target(
             name: "SpikeKit",

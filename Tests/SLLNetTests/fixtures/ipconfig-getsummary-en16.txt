@@ -1,0 +1,43 @@
+<dictionary> {
+  IPv4 : <array> {
+    0 : <dictionary> {
+      ChildServiceID : LINKLOCAL-en16
+      ConfigMethod : DHCP
+      DHCP : <dictionary> {
+        ElapsedTime : 301788
+        State : INIT
+      }
+      IsPublished : FALSE
+      LastFailureStatus : no server
+      ServiceID : D273A23F-D7A6-2595-5120-A14D1A30F24F
+    }
+    1 : <dictionary> {
+      Addresses : <array> {
+        0 : 169.254.217.160
+      }
+      ConfigMethod : LinkLocal
+      IsPublished : TRUE
+      ParentServiceID : D273A23F-D7A6-2595-5120-A14D1A30F24F
+      ServiceID : LINKLOCAL-en16
+      SubnetMasks : <array> {
+        0 : 255.255.0.0
+      }
+    }
+  }
+  IPv6 : <array> {
+    0 : <dictionary> {
+      ConfigMethod : Automatic
+      DHCPv6 : <dictionary> {
+        Mode : None
+        State : Inactive
+      }
+      IsPublished : FALSE
+      RTADV : <dictionary> {
+        State : Solicit
+      }
+      ServiceID : D273A23F-D7A6-2595-5120-A14D1A30F24F
+    }
+  }
+  InterfaceType : Ethernet
+  LinkStatusActive : TRUE
+}
