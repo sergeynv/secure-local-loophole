@@ -382,9 +382,9 @@ K: copied nearly verbatim. A: copied and changed. N: new.
 |---|---|---|
 | `SLLCore` | `IPv4`, `Fingerprint`, `Identifiers`, `InterfaceLabel`, `DedicatedThread` (from `SMGApprove`, at `37d8c24`), the read and write helpers of `StateFiles` | K |
 | | `NetworkTrust` (no VPN), `Policy` → `Config` (no version chain, signature, `revoked` or pinned CA), `PolicyValidation` → `Ports` and the rule checks, `Exposure` (on/off × trusted interfaces), `DeviceRegistry` (the lookup, unsigned), `Enrollment` (the code only) | A |
-| | The CA plan: a trust step → reuse, new or refused | N |
 | `SLLCerts` | `PKCS12`, `SpawnedTool`, `CertificateDetails` | K |
 | | `SMGCertificates` → templates (spikes' `Templates.swift`), `CertificateAuthority` → the CA set and the device signer, `Profiles` (per-CA identifiers), `DeviceIdentity` | A |
+| | `CAPlanner`: a trust step → reuse, new or refused; Replace; Remove. `ServerCertificates`: one per CA, the reissue rules over the sightings | N |
 | `SLLNet` | `IPConfigSummary`, `HardwarePorts`, `PCBList`, `Subprocess`, `ListenerSet`, `SystemNetworkSource`, `SocketOptions` | K |
 | | `NetworkClassifier`, `NetworkWatcher` (no VPN; 60 s poll), `ListenerPlan` (bindings without a source filter), `NIOListenerFactory`, `ListeningSockets` (own pid excluded) | A |
 | `SLLProxy` | `GatewayHandler`, `RelayHandler`, `HeaderRewriter`, `Upstream`, `ConnectionRegistry`, `ConnectionState`, `DeviceAuthorizer`, `Configuration`, `GatewayPages`, `ProxyLog` | K |
