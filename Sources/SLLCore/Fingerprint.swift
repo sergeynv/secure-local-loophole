@@ -47,8 +47,10 @@ public struct SHA256Fingerprint: Hashable, Sendable, Comparable, Codable, Custom
         }.joined(separator: " ")
     }
 
-    /// The first 8 hex digits, for the device list and the log, which never holds more than a short fingerprint.
-    public var short: String { String(hex.prefix(8)) }
+    /// The first 16 hex digits (8 bytes), for the device list and the log, which never holds more than a short
+    /// fingerprint. The engine's `CertificateFingerprint.short` is the same 16, so one certificate has one short form
+    /// wherever the log names it.
+    public var short: String { String(hex.prefix(16)) }
 
     public var description: String { hex }
 

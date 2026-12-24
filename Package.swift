@@ -1,8 +1,9 @@
 // swift-tools-version: 6.2
 // Secure Localhost Loophole (SLL). See README.md, docs/DESIGN.md and docs/PLAN.md.
 //
-// The product's libraries (docs/DESIGN.md 2), which arrive with docs/PLAN.md step by step, and the device spikes
-// (spikes/README.md): throwaway tools that checked the platform first. The product never depends on the spikes.
+// The product's libraries and executables (docs/DESIGN.md 2), which arrive with docs/PLAN.md step by step, and the
+// device spikes (spikes/README.md): throwaway tools that checked the platform first. The product never depends on the
+// spikes.
 
 import PackageDescription
 
@@ -26,6 +27,8 @@ let package = Package(
     name: "secure-local-loophole",
     platforms: [.macOS(.v26)],
     products: [
+        .executable(name: "loophole", targets: ["loophole"]),
+        .executable(name: "loophole-setup", targets: ["loophole-setup"]),
         .executable(name: "sll-spike", targets: ["sll-spike"]),
     ],
     dependencies: [
@@ -79,6 +82,57 @@ let package = Package(
             name: "SLLProxyTests",
             dependencies: ["SLLProxy", "SLLCerts", "SLLCore"] + nio + certificates
                 + [.product(name: "NIOEmbedded", package: "swift-nio")]
+        ),
+
+        // The device's pages on the setup listener (docs/PLAN.md step 7): the setup and enroll pages, the CA profiles
+        // over plain http, the identity over https, one enrollment at a time. Home on 8443 joins in step 9.
+        .target(
+            name: "SLLWeb",
+            dependencies: ["SLLCore", "SLLCerts", "SLLProxy"] + nio + certificates
+        ),
+        .testTarget(
+            name: "SLLWebTests",
+            dependencies: ["SLLWeb", "SLLProxy", "SLLCerts", "SLLCore"] + nio + certificates
+                + [.product(name: "NIOEmbedded", package: "swift-nio")]
+        ),
+
+        // The setup app's side and its protocol (docs/PLAN.md step 7): JSON lines between the daemon and
+        // loophole-setup, the daemon's client for the child process, the app's session, the Touch ID gate, the QR code.
+        .target(
+            name: "SLLSetup",
+            dependencies: ["SLLCore"]
+        ),
+        // Secure Localhost Loophole.app's executable: Touch ID, then the QR window. Holds no keys.
+        .executableTarget(
+            name: "loophole-setup",
+            dependencies: ["SLLSetup", "SLLCore"]
+        ),
+        .testTarget(
+            name: "SLLSetupTests",
+            dependencies: ["SLLSetup", "SLLCore"]
+        ),
+
+        // What the admin page's API asks of the daemon (docs/PLAN.md steps 5 to 8): the seam. Step 8 adds the 9171
+        // server, the router, the guards and the peer lookup.
+        .target(
+            name: "SLLAdmin",
+            dependencies: ["SLLCore", "SLLCerts", "SLLNet"]
+        ),
+
+        // The daemon (docs/PLAN.md steps 5 to 7): the Gateway actor, the keys, the log, the CLI.
+        .target(
+            name: "SLLDaemon",
+            dependencies: ["SLLCore", "SLLCerts", "SLLNet", "SLLProxy", "SLLWeb", "SLLSetup", "SLLAdmin"] + nio
+                + certificates
+        ),
+        .executableTarget(
+            name: "loophole",
+            dependencies: ["SLLDaemon"]
+        ),
+        .testTarget(
+            name: "SLLDaemonTests",
+            dependencies: ["SLLDaemon", "SLLAdmin", "SLLSetup", "SLLWeb", "SLLProxy", "SLLNet", "SLLCerts", "SLLCore"]
+                + nio + certificates + [.product(name: "NIOEmbedded", package: "swift-nio")]
         ),
 
         // What the spikes share: throwaway certificates and profiles, the Mac's interfaces, the TLS listeners.

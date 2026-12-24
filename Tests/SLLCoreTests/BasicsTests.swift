@@ -56,7 +56,7 @@ final class BasicsTests: XCTestCase {
         let fp = SHA256Fingerprint(of: Data("abc".utf8))
         XCTAssertEqual(fp.hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         XCTAssertEqual(try SHA256Fingerprint(hex: fp.hex), fp)
-        XCTAssertEqual(fp.short, "ba7816bf")
+        XCTAssertEqual(fp.short, "ba7816bf8f01cfea")
         XCTAssertTrue(fp.grouped.hasPrefix("BA78 16BF 8F01 "))
         XCTAssertEqual(fp.grouped.split(separator: " ").count, 16)
         XCTAssertThrowsError(try SHA256Fingerprint(hex: fp.hex.uppercased()), "one spelling only")
