@@ -39,6 +39,9 @@ public struct NIOListenerFactory: ListenerFactory {
         var bootstrap = ServerBootstrap(group: group)
             .serverChannelOption(ChannelOptions.backlog, value: backlog)
         for o in serverOptions { bootstrap = bootstrap.serverChannelOption(Self.option(o), value: o.value) }
+        // Not `allowRemoteHalfClosure`: with it, NIOSSL (2.39.1) doesn't finish its own TLS shutdown when the device's
+        // close_notify arrives while the gateway is closing; it only reports the half-close, and the channel lingers
+        // until NIOSSL's shutdown timeout. Safari doesn't half-close TLS, so nothing is lost without it.
         for o in SocketOptions.child { bootstrap = bootstrap.childChannelOption(Self.option(o), value: o.value) }
         bootstrap = bootstrap.childChannelInitializer { channel in
             // Refused: the listener is closing, the binding is no longer wanted, or the connection arrived at an

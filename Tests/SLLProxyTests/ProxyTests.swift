@@ -465,7 +465,7 @@ final class ProxyTests: XCTestCase {
         let h = try tls()
         h.send(h.get("/"))
         // What NIOSSL would fire on the device's close_notify with half-closure allowed (it isn't, in production: see
-        // sllAcceptedSocketOptions), delivered just below the engine's handler: it must still answer, then close.
+        // SLLNet's NIOListenerFactory), delivered just below the engine's handler: it must still answer, then close.
         try h.server.pipeline.syncOperations.context(handlerType: HTTPServerPipelineHandler.self)
             .fireUserInboundEventTriggered(ChannelEvent.inputClosed)
         h.upstreamSends("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")

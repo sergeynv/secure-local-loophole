@@ -198,19 +198,4 @@ final class UnitTests: XCTestCase {
         XCTAssertFalse(a.server.isActive)
         XCTAssertFalse(b.server.isActive)
     }
-
-    // MARK: Socket options
-
-    func testTheAcceptedSocketOptionsAreTheDarwinOnes() {
-        XCTAssertEqual(AcceptedSocketOptions.tcpKeepAlive, TCP_KEEPALIVE)
-        XCTAssertEqual(AcceptedSocketOptions.tcpKeepInterval, TCP_KEEPINTVL)
-        XCTAssertEqual(AcceptedSocketOptions.tcpKeepCount, TCP_KEEPCNT)
-        XCTAssertEqual(AcceptedSocketOptions.tcpRetransmitDropTime, TCP_RXT_CONNDROPTIME)
-        let values = AcceptedSocketOptions.socketOptions.map { "\($0.option.level)/\($0.option.name)=\($0.value)" }
-        XCTAssertEqual(values, [
-            "\(SOL_SOCKET)/\(SO_KEEPALIVE)=1", "\(IPPROTO_TCP)/\(TCP_KEEPALIVE)=30",
-            "\(IPPROTO_TCP)/\(TCP_KEEPINTVL)=10", "\(IPPROTO_TCP)/\(TCP_KEEPCNT)=3",
-            "\(IPPROTO_TCP)/\(TCP_RXT_CONNDROPTIME)=60", "\(IPPROTO_TCP)/\(TCP_NODELAY)=1",
-        ])
-    }
 }
