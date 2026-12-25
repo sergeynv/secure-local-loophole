@@ -162,7 +162,7 @@ Built on 2026-12-25. The server, router, guards and peer lookup are `SLLAdmin`'s
 - **The page, decided on the way:**
   - every request has a deadline a little past the daemon's own (35 s for a GET, 160 s for a POST, which covers the setup app's Touch ID), and every answer must be JSON, so no action is left waiting;
   - the poll skips its turn while a state request is still out; the sockets pop-up skips a tick while a scan is out, and opens with loopback unfolded, where the apps to expose are;
-  - removing a device, a service, a rule or a CA asks the browser's confirm first: one click, nothing to wait on;
+  - removing a service, a rule or a CA asks the browser's confirm first; removing a device asked too, until the review: it's one click with no confirm now, since revoking must never wait ([DESIGN.md](DESIGN.md) section 7);
   - Add a device sends `{}`, the daemon picking the address (the setup window has the picker), and is off while a setup is open or no CA is active;
   - Expose sends `{name, port}`, and `websocket: true` only when ticked, never an `id`;
   - `web/test/uncovered.json` lists the schema properties no fixture shows; it isn't under `web/fixtures/v1/`, where the Swift contract test reads every file as an API body.
