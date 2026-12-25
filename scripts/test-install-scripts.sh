@@ -6,7 +6,8 @@
 # (sudo -k alone succeeds, recorded). Nothing real runs: no sudo, launchctl bootstrap or bootout, socketfilterfw,
 # codesign, security, swift build or loophole, and nothing touches the keychain, /usr/local or /Library. The read-only
 # probes a dry run makes are stubs that answer from the world's files (launchctl print, lsof, sw_vers, uname,
-# swift --version), logged apart, or the real tools behind wrappers (git, stat, find, id; id -P names the fake home).
+# swift --version, security find-generic-password without -g or -w), logged apart, or the real tools behind wrappers
+# (git, stat, find, id; id -P names the fake home).
 # A few functions also run as on a real install, sourced, against stubs in the fake root: the keychain loop, the
 # status wait, launchctl bootstrap's retries, the check of the installed tree.
 #
@@ -61,7 +62,7 @@ not_ok() {
 # -------------------------------------------------------------------------------------------------------- the worlds
 
 STUB_TOOLS="usr/bin/install bin/cp bin/rm bin/mv bin/mkdir bin/chmod usr/sbin/chown usr/bin/plutil usr/bin/codesign
-usr/libexec/ApplicationFirewall/socketfilterfw usr/bin/security bin/sleep"
+usr/libexec/ApplicationFirewall/socketfilterfw bin/sleep"
 
 # shellcheck disable=SC2016 # the stubs' own code, expanded when they run
 write_stub() { # PATH [PRELUDE]: a tool that runs PRELUDE (which may answer and exit), then records its call and fails
@@ -114,6 +115,16 @@ fi'
     write_stub "$R/usr/sbin/lsof" 'printf "lsof %s\n" "$*" >>"$SLL_TEST_PROBES"
 if [[ -f $SLL_TEST_ROOT/.lsof ]]; then cat "$SLL_TEST_ROOT/.lsof"; exit 0; fi
 exit 1'
+    # security find-generic-password without -g or -w (an item's attributes, never its data) is a probe: the accounts
+    # the keychain holds are the lines of .keychain; .keychain-error makes it fail otherwise. Anything else is a call.
+    write_stub "$R/usr/bin/security" 'if [[ $1 == find-generic-password && " $* " != *" -w "* && " $* " != *" -g "* ]]; then
+    printf "security %s\n" "$*" >>"$SLL_TEST_PROBES"
+    if [[ -f $SLL_TEST_ROOT/.keychain-error ]]; then exit 51; fi
+    a="" prev=""
+    for w in "$@"; do if [[ $prev == -a ]]; then a=$w; fi; prev=$w; done
+    if [[ -n $a && -f $SLL_TEST_ROOT/.keychain ]] && /usr/bin/grep -qxF -- "$a" "$SLL_TEST_ROOT/.keychain"; then exit 0; fi
+    exit 44
+fi'
     write_stub "$R/usr/bin/sw_vers" \
         'if [[ $* == -productVersion ]]; then cat "$SLL_TEST_ROOT/.macos" 2>/dev/null || echo 26.2; exit 0; fi'
     write_stub "$R/usr/bin/uname" 'case $* in
@@ -503,6 +514,86 @@ for variant in folder uninstaller; do
         "== Before the first install" "(a real run asks here" "--product loophole"
 done
 
+# ------------------------------------------------------------------------------ install: your state and its keys
+
+state_files() { # FILE...: these files in the fake home's state folder (relative to it)
+    local f s="$H/Library/Application Support/secure-local-loophole"
+    for f in "$@"; do
+        /bin/mkdir -p "$(/usr/bin/dirname "$s/$f")"
+        printf 'x\n' >"$s/$f"
+    done
+}
+# shellcheck disable=SC2088 # the home as the output shows it, not a path to expand
+ST="~/Library/Application Support/secure-local-loophole"
+FRESH="Start fresh: delete the state folder, the logs and the keychain items left?"
+
+world state-none
+invoke install.sh
+expect_has "no state folder: nothing to check" "state      none yet: the daemon makes it when it first starts"
+if [[ ! -s $PROBES ]] || ! /usr/bin/grep -q '^security' "$PROBES"; then
+    ok "no state folder: the keychain isn't asked"
+else
+    not_ok "no state folder: the keychain isn't asked" "$(<"$PROBES")"
+fi
+state_files config.json
+invoke install.sh
+expect_has "a state that needs no key yet: no offer" "state      $ST, nothing in it needs a key yet"
+expect_lacks "a state that needs no key yet: no question" "$FRESH"
+
+world state-without-keys
+state_files config.json devices.json device-signing/issuer.pem cas/1/ca.pem cas/2/ca.pem cas/2/server.pem
+/bin/mkdir -p "$H/Library/Application Support/secure-local-loophole/cas/3" # no ca.pem: nothing to need
+invoke install.sh
+expect_rc "state without its keys: the dry run succeeds" 0
+expect_no_calls "state without its keys: nothing ran (the keychain only asked, never read)"
+expect_probed "state without its keys: asks the keychain for each item the files need, by service and account" \
+    "security find-generic-password -s local.secure-local-loophole -a device-signing $H/Library/Keychains/login.keychain-db" \
+    "security find-generic-password -s local.secure-local-loophole -a ca-1 " \
+    "security find-generic-password -s local.secure-local-loophole -a ca-2 "
+probes=$(<"$PROBES")
+if [[ $probes != *" -w"* && $probes != *" -g"* && $probes != *"-a ca-3"* ]]; then
+    ok "state without its keys: never -w or -g (no item's data, so no dialog), and only the items the files need"
+else
+    not_ok "state without its keys: never -w or -g" "$probes"
+fi
+expect_has "state without its keys: says what it found and why it matters" \
+    "state      $ST, but keychain items it needs are missing: see the note below" \
+    "== Your state needs keys your keychain doesn't have" "Found: $ST, whose files need these items of service" \
+    "missing from your login keychain: device-signing ca-1 ca-2." \
+    "- device-signing, the device signer's key: no enrolled device can be checked without it" \
+    "daemon refuses to start while devices.json lists any" "- ca-1, CA 1's key: that CA can't be used" \
+    "- ca-2, CA 2's key" "they can't be made again" "as" "uninstall.sh --purge does"
+expect_has "state without its keys: offers a fresh start, default no" "(a real run asks here: \"$FRESH [y/N]\"; --yes doesn't, and that's a no)"
+expect_order "state without its keys: the note and the offer before the install's question; the fresh start once the daemon has stopped, the state before the keys" \
+    "== Your state needs keys" "(a real run asks here: \"$FRESH" "(a real run asks here: \"Build " "--product loophole" \
+    "+ /usr/bin/sudo -v" "not loaded: nothing to stop" "only if you chose the fresh start above" \
+    "+ /bin/rm -rf '$ST'" "+ /bin/rm -rf ~/Library/Logs/secure-local-loophole" \
+    "+ /usr/bin/security delete-generic-password -s local.secure-local-loophole ~/Library/Keychains/login.keychain-db" \
+    "/bin/cp -R"
+expect_plan_lacks "state without its keys: the fresh start runs as you" "sudo /bin/rm -rf '~" "sudo /usr/bin/security"
+invoke install.sh --yes
+expect_has "state without its keys, --yes: not asked, and that's a no" "--yes: not asking \"$FRESH\"; that's a no"
+expect_plan_lacks "state without its keys, --yes: nothing of yours deleted" "Application Support" \
+    "-rf ~/Library/Logs" "delete-generic-password"
+expect_lacks "state without its keys, --yes: no fresh start in the plan" "only if you chose the fresh start"
+
+printf 'device-signing\nca-1\n' >"$R/.keychain"
+invoke install.sh
+expect_has "state missing one key: names only that one" "missing from your login keychain: ca-2." "- ca-2, CA 2's key"
+expect_lacks "state missing one key: not the ones there" "- device-signing, the device signer's key" "- ca-1, CA 1's key"
+printf 'device-signing\nca-1\nca-2\n' >"$R/.keychain"
+invoke install.sh
+expect_has "state with all its keys: says so" "state      $ST, and the keychain items it needs: device-signing ca-1 ca-2"
+expect_lacks "state with all its keys: no note, no offer" "== Your state needs keys" "$FRESH" "only if you chose"
+expect_plan_lacks "state with all its keys: nothing of yours deleted" "Application Support" "delete-generic-password"
+: >"$R/.keychain-error"
+invoke install.sh
+expect_rc "the keychain can't be asked: the install goes ahead" 0
+expect_has "the keychain can't be asked: says so, and offers nothing" \
+    "can't tell whether your login keychain holds device-signing (security exit 51) ca-1 (security exit 51)"
+expect_lacks "the keychain can't be asked: no offer" "$FRESH"
+expect_no_calls "your state and its keys: nothing ran"
+
 # ------------------------------------------------------------------------------------------- install: refusals
 
 world smgw-running
@@ -654,19 +745,28 @@ expect_sudo_lines "uninstall: sudo only for the firewall entry, the plist and th
     "+ /usr/bin/sudo /bin/rm -f /Library/LaunchAgents/$LABEL.plist" "+ /usr/bin/sudo /bin/rm -rf $IDIR $IDIR.new" \
     "+ /usr/bin/sudo -k"
 expect_has "uninstall: boots the daemon out as you" "+ /bin/launchctl bootout gui/$ME_UID/$LABEL"$'\n'
-expect_has "uninstall: deletes the keychain items by their service, as you, until none is left" \
-    "+ /usr/bin/security delete-generic-password -s local.secure-local-loophole ~/Library/Keychains/login.keychain-db   # until none is left"
-expect_has "uninstall: says what's left on the devices, and on the Mac" "Settings › General › VPN &" \
-    "Device Management" "\"<host label>, SLL CA <n>\"" "SLL device (<name>)" "uninstall.sh --purge deletes both"
-expect_plan_lacks "uninstall without --purge: keeps the state and the logs" "Application Support" "Library/Logs"
+expect_plan_lacks "uninstall without --purge: keeps the keychain items, the state and the logs, all three" \
+    "security" "Application Support" "Library/Logs"
+expect_has "uninstall without --purge: says all three are kept together, and how to remove them for good" \
+    "On this Mac, kept together: ~/Library/Application Support/secure-local-loophole, ~/Library/Logs/secure-local-loophole," \
+    "and the keychain items" "(service local.secure-local-loophole) the state needs" \
+    "install.sh picks up where this left off" "uninstall.sh --purge deletes all three" \
+    "Settings › General › VPN & Device Management"
+expect_lacks "uninstall without --purge: doesn't call the profiles useless" "They're useless now"
 expect_order "uninstall: the order" "+ /usr/bin/sudo -k" "launchctl bootout" "+ /usr/bin/sudo -v" \
-    "socketfilterfw --remove" "rm -f /Library/LaunchAgents" "rm -rf $IDIR" "+ /usr/bin/sudo -k" \
-    "security delete-generic-password" "== Left"
+    "socketfilterfw --remove" "rm -f /Library/LaunchAgents" "rm -rf $IDIR" "+ /usr/bin/sudo -k" "== Left"
 invoke uninstall.sh --purge
 expect_rc "uninstall --purge: succeeds" 0
-expect_has "uninstall --purge: the state and the logs, as you" \
+expect_has "uninstall --purge: the state and the logs, then the keychain items by their service, as you" \
     "+ /bin/rm -rf '~/Library/Application Support/secure-local-loophole'" \
-    "+ /bin/rm -rf ~/Library/Logs/secure-local-loophole"
+    "+ /bin/rm -rf ~/Library/Logs/secure-local-loophole" \
+    "+ /usr/bin/security delete-generic-password -s local.secure-local-loophole ~/Library/Keychains/login.keychain-db   # until none is left"
+expect_order "uninstall --purge: the root files, then the state, then the keys (never state left without its keys)" \
+    "rm -rf $IDIR" "+ /usr/bin/sudo -k" "== 3. --purge: the state folder and the logs" \
+    "rm -rf '~/Library/Application Support/secure-local-loophole'" "rm -rf ~/Library/Logs/secure-local-loophole" \
+    "== 4. --purge: the keychain items" "security delete-generic-password" "== Left"
+expect_has "uninstall --purge: says what's left on the devices" "Settings › General ›" "VPN & Device Management" \
+    "\"<host label>, SLL CA <n>\"" "SLL device (<name>)" "They're useless now: the keys behind them are gone."
 expect_plan_lacks "uninstall --purge: nothing of yours under sudo" "sudo /bin/rm -rf '~" "sudo /bin/rm -rf ~" \
     "sudo /usr/bin/security"
 expect_lacks "uninstall --purge: no word about kept folders" "On this Mac, kept"
@@ -680,9 +780,9 @@ world uninstall-nothing
 invoke uninstall.sh
 expect_rc "uninstall, nothing installed: the dry run succeeds" 0
 expect_has "uninstall, nothing installed: no daemon, no firewall entry by its path; the rest as ever" "not loaded" \
-    "no $IDIR/loophole, so no firewall entry by that path" "+ /usr/bin/sudo /bin/rm -rf $IDIR $IDIR.new" \
-    "+ /usr/bin/security delete-generic-password"
-expect_plan_lacks "uninstall, nothing installed: no bootout, no socketfilterfw" "launchctl bootout" "socketfilterfw"
+    "no $IDIR/loophole, so no firewall entry by that path" "+ /usr/bin/sudo /bin/rm -rf $IDIR $IDIR.new"
+expect_plan_lacks "uninstall, nothing installed: no bootout, no socketfilterfw, no keychain" "launchctl bootout" \
+    "socketfilterfw" "security"
 
 # --------------------------------------------------------------------- sourced: the steps a dry run only prints
 

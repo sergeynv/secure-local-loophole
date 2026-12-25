@@ -11,13 +11,16 @@
 #   checks   macOS 26 on arm64; you, not root or sudo, at this Mac's screen; Swift 6.2 or later on PATH; uncommitted
 #            files (a warning, never a refusal); smgw: a refusal while its LaunchAgent is loaded or installed (it has
 #            RunAtLoad, so it would come back at the next login and take port 9171), a note if anything else of it is
-#            installed; a refusal while anything but SLL's own daemon listens on port 9171; then it asks, once
+#            installed; a refusal while anything but SLL's own daemon listens on port 9171; your state folder and the
+#            keychain items its files need (their attributes only, so no dialog): if any is missing, it says what and
+#            why, and offers a fresh start (default no; --yes answers no); then it asks, once
 #   1. as you   swift build -c release of loophole and loophole-setup, from the checkout, with the pinned dependencies
 #   2. as you   assembles what gets installed in the checkout's .build/install/: loophole, Secure Localhost
 #               Loophole.app, web/ (web/device and web/ui only), and the LaunchAgent with your log folder filled in;
 #               signs both ad hoc with the hardened runtime, which the keychain items' ACL and the firewall entry
 #               depend on
-#   3. sudo -v; stops the running daemon (launchctl bootout, as you: it's an agent in your GUI session)
+#   3. sudo -v; stops the running daemon (launchctl bootout, as you: it's an agent in your GUI session); the fresh
+#               start if you chose it, as you: the state folder and the logs, then the keychain items left
 #   4. sudo     copies that tree to /usr/local/libexec/secure-local-loophole.new, root:wheel, 755 for folders and
 #               executables and 644 otherwise; checks it (root's alone, no symlink, every file there), then swaps it
 #               in: the old copy is removed only once the new one is whole and checked
@@ -27,8 +30,9 @@
 #   8. as you   launchctl bootstrap gui/<uid>; waits until loophole status answers
 #
 #   --dry-run   print every command, root or not, and run none of them. Only read-only checks run: id, uname, sw_vers,
-#               stat, find, swift --version, git status, launchctl print, lsof
-#   --yes       install without asking
+#               stat, find, swift --version, git status, launchctl print, lsof, security find-generic-password
+#               (without -g or -w: an item's attributes, never its data)
+#   --yes       install without asking; no fresh start
 #
 # Exit status: 0 installed (or the dry run printed), 1 failed or refused, 2 usage.
 #
@@ -219,6 +223,65 @@ check_targets() { # where it goes: root-only all the way up, as the daemon and t
     fi
 }
 
+check_state() { # your state folder and the keys its files need (lib/common.sh): a fresh start is offered when any is
+    # missing from the keychain. Only the items' attributes are read, never their data, so the keychain asks nothing
+    local a rc missing=() unknown=()
+    STATE_MISSING=()
+    if [[ ! -e $STATE_DIR && ! -L $STATE_DIR ]]; then
+        info "state      none yet: the daemon makes it when it first starts"
+        return 0
+    fi
+    if [[ -L $STATE_DIR || ! -d $STATE_DIR ]]; then
+        warn "$STATE_DIR isn't a folder: the daemon will refuse it; uninstall.sh --purge removes it"
+        return 0
+    fi
+    state_needs
+    if ((${#NEEDED[@]} == 0)); then
+        info "state      $STATE_DIR, nothing in it needs a key yet"
+        return 0
+    fi
+    for a in "${NEEDED[@]}"; do
+        rc=0
+        keychain_has "$a" || rc=$?
+        case $rc in
+        0) ;;
+        1) missing+=("$a") ;;
+        *) unknown+=("$a ($REPLY)") ;;
+        esac
+    done
+    if ((${#unknown[@]})); then
+        warn "can't tell whether your login keychain holds ${unknown[*]}: the daemon says, if it can't read one"
+    fi
+    if ((${#missing[@]} == 0)); then
+        info "state      $STATE_DIR, and the keychain items it needs: ${NEEDED[*]}"
+        return 0
+    fi
+    STATE_MISSING=("${missing[@]}")
+    info "state      $STATE_DIR, but keychain items it needs are missing: see the note below"
+}
+
+state_note() { # the state without its keys: what was found, why it matters, what a fresh start deletes
+    local a
+    section "Your state needs keys your keychain doesn't have"
+    info "Found: $STATE_DIR, whose files need these items of service $KEYCHAIN_SERVICE,"
+    info "missing from your login keychain: ${STATE_MISSING[*]}."
+    for a in "${STATE_MISSING[@]}"; do
+        case $a in
+        device-signing)
+            info "- device-signing, the device signer's key: no enrolled device can be checked without it, so the"
+            info "  daemon refuses to start while devices.json lists any."
+            ;;
+        ca-*) info "- $a, CA ${a#ca-}'s key: that CA can't be used, so its addresses stay shut." ;;
+        esac
+    done
+    info "The keys lived in this Mac's Secure Enclave: they can't be made again. The likely cause is an uninstall that"
+    info "deleted the keys and kept the state, or a reset keychain."
+    info "A fresh start deletes the state folder, the logs and any $KEYCHAIN_SERVICE item left, as"
+    info "uninstall.sh --purge does, once the daemon has stopped. Then trust your networks and enroll each device"
+    info "again; on each device, remove the old profiles. Without it, nothing is deleted, and the daemon says what it"
+    info "can't use."
+}
+
 preflight() {
     local ver arch w
     if ((DRY_RUN)); then
@@ -255,9 +318,19 @@ preflight() {
     check_smgw
     check_port
     check_targets
+    check_state
     if ((${#SMGW_NOTE[@]})); then smgw_note; fi
+    if ((${#STATE_MISSING[@]})); then
+        state_note
+        say ""
+        if ask "Start fresh: delete the state folder, the logs and the keychain items left?"; then PURGE=1; fi
+    fi
     say ""
-    confirm "Build $PKG and install it into $LIB?"
+    if ((PURGE)); then
+        confirm "Start fresh, then build $PKG and install it into $LIB?"
+    else
+        confirm "Build $PKG and install it into $LIB?"
+    fi
 }
 
 # ------------------------------------------------------------------------------------------------------------ steps
@@ -302,12 +375,21 @@ step_assemble() {
 
 step_stop() {
     CURRENT_STEP="stopping the running daemon (3)"
-    section "3. sudo, for the root steps; then stop the running daemon (as you: an agent in your GUI session)"
+    section "3. sudo, for the root steps; then stop the running daemon (as you: an agent in your GUI session), and the" \
+        "fresh start if you chose it"
     ask_sudo || die "sudo refused: nothing was installed, and the daemon runs on if it did"
     if agent_pid "$AGENT_LABEL"; then
         run "$LAUNCHCTL" bootout "gui/$MY_UID/$AGENT_LABEL"
     else
         info "not loaded: nothing to stop"
+    fi
+    # With the daemon stopped, so nothing writes the state back: the state and the logs, then the keychain items.
+    if ((PURGE)); then
+        info "the fresh start, as you: the state folder and the logs, then the keychain items left"
+        purge_user_data
+    elif ((DRY_RUN && !YES && ${#STATE_MISSING[@]})); then
+        info "only if you chose the fresh start above, as you: the state folder and the logs, then the keychain items"
+        purge_user_data
     fi
 }
 
@@ -461,8 +543,8 @@ step_done() {
 }
 
 main() {
-    DRY_RUN=0 YES=0 FAILED=0 SUDO_ASKED=0 HAD_INSTALL=0 CURRENT_STEP="" REPLY=""
-    SMGW_NOTE=()
+    DRY_RUN=0 YES=0 FAILED=0 SUDO_ASKED=0 HAD_INSTALL=0 PURGE=0 CURRENT_STEP="" REPLY=""
+    SMGW_NOTE=() STATE_MISSING=() NEEDED=()
     parse_args "$@"
     choose_root
     trap on_exit EXIT
