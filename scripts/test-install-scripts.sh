@@ -6,7 +6,8 @@
 # (sudo -k alone succeeds, recorded). Nothing real runs: no sudo, launchctl bootstrap or bootout, socketfilterfw,
 # codesign, security, swift build or loophole, and nothing touches the keychain, /usr/local or /Library. The read-only
 # probes a dry run makes are stubs that answer from the world's files (launchctl print, lsof, sw_vers, uname,
-# swift --version), logged apart, or the real tools behind wrappers (git, stat, find, id; id -P names the fake home).
+# swift --version, security find-generic-password without -g or -w), logged apart, or the real tools behind wrappers
+# (git, stat, find, id; id -P names the fake home).
 # A few functions also run as on a real install, sourced, against stubs in the fake root: the keychain loop, the
 # status wait, launchctl bootstrap's retries, the check of the installed tree.
 #
@@ -25,6 +26,18 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/sll-install-tests.XXXXXX")
 T=$(cd "$T" && pwd -P)
 cleanup() { case $T in */sll-install-tests.*) /bin/rm -rf -- "$T" ;; esac; }
 trap cleanup EXIT
+wipe() { # PATH...: removes each, only ever inside this run's temporary folder
+    local p
+    for p in "$@"; do
+        case $p in
+        "$T"/?*) /bin/rm -rf -- "$p" ;;
+        *)
+            printf 'internal error: wipe outside %s: %s\n' "$T" "$p" >&2
+            exit 3
+            ;;
+        esac
+    done
+}
 
 gitx() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git "$@"; }
 ME_UID=$(/usr/bin/id -u)
@@ -49,7 +62,7 @@ not_ok() {
 # -------------------------------------------------------------------------------------------------------- the worlds
 
 STUB_TOOLS="usr/bin/install bin/cp bin/rm bin/mv bin/mkdir bin/chmod usr/sbin/chown usr/bin/plutil usr/bin/codesign
-usr/libexec/ApplicationFirewall/socketfilterfw usr/bin/security bin/sleep"
+usr/libexec/ApplicationFirewall/socketfilterfw bin/sleep"
 
 # shellcheck disable=SC2016 # the stubs' own code, expanded when they run
 write_stub() { # PATH [PRELUDE]: a tool that runs PRELUDE (which may answer and exit), then records its call and fails
@@ -102,6 +115,16 @@ fi'
     write_stub "$R/usr/sbin/lsof" 'printf "lsof %s\n" "$*" >>"$SLL_TEST_PROBES"
 if [[ -f $SLL_TEST_ROOT/.lsof ]]; then cat "$SLL_TEST_ROOT/.lsof"; exit 0; fi
 exit 1'
+    # security find-generic-password without -g or -w (an item's attributes, never its data) is a probe: the accounts
+    # the keychain holds are the lines of .keychain; .keychain-error makes it fail otherwise. Anything else is a call.
+    write_stub "$R/usr/bin/security" 'if [[ $1 == find-generic-password && " $* " != *" -w "* && " $* " != *" -g "* ]]; then
+    printf "security %s\n" "$*" >>"$SLL_TEST_PROBES"
+    if [[ -f $SLL_TEST_ROOT/.keychain-error ]]; then exit 51; fi
+    a="" prev=""
+    for w in "$@"; do if [[ $prev == -a ]]; then a=$w; fi; prev=$w; done
+    if [[ -n $a && -f $SLL_TEST_ROOT/.keychain ]] && /usr/bin/grep -qxF -- "$a" "$SLL_TEST_ROOT/.keychain"; then exit 0; fi
+    exit 44
+fi'
     write_stub "$R/usr/bin/sw_vers" \
         'if [[ $* == -productVersion ]]; then cat "$SLL_TEST_ROOT/.macos" 2>/dev/null || echo 26.2; exit 0; fi'
     write_stub "$R/usr/bin/uname" 'case $* in
@@ -341,10 +364,27 @@ expect_sudo_lines "first install: sudo only to copy into place, for the plist an
     "+ /usr/bin/sudo /bin/chmod -R u=rwX,go=rX $IDIR.new" \
     "+ /usr/bin/sudo /bin/rm -rf $IDIR" \
     "+ /usr/bin/sudo /bin/mv $IDIR.new $IDIR" \
-    "+ /usr/bin/sudo /usr/bin/install -o root -g wheel -m 644 $STAGE/$LABEL.plist /Library/LaunchAgents/$LABEL.plist" \
+    "+ /usr/bin/sudo /usr/bin/install -o root -g wheel -m 644 $IDIR/$LABEL.plist /Library/LaunchAgents/$LABEL.plist" \
     "+ /usr/bin/sudo $FW --add $IDIR/loophole" \
     "+ /usr/bin/sudo $FW --unblockapp $IDIR/loophole" \
     "+ /usr/bin/sudo -k"
+from_you=$(printf '%s\n' "$PLAN" | /usr/bin/grep '^+ /usr/bin/sudo .*<repo>' |
+    /usr/bin/grep -v "^+ /usr/bin/sudo /bin/cp -R $TREE $IDIR.new\$" || true)
+if [[ -z $from_you ]]; then
+    ok "first install: root reads nothing of yours but the tree it copies (cp -R copies a symlink as a symlink)"
+else
+    not_ok "first install: root reads nothing of yours but the tree it copies" "$from_you"
+fi
+expect_order "first install: the new copy is checked before the old one goes; the LaunchAgent from the installed copy" \
+    "+ /usr/bin/sudo /bin/chmod -R u=rwX,go=rX $IDIR.new" \
+    "(a real run checks $IDIR.new here, before the old copy goes: root-owned, closed to others, no symlink," \
+    "+ /usr/bin/sudo /bin/rm -rf $IDIR" "+ /usr/bin/sudo /bin/mv $IDIR.new $IDIR" \
+    "(a real run checks here that $IDIR/$LABEL.plist is a plain file, not a symlink)" \
+    "+ /usr/bin/sudo /usr/bin/install -o root -g wheel -m 644 $IDIR/$LABEL.plist /Library/LaunchAgents/$LABEL.plist"
+expect_has "first install: your uid in the tree, as you: only your account's loophole serve serves" \
+    "+ printf '%s\n' $ME_UID >$TREE/installer-uid"
+expect_order "first install: the uid file is written before root copies the tree" "plutil -lint" \
+    "+ printf '%s\n' $ME_UID >$TREE/installer-uid" "+ /usr/bin/sudo /bin/cp -R $TREE $IDIR.new"
 expect_has "first install: the checks" "macOS      26.2, arm64" "you        " ", at this Mac's screen; home ~" \
     "toolchain  <toolchain>/swift, Swift 6.2" "checkout   <repo>" "git        nothing uncommitted" \
     "smgw       not installed" "port 9171  free" "install    $IDIR, a first install"
@@ -386,11 +426,11 @@ expect_plan_lacks "first install: no tests, tools, fixtures, api, node_modules o
     "web/tools" "web/fixtures" "web/api" "node_modules" "package.json" ".DS_Store"
 expect_has "first install: replaces the installed folder whole: a new one, root-owned, then a rename" \
     "a new folder beside the old one, then swapped in"
-expect_has "first install: the LaunchAgent, your log folder filled in as you, then root-owned into place" \
-    "+ /usr/bin/install -m 644 <repo>/Support/$LABEL.plist $STAGE/$LABEL.plist" \
-    "+ /usr/bin/plutil -replace StandardOutPath -string ~/Library/Logs/secure-local-loophole/launchd.log $STAGE/$LABEL.plist" \
-    "+ /usr/bin/plutil -replace StandardErrorPath -string ~/Library/Logs/secure-local-loophole/launchd.log $STAGE/$LABEL.plist" \
-    "+ /usr/bin/plutil -lint $STAGE/$LABEL.plist"
+expect_has "first install: the LaunchAgent, your log folder filled in as you, in the tree root copies" \
+    "+ /usr/bin/install -m 644 <repo>/Support/$LABEL.plist $TREE/$LABEL.plist" \
+    "+ /usr/bin/plutil -replace StandardOutPath -string ~/Library/Logs/secure-local-loophole/launchd.log $TREE/$LABEL.plist" \
+    "+ /usr/bin/plutil -replace StandardErrorPath -string ~/Library/Logs/secure-local-loophole/launchd.log $TREE/$LABEL.plist" \
+    "+ /usr/bin/plutil -lint $TREE/$LABEL.plist"
 expect_lacks "first install: no firewall entry to remove yet, no daemon to stop" "socketfilterfw --remove" \
     "launchctl bootout"
 expect_has "first install: nothing loaded, so nothing to stop" "not loaded: nothing to stop"
@@ -461,22 +501,102 @@ invoke install.sh
 expect_rc "not a git checkout: the install goes ahead" 0
 expect_has "not a git checkout: says it can't tell" "can't tell whether anything is uncommitted"
 
-for variant in plist folder uninstaller; do
+for variant in folder uninstaller; do
     world "smgw-$variant"
     case $variant in
-    plist) printf '<plist/>\n' >"$R/Library/LaunchAgents/local.secure-mac-gateway.plist" && p=/Library/LaunchAgents/local.secure-mac-gateway.plist ;;
     folder) /bin/mkdir "$R/usr/local/libexec/secure-mac-gateway" && p=/usr/local/libexec/secure-mac-gateway ;;
     uninstaller) /bin/mkdir -p "$R/usr/local/bin" && printf '#!/bin/bash\n' >"$R/usr/local/bin/smgw-uninstall" && p=/usr/local/bin/smgw-uninstall ;;
     esac
     invoke install.sh
-    expect_rc "smgw installed ($variant), not running: the install goes ahead" 0
-    expect_has "smgw installed ($variant): the note, before the question" \
-        "smgw       installed, not running" "== Before the first install: remove smgw, the predecessor" \
+    expect_rc "smgw's $variant left, its LaunchAgent gone: the install goes ahead" 0
+    expect_has "smgw's $variant left: the note, before the question" \
+        "smgw       its LaunchAgent gone, but not all of it" "== Before the first install: remove smgw, the predecessor" \
         "Found: $p" "Run /usr/local/bin/smgw-uninstall --purge" "remove both of its profiles" \
-        "Settings › General › VPN & Device Management"
-    expect_order "smgw installed ($variant): the note comes before the question and the build" \
+        "Settings › General › VPN & Device Management" "with its LaunchAgent gone, smgw can't start again"
+    expect_lacks "smgw's $variant left: no word that only the port matters" "SLL doesn't need smgw gone, only port"
+    expect_order "smgw's $variant left: the note comes before the question and the build" \
         "== Before the first install" "(a real run asks here" "--product loophole"
 done
+
+# ------------------------------------------------------------------------------ install: your state and its keys
+
+state_files() { # FILE...: these files in the fake home's state folder (relative to it)
+    local f s="$H/Library/Application Support/secure-local-loophole"
+    for f in "$@"; do
+        /bin/mkdir -p "$(/usr/bin/dirname "$s/$f")"
+        printf 'x\n' >"$s/$f"
+    done
+}
+# shellcheck disable=SC2088 # the home as the output shows it, not a path to expand
+ST="~/Library/Application Support/secure-local-loophole"
+FRESH="Start fresh: delete the state folder, the logs and the keychain items left?"
+
+world state-none
+invoke install.sh
+expect_has "no state folder: nothing to check" "state      none yet: the daemon makes it when it first starts"
+if [[ ! -s $PROBES ]] || ! /usr/bin/grep -q '^security' "$PROBES"; then
+    ok "no state folder: the keychain isn't asked"
+else
+    not_ok "no state folder: the keychain isn't asked" "$(<"$PROBES")"
+fi
+state_files config.json
+invoke install.sh
+expect_has "a state that needs no key yet: no offer" "state      $ST, nothing in it needs a key yet"
+expect_lacks "a state that needs no key yet: no question" "$FRESH"
+
+world state-without-keys
+state_files config.json devices.json device-signing/issuer.pem cas/1/ca.pem cas/2/ca.pem cas/2/server.pem
+/bin/mkdir -p "$H/Library/Application Support/secure-local-loophole/cas/3" # no ca.pem: nothing to need
+invoke install.sh
+expect_rc "state without its keys: the dry run succeeds" 0
+expect_no_calls "state without its keys: nothing ran (the keychain only asked, never read)"
+expect_probed "state without its keys: asks the keychain for each item the files need, by service and account" \
+    "security find-generic-password -s local.secure-local-loophole -a device-signing $H/Library/Keychains/login.keychain-db" \
+    "security find-generic-password -s local.secure-local-loophole -a ca-1 " \
+    "security find-generic-password -s local.secure-local-loophole -a ca-2 "
+probes=$(<"$PROBES")
+if [[ $probes != *" -w"* && $probes != *" -g"* && $probes != *"-a ca-3"* ]]; then
+    ok "state without its keys: never -w or -g (no item's data, so no dialog), and only the items the files need"
+else
+    not_ok "state without its keys: never -w or -g" "$probes"
+fi
+expect_has "state without its keys: says what it found and why it matters" \
+    "state      $ST, but keychain items it needs are missing: see the note below" \
+    "== Your state needs keys your keychain doesn't have" "Found: $ST, whose files need these items of service" \
+    "missing from your login keychain: device-signing ca-1 ca-2." \
+    "- device-signing, the device signer's key: no enrolled device can be checked without it" \
+    "daemon refuses to start while devices.json lists any" "- ca-1, CA 1's key: that CA can't be used" \
+    "- ca-2, CA 2's key" "they can't be made again" "as" "uninstall.sh --purge does"
+expect_has "state without its keys: offers a fresh start, default no" "(a real run asks here: \"$FRESH [y/N]\"; --yes doesn't, and that's a no)"
+expect_order "state without its keys: the note and the offer before the install's question; the fresh start once the daemon has stopped, the state before the keys" \
+    "== Your state needs keys" "(a real run asks here: \"$FRESH" "(a real run asks here: \"Build " "--product loophole" \
+    "+ /usr/bin/sudo -v" "not loaded: nothing to stop" "only if you chose the fresh start above" \
+    "+ /bin/rm -rf '$ST'" "+ /bin/rm -rf ~/Library/Logs/secure-local-loophole" \
+    "+ /usr/bin/security delete-generic-password -s local.secure-local-loophole ~/Library/Keychains/login.keychain-db" \
+    "/bin/cp -R"
+expect_plan_lacks "state without its keys: the fresh start runs as you" "sudo /bin/rm -rf '~" "sudo /usr/bin/security"
+invoke install.sh --yes
+expect_has "state without its keys, --yes: not asked, and that's a no" "--yes: not asking \"$FRESH\"; that's a no"
+expect_plan_lacks "state without its keys, --yes: nothing of yours deleted" "Application Support" \
+    "-rf ~/Library/Logs" "delete-generic-password"
+expect_lacks "state without its keys, --yes: no fresh start in the plan" "only if you chose the fresh start"
+
+printf 'device-signing\nca-1\n' >"$R/.keychain"
+invoke install.sh
+expect_has "state missing one key: names only that one" "missing from your login keychain: ca-2." "- ca-2, CA 2's key"
+expect_lacks "state missing one key: not the ones there" "- device-signing, the device signer's key" "- ca-1, CA 1's key"
+printf 'device-signing\nca-1\nca-2\n' >"$R/.keychain"
+invoke install.sh
+expect_has "state with all its keys: says so" "state      $ST, and the keychain items it needs: device-signing ca-1 ca-2"
+expect_lacks "state with all its keys: no note, no offer" "== Your state needs keys" "$FRESH" "only if you chose"
+expect_plan_lacks "state with all its keys: nothing of yours deleted" "Application Support" "delete-generic-password"
+: >"$R/.keychain-error"
+invoke install.sh
+expect_rc "the keychain can't be asked: the install goes ahead" 0
+expect_has "the keychain can't be asked: says so, and offers nothing" \
+    "can't tell whether your login keychain holds device-signing (security exit 51) ca-1 (security exit 51)"
+expect_lacks "the keychain can't be asked: no offer" "$FRESH"
+expect_no_calls "your state and its keys: nothing ran"
 
 # ------------------------------------------------------------------------------------------- install: refusals
 
@@ -488,6 +608,26 @@ expect_has "smgw's LaunchAgent loaded: says what to do" "smgw, the predecessor, 
     "Run /usr/local/bin/smgw-uninstall --purge first" "Nothing was done."
 expect_no_plan "smgw's LaunchAgent loaded: no command printed"
 expect_no_calls "smgw's LaunchAgent loaded: nothing ran"
+
+world smgw-plist
+printf '<plist/>\n' >"$R/Library/LaunchAgents/local.secure-mac-gateway.plist"
+/bin/mkdir -p "$R/usr/local/bin"
+printf '#!/bin/bash\n' >"$R/usr/local/bin/smgw-uninstall"
+invoke install.sh
+expect_rc "smgw's LaunchAgent installed, not loaded: refused" 1
+expect_has "smgw's LaunchAgent installed, not loaded: says why (RunAtLoad) and what to do" \
+    "smgw, the predecessor, is installed: its LaunchAgent /Library/LaunchAgents/local.secure-mac-gateway.plist" \
+    "has RunAtLoad, so smgw starts again at" "takes port 9171 before SLL can" \
+    "Run /usr/local/bin/smgw-uninstall --purge first" \
+    "sudo rm '/Library/LaunchAgents/local.secure-mac-gateway.plist'" "Nothing was done."
+expect_no_plan "smgw's LaunchAgent installed, not loaded: no command printed"
+expect_no_calls "smgw's LaunchAgent installed, not loaded: nothing ran"
+expect_probed "smgw's LaunchAgent installed, not loaded: launchd was asked, and said it isn't loaded" \
+    "launchctl print gui/$ME_UID/local.secure-mac-gateway"
+wipe "$R/Library/LaunchAgents/local.secure-mac-gateway.plist"
+/bin/ln -s /nonexistent "$R/Library/LaunchAgents/local.secure-mac-gateway.plist"
+invoke install.sh
+expect_rc "smgw's LaunchAgent a dangling symlink: still refused" 1
 
 world port-taken
 printf 'p777\ncpython3\nf5\n' >"$R/.lsof"
@@ -609,19 +749,28 @@ expect_sudo_lines "uninstall: sudo only for the firewall entry, the plist and th
     "+ /usr/bin/sudo /bin/rm -f /Library/LaunchAgents/$LABEL.plist" "+ /usr/bin/sudo /bin/rm -rf $IDIR $IDIR.new" \
     "+ /usr/bin/sudo -k"
 expect_has "uninstall: boots the daemon out as you" "+ /bin/launchctl bootout gui/$ME_UID/$LABEL"$'\n'
-expect_has "uninstall: deletes the keychain items by their service, as you, until none is left" \
-    "+ /usr/bin/security delete-generic-password -s local.secure-local-loophole ~/Library/Keychains/login.keychain-db   # until none is left"
-expect_has "uninstall: says what's left on the devices, and on the Mac" "Settings › General › VPN &" \
-    "Device Management" "\"<host label>, SLL CA <n>\"" "SLL device (<name>)" "uninstall.sh --purge deletes both"
-expect_plan_lacks "uninstall without --purge: keeps the state and the logs" "Application Support" "Library/Logs"
+expect_plan_lacks "uninstall without --purge: keeps the keychain items, the state and the logs, all three" \
+    "security" "Application Support" "Library/Logs"
+expect_has "uninstall without --purge: says all three are kept together, and how to remove them for good" \
+    "On this Mac, kept together: ~/Library/Application Support/secure-local-loophole, ~/Library/Logs/secure-local-loophole," \
+    "and the keychain items" "(service local.secure-local-loophole) the state needs" \
+    "install.sh picks up where this left off" "uninstall.sh --purge deletes all three" \
+    "Settings › General › VPN & Device Management"
+expect_lacks "uninstall without --purge: doesn't call the profiles useless" "They're useless now"
 expect_order "uninstall: the order" "+ /usr/bin/sudo -k" "launchctl bootout" "+ /usr/bin/sudo -v" \
-    "socketfilterfw --remove" "rm -f /Library/LaunchAgents" "rm -rf $IDIR" "+ /usr/bin/sudo -k" \
-    "security delete-generic-password" "== Left"
+    "socketfilterfw --remove" "rm -f /Library/LaunchAgents" "rm -rf $IDIR" "+ /usr/bin/sudo -k" "== Left"
 invoke uninstall.sh --purge
 expect_rc "uninstall --purge: succeeds" 0
-expect_has "uninstall --purge: the state and the logs, as you" \
+expect_has "uninstall --purge: the state and the logs, then the keychain items by their service, as you" \
     "+ /bin/rm -rf '~/Library/Application Support/secure-local-loophole'" \
-    "+ /bin/rm -rf ~/Library/Logs/secure-local-loophole"
+    "+ /bin/rm -rf ~/Library/Logs/secure-local-loophole" \
+    "+ /usr/bin/security delete-generic-password -s local.secure-local-loophole ~/Library/Keychains/login.keychain-db   # until none is left"
+expect_order "uninstall --purge: the root files, then the state, then the keys (never state left without its keys)" \
+    "rm -rf $IDIR" "+ /usr/bin/sudo -k" "== 3. --purge: the state folder and the logs" \
+    "rm -rf '~/Library/Application Support/secure-local-loophole'" "rm -rf ~/Library/Logs/secure-local-loophole" \
+    "== 4. --purge: the keychain items" "security delete-generic-password" "== Left"
+expect_has "uninstall --purge: says what's left on the devices" "Settings › General ›" "VPN & Device Management" \
+    "\"<host label>, SLL CA <n>\"" "SLL device (<name>)" "They're useless now: the keys behind them are gone."
 expect_plan_lacks "uninstall --purge: nothing of yours under sudo" "sudo /bin/rm -rf '~" "sudo /bin/rm -rf ~" \
     "sudo /usr/bin/security"
 expect_lacks "uninstall --purge: no word about kept folders" "On this Mac, kept"
@@ -635,9 +784,9 @@ world uninstall-nothing
 invoke uninstall.sh
 expect_rc "uninstall, nothing installed: the dry run succeeds" 0
 expect_has "uninstall, nothing installed: no daemon, no firewall entry by its path; the rest as ever" "not loaded" \
-    "no $IDIR/loophole, so no firewall entry by that path" "+ /usr/bin/sudo /bin/rm -rf $IDIR $IDIR.new" \
-    "+ /usr/bin/security delete-generic-password"
-expect_plan_lacks "uninstall, nothing installed: no bootout, no socketfilterfw" "launchctl bootout" "socketfilterfw"
+    "no $IDIR/loophole, so no firewall entry by that path" "+ /usr/bin/sudo /bin/rm -rf $IDIR $IDIR.new"
+expect_plan_lacks "uninstall, nothing installed: no bootout, no socketfilterfw, no keychain" "launchctl bootout" \
+    "socketfilterfw" "security"
 
 # --------------------------------------------------------------------- sourced: the steps a dry run only prints
 
@@ -694,34 +843,159 @@ sourced_install() {
         not_ok "bootstrap: stops after five refusals" "exit $rc, calls $(calls_of "$W/launchctl0"): $out"
     fi
 
-    # verify_installed: what the daemon checks at start, on a tree "root" (this user, in the fake root) owns.
-    lib=$R/usr/local/libexec/secure-local-loophole
-    /bin/mkdir -p "$lib/Secure Localhost Loophole.app/Contents/MacOS" "$lib/web/device"
-    printf 'x\n' >"$lib/loophole"
-    printf 'x\n' >"$lib/Secure Localhost Loophole.app/Contents/MacOS/loophole-setup"
-    printf '<plist/>\n' >"$lib/Secure Localhost Loophole.app/Contents/Info.plist"
-    printf 'x\n' >"$lib/web/device/setup.html"
-    /bin/chmod -R u=rwX,go=rX "$lib"
-    verified() { out=$(verify_installed 2>&1) && rc=0 || rc=$?; }
+    # verify_new_tree: what the daemon checks at start, on a tree "root" (this user, in the fake root) owns.
+    tree_of() { # DIR: a whole tree, as install.sh assembles it, closed to others
+        /bin/mkdir -p "$1/Secure Localhost Loophole.app/Contents/MacOS" "$1/web/device"
+        printf 'x\n' >"$1/loophole"
+        printf 'x\n' >"$1/Secure Localhost Loophole.app/Contents/MacOS/loophole-setup"
+        printf '<plist/>\n' >"$1/Secure Localhost Loophole.app/Contents/Info.plist"
+        printf 'x\n' >"$1/web/device/setup.html"
+        printf '<plist/>\n' >"$1/$LABEL.plist"
+        printf '%s\n' "$ME_UID" >"$1/installer-uid"
+        /bin/chmod -R u=rwX,go=rX "$1"
+    }
+    new=$W/checked.new
+    tree_of "$new"
+    verified() { out=$(verify_new_tree "$new" 2>&1) && rc=0 || rc=$?; }
     verified
-    if ((rc == 0)); then ok "verify_installed: a root-owned tree, closed to others, passes"; else
-        not_ok "verify_installed: a root-owned tree passes" "$out"; fi
-    /bin/chmod g+w "$lib/web/device/setup.html"
+    if ((rc == 0)); then ok "verify_new_tree: a root-owned tree, closed to others, passes"; else
+        not_ok "verify_new_tree: a root-owned tree passes" "$out"; fi
+    /bin/chmod g+w "$new/web/device/setup.html"
     verified
     if ((rc == 1)) && [[ $out == *"web/device/setup.html isn't root-owned and closed to others"* ]]; then
-        ok "verify_installed: a group-writable web file is refused"
+        ok "verify_new_tree: a group-writable web file is refused"
     else
-        not_ok "verify_installed: a group-writable web file is refused" "exit $rc: $out"
+        not_ok "verify_new_tree: a group-writable web file is refused" "exit $rc: $out"
     fi
-    /bin/chmod g-w "$lib/web/device/setup.html"
-    /bin/ln -s /etc/hosts "$lib/web/device/hosts"
+    /bin/chmod g-w "$new/web/device/setup.html"
+    /bin/ln -s /etc/hosts "$new/web/device/hosts"
     verified
-    if ((rc == 1)) && [[ $out == *"is a symlink"* ]]; then ok "verify_installed: a symlink is refused"; else
-        not_ok "verify_installed: a symlink is refused" "exit $rc: $out"; fi
-    /bin/rm -f "$lib/web/device/hosts" "$lib/Secure Localhost Loophole.app/Contents/Info.plist"
+    if ((rc == 1)) && [[ $out == *"is a symlink"* ]]; then ok "verify_new_tree: a symlink is refused"; else
+        not_ok "verify_new_tree: a symlink is refused" "exit $rc: $out"; fi
+    wipe "$new/web/device/hosts" "$new/Secure Localhost Loophole.app/Contents/Info.plist"
     verified
-    if ((rc == 1)) && [[ $out == *"Info.plist"* ]]; then ok "verify_installed: the app's Info.plist must be there"; else
-        not_ok "verify_installed: the app's Info.plist must be there" "exit $rc: $out"; fi
+    if ((rc == 1)) && [[ $out == *"Info.plist"* ]]; then ok "verify_new_tree: the app's Info.plist must be there"; else
+        not_ok "verify_new_tree: the app's Info.plist must be there" "exit $rc: $out"; fi
+    printf '<plist/>\n' >"$new/Secure Localhost Loophole.app/Contents/Info.plist"
+    wipe "$new/$LABEL.plist"
+    /bin/ln -s /etc/hosts "$new/$LABEL.plist"
+    verified
+    if ((rc == 1)) && [[ $out == *"$LABEL.plist is a symlink"* ]]; then
+        ok "verify_new_tree: a symlinked LaunchAgent is refused"
+    else
+        not_ok "verify_new_tree: a symlinked LaunchAgent is refused" "exit $rc: $out"
+    fi
+    wipe "$new/$LABEL.plist"
+    verified
+    if ((rc == 1)) && [[ $out == *"$LABEL.plist"* ]]; then ok "verify_new_tree: the LaunchAgent must be there"; else
+        not_ok "verify_new_tree: the LaunchAgent must be there" "exit $rc: $out"; fi
+    printf '<plist/>\n' >"$new/$LABEL.plist"
+    printf '%s\n' $((ME_UID + 1)) >"$new/installer-uid"
+    verified
+    if ((rc == 1)) && [[ $out == *"installer-uid doesn't hold your uid ($ME_UID) and a newline"* ]]; then
+        ok "verify_new_tree: a uid file naming another account is refused"
+    else
+        not_ok "verify_new_tree: a uid file naming another account is refused" "exit $rc: $out"
+    fi
+    printf '%s\n\n' "$ME_UID" >"$new/installer-uid"
+    verified
+    if ((rc == 1)) && [[ $out == *"installer-uid doesn't hold your uid"* ]]; then
+        ok "verify_new_tree: a uid file with more than the uid and a newline is refused, as loophole serve would"
+    else
+        not_ok "verify_new_tree: a uid file with more than the uid is refused" "exit $rc: $out"
+    fi
+    printf '%s\n' "$ME_UID" >"$new/installer-uid"
+    /bin/chmod g+w "$new/installer-uid"
+    verified
+    if ((rc == 1)) && [[ $out == *"installer-uid isn't root-owned and closed to others"* ]]; then
+        ok "verify_new_tree: a group-writable uid file is refused"
+    else
+        not_ok "verify_new_tree: a group-writable uid file is refused" "exit $rc: $out"
+    fi
+    /bin/chmod g-w "$new/installer-uid"
+    verified
+    if ((rc == 0)); then ok "verify_new_tree: the tree, put back, passes"; else
+        not_ok "verify_new_tree: the tree, put back, passes" "$out"; fi
+    wipe "$new/installer-uid"
+    verified
+    if ((rc == 1)) && [[ $out == *"installer-uid"* ]]; then ok "verify_new_tree: the uid file must be there"; else
+        not_ok "verify_new_tree: the uid file must be there" "exit $rc: $out"; fi
+    printf '%s\n' "$ME_UID" >"$new/installer-uid"
+    /bin/mv "$new" "$W/checked.real"
+    /bin/ln -s "$W/checked.real" "$new"
+    verified
+    if ((rc == 1)) && [[ $out == *"checked.new isn't a folder after the copy"* ]]; then
+        ok "verify_new_tree: the copy itself a symlink is refused"
+    else
+        not_ok "verify_new_tree: the copy itself a symlink is refused" "exit $rc: $out"
+    fi
+
+    # step_install, run for real against the fake root: sudo runs what it's given, cp, rm and mv are the real ones,
+    # chown and chmod record their call and change nothing (so a group-writable file stays one). A bad copy stops it
+    # before the installed copy is touched.
+    lib=$R/usr/local/libexec/secure-local-loophole
+    write_script "$W/sudo-run" "printf 'sudo %s\n' \"\$*\" >>$(printf %q "$W/root.log")" 'exec "$@"'
+    write_script "$W/noop" "printf '%s %s\n' \"\${0##*/}\" \"\$*\" >>$(printf %q "$W/root.log")"
+    installing() { # [UMASK]: the old install in place, then step_install
+        wipe "$lib"
+        /bin/mkdir -p "$lib"
+        printf 'the old install\n' >"$lib/old"
+        : >"$W/root.log"
+        out=$(umask "${1:-022}" && SUDO=$W/sudo-run CP=/bin/cp RM=/bin/rm MV=/bin/mv CHOWN=$W/noop CHMOD=$W/noop \
+            CODESIGN=$W/noop STAGE=$W/stage TREE=$W/stage/secure-local-loophole step_install 2>&1) && rc=0 || rc=$?
+    }
+    swapped_nothing() { [[ -f $lib/old ]] && ! /usr/bin/grep -q -e "^sudo /bin/rm -rf $lib\$" -e "^sudo /bin/mv " "$W/root.log"; }
+    wipe "$lib.new" "$W/stage"
+    tree_of "$W/stage/secure-local-loophole"
+    /bin/chmod g+w "$W/stage/secure-local-loophole/web/device/setup.html"
+    installing 000 # so cp keeps the group's write bit, as if the chmod hadn't taken
+    if ((rc == 1)) && [[ $out == *"isn't root-owned and closed to others after the copy"* ]] && swapped_nothing; then
+        ok "step_install: a bad copy is refused before the swap, and the installed copy stays as it was"
+    else
+        not_ok "step_install: a bad copy is refused before the swap" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+    /bin/chmod g-w "$W/stage/secure-local-loophole/web/device/setup.html"
+    /bin/ln -s /etc/hosts "$W/stage/secure-local-loophole/web/device/hosts"
+    installing
+    if ((rc == 1)) && [[ $out == *"hosts is a symlink"* ]] && swapped_nothing; then
+        ok "step_install: a symlink you staged is copied as a symlink, then refused before the swap"
+    else
+        not_ok "step_install: a staged symlink is refused before the swap" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+    wipe "$W/stage/secure-local-loophole/web/device/hosts"
+    installing
+    if ((rc == 0)) && [[ ! -e $lib/old && ! -e $lib.new && -f $lib/$LABEL.plist && -f $lib/loophole ]]; then
+        ok "step_install: a good copy is checked, then swapped in"
+    else
+        not_ok "step_install: a good copy is swapped in" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+
+    # step_agent: the LaunchAgent goes into place from the installed copy only, a plain file.
+    agent() {
+        : >"$W/root.log"
+        out=$(SUDO=$W/noop step_agent 2>&1) && rc=0 || rc=$?
+    }
+    agent
+    if ((rc == 0)) && [[ $(<"$W/root.log") == "noop $INSTALL -o root -g wheel -m 644 $lib/$LABEL.plist $PLIST" ]]; then
+        ok "step_agent: installs the LaunchAgent from the installed, root-owned copy"
+    else
+        not_ok "step_agent: installs from the installed copy" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+    wipe "$lib/$LABEL.plist"
+    /bin/ln -s /etc/hosts "$lib/$LABEL.plist"
+    agent
+    if ((rc == 1)) && [[ $out == *"$LABEL.plist isn't a plain file"* && ! -s $W/root.log ]]; then
+        ok "step_agent: a symlinked LaunchAgent is refused, and root reads nothing"
+    else
+        not_ok "step_agent: a symlinked LaunchAgent is refused" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+    wipe "$lib/$LABEL.plist"
+    agent
+    if ((rc == 1)) && [[ $out == *"$LABEL.plist isn't a plain file"* && ! -s $W/root.log ]]; then
+        ok "step_agent: a missing LaunchAgent is refused"
+    else
+        not_ok "step_agent: a missing LaunchAgent is refused" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
     printf '%d %d\n' "$PASS" "$FAIL" >"$T/counts"
 }
 sourced_uninstall() {
@@ -784,11 +1058,12 @@ for f in "$AGENT" "$INFO"; do
     if /usr/bin/plutil -lint "$f" >/dev/null; then ok "plutil -lint ${f##*/}"; else not_ok "plutil -lint ${f##*/}"; fi
 done
 got="$(pl Label "$AGENT") $(pl ProgramArguments.0 "$AGENT") $(pl ProgramArguments.1 "$AGENT")"
-got+=" $(pl LimitLoadToSessionType "$AGENT") $(pl RunAtLoad "$AGENT") $(pl KeepAlive "$AGENT")"
+got+=" $(pl LimitLoadToSessionType "$AGENT") $(pl RunAtLoad "$AGENT")"
+got+=" $(/usr/bin/plutil -extract KeepAlive json -o - "$AGENT" 2>/dev/null || echo "<missing>")"
 got+=" $(pl ThrottleInterval "$AGENT") $(pl ProcessType "$AGENT") $(pl Umask "$AGENT")"
-want="$LABEL $IDIR/loophole serve Aqua true true 10 Interactive 63"
+want="$LABEL $IDIR/loophole serve Aqua true {\"SuccessfulExit\":false} 10 Interactive 63"
 if [[ $got == "$want" ]]; then
-    ok "the LaunchAgent: label, program, Aqua only, run at load, kept alive, throttled, interactive, umask 077"
+    ok "the LaunchAgent: label, program, Aqua only, run at load, kept alive unless it exits 0, throttled, interactive, umask 077"
 else
     not_ok "the LaunchAgent: label, program, Aqua only, ..." "want: $want"$'\n'"got:  $got"
 fi
@@ -828,15 +1103,17 @@ if (
     source "$PACKAGE/scripts/lib/common.sh"
     set_paths ""
     got="$LIB|$LOOPHOLE|$APP|$APP/Contents/MacOS/loophole-setup|$LIB/web|$AGENT_LABEL|$PLIST|$KEYCHAIN_SERVICE"
+    got+="|$INSTALLER_UID"
     want="$(swift_string Sources/SLLSetup/TrustedPath.swift root)|$(swift_string Sources/SLLSetup/TrustedPath.swift daemonExecutable)"
     want+="|$(swift_string Sources/SLLSetup/TrustedPath.swift appBundle)|$(swift_string Sources/SLLSetup/TrustedPath.swift appExecutable)"
     want+="|$(swift_string Sources/SLLSetup/TrustedPath.swift webRoot)|$(swift_string Sources/SLLDaemon/Paths.swift launchAgentLabel)"
     want+="|$(swift_string Sources/SLLDaemon/Paths.swift launchAgentPlist)|$(swift_string Sources/SLLDaemon/Paths.swift keychainService)"
+    want+="|$(swift_string Sources/SLLSetup/TrustedPath.swift installerUID)"
     if [[ $got == "$want" ]]; then exit 0; fi
     printf 'want: %s\ngot:  %s\n' "$want" "$got" >"$T/names"
     exit 1
 ); then
-    ok "the scripts' paths, label and keychain service are the ones the Swift code compiles in"
+    ok "the scripts' paths (the uid file's among them), label and keychain service are the ones the Swift code compiles in"
 else
     not_ok "the scripts' paths, label and keychain service are the ones the Swift code compiles in" "$(cat "$T/names")"
 fi

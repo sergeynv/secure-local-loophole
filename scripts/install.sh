@@ -9,23 +9,30 @@
 #
 # Run it in your own terminal, as yourself. It:
 #   checks   macOS 26 on arm64; you, not root or sudo, at this Mac's screen; Swift 6.2 or later on PATH; uncommitted
-#            files (a warning, never a refusal); smgw: a note if it's installed, and a refusal while its LaunchAgent is
-#            loaded or anything but SLL's own daemon listens on port 9171; then it asks, once
+#            files (a warning, never a refusal); smgw: a refusal while its LaunchAgent is loaded or installed (it has
+#            RunAtLoad, so it would come back at the next login and take port 9171), a note if anything else of it is
+#            installed; a refusal while anything but SLL's own daemon listens on port 9171; your state folder and the
+#            keychain items its files need (their attributes only, so no dialog): if any is missing, it says what and
+#            why, and offers a fresh start (default no; --yes answers no); then it asks, once
 #   1. as you   swift build -c release of loophole and loophole-setup, from the checkout, with the pinned dependencies
 #   2. as you   assembles what gets installed in the checkout's .build/install/: loophole, Secure Localhost
-#               Loophole.app, and web/ (web/device and web/ui only); signs both ad hoc with the hardened runtime, which
-#               the keychain items' ACL and the firewall entry depend on; fills your log folder into the LaunchAgent
-#   3. sudo -v; stops the running daemon (launchctl bootout, as you: it's an agent in your GUI session)
+#               Loophole.app, web/ (web/device and web/ui only), the LaunchAgent with your log folder filled in, and
+#               installer-uid, your uid (the LaunchAgent loads in every account's session; only yours serves); signs
+#               both ad hoc with the hardened runtime, which the keychain items' ACL and the firewall entry depend on
+#   3. sudo -v; stops the running daemon (launchctl bootout, as you: it's an agent in your GUI session); the fresh
+#               start if you chose it, as you: the state folder and the logs, then the keychain items left
 #   4. sudo     copies that tree to /usr/local/libexec/secure-local-loophole.new, root:wheel, 755 for folders and
-#               executables and 644 otherwise, then swaps it in: the old copy is removed only once the new one is whole
-#   5. sudo     /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644
+#               executables and 644 otherwise; checks it (root's alone, no symlink, every file there, installer-uid
+#               naming you), then swaps it in: the old copy is removed only once the new one is whole and checked
+#   5. sudo     /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644, from the installed copy
 #   6. sudo     the application firewall: the old entry out, the new binary in and unblocked; then sudo -k
 #   7. as you   your log folder; the installed loophole keys, so the keychain's dialogs after a rebuild come up here
 #   8. as you   launchctl bootstrap gui/<uid>; waits until loophole status answers
 #
 #   --dry-run   print every command, root or not, and run none of them. Only read-only checks run: id, uname, sw_vers,
-#               stat, find, swift --version, git status, launchctl print, lsof
-#   --yes       install without asking
+#               stat, find, swift --version, git status, launchctl print, lsof, security find-generic-password
+#               (without -g or -w: an item's attributes, never its data)
+#   --yes       install without asking; no fresh start
 #
 # Exit status: 0 installed (or the dry run printed), 1 failed or refused, 2 usage.
 #
@@ -136,13 +143,23 @@ web_files() { # sets WEB_DIRS and WEB_FILES: web/device and web/ui, relative to 
     if ((${#left[@]})); then info "           left out: ${left[*]}"; fi
 }
 
-check_smgw() { # the predecessor: refused while it runs; a note if any of it is installed
+check_smgw() { # the predecessor: refused while it runs, or while its LaunchAgent is installed; a note if anything else
+    # of it is
     local p found=()
     if agent_pid "$SMGW_LABEL"; then
         die "smgw, the predecessor, is running: its LaunchAgent $SMGW_LABEL is loaded, and it holds port $ADMIN_PORT." \
             "Run /usr/local/bin/smgw-uninstall --purge first: it stops smgw, frees the port, and removes its" \
             "LaunchAgent, keychain items and firewall entry. Then, on each device, remove both of its profiles in" \
             "Settings › General › VPN & Device Management. Nothing was done."
+    fi
+    # Not loaded isn't enough: its plist has RunAtLoad, so smgw starts again at the next login and takes the port first.
+    if [[ -e $SMGW_PLIST || -L $SMGW_PLIST ]]; then
+        die "smgw, the predecessor, is installed: its LaunchAgent $SMGW_PLIST has RunAtLoad, so smgw starts again at" \
+            "your next login and takes port $ADMIN_PORT before SLL can." \
+            "Run /usr/local/bin/smgw-uninstall --purge first: it removes that LaunchAgent, and smgw's keychain items" \
+            "and firewall entry. If smgw-uninstall is gone, remove the LaunchAgent yourself: sudo rm '$SMGW_PLIST'." \
+            "Then, on each device, remove both of its profiles in Settings › General › VPN & Device Management." \
+            "Nothing was done."
     fi
     for p in "${SMGW_PATHS[@]}"; do
         if [[ -e $p || -L $p ]]; then found+=("$p"); fi
@@ -152,17 +169,18 @@ check_smgw() { # the predecessor: refused while it runs; a note if any of it is 
         return 0
     fi
     SMGW_NOTE=("${found[@]}")
-    info "smgw       installed, not running: see the note below"
+    info "smgw       its LaunchAgent gone, but not all of it: see the note below"
 }
 
 smgw_note() {
     section "Before the first install: remove smgw, the predecessor"
     info "Found: ${SMGW_NOTE[*]}"
-    info "1. Run /usr/local/bin/smgw-uninstall --purge. It removes smgw's LaunchAgent, keychain items and firewall"
-    info "   entry; this installer and SLL's uninstaller can't, since the names differ."
+    info "1. Run /usr/local/bin/smgw-uninstall --purge, if it's there. It removes what's left of smgw, its keychain"
+    info "   items and firewall entry among them; this installer and SLL's uninstaller can't, since the names differ."
     info "2. On each iPad and iPhone, remove both of its profiles in Settings › General › VPN & Device Management:"
     info "   its CA can vouch for every private address range, so it shouldn't stay trusted."
-    info "Stop here to do that first, or go on: SLL doesn't need smgw gone, only port $ADMIN_PORT free."
+    info "Stop here to do that first, or go on: with its LaunchAgent gone, smgw can't start again and take port"
+    info "$ADMIN_PORT, and SLL doesn't need the rest of it gone."
 }
 
 check_port() { # refuses while anything but SLL's own daemon (the LaunchAgent's pid) listens on 9171. lsof as you sees
@@ -205,6 +223,65 @@ check_targets() { # where it goes: root-only all the way up, as the daemon and t
     fi
 }
 
+check_state() { # your state folder and the keys its files need (lib/common.sh): a fresh start is offered when any is
+    # missing from the keychain. Only the items' attributes are read, never their data, so the keychain asks nothing
+    local a rc missing=() unknown=()
+    STATE_MISSING=()
+    if [[ ! -e $STATE_DIR && ! -L $STATE_DIR ]]; then
+        info "state      none yet: the daemon makes it when it first starts"
+        return 0
+    fi
+    if [[ -L $STATE_DIR || ! -d $STATE_DIR ]]; then
+        warn "$STATE_DIR isn't a folder: the daemon will refuse it; uninstall.sh --purge removes it"
+        return 0
+    fi
+    state_needs
+    if ((${#NEEDED[@]} == 0)); then
+        info "state      $STATE_DIR, nothing in it needs a key yet"
+        return 0
+    fi
+    for a in "${NEEDED[@]}"; do
+        rc=0
+        keychain_has "$a" || rc=$?
+        case $rc in
+        0) ;;
+        1) missing+=("$a") ;;
+        *) unknown+=("$a ($REPLY)") ;;
+        esac
+    done
+    if ((${#unknown[@]})); then
+        warn "can't tell whether your login keychain holds ${unknown[*]}: the daemon says, if it can't read one"
+    fi
+    if ((${#missing[@]} == 0)); then
+        info "state      $STATE_DIR, and the keychain items it needs: ${NEEDED[*]}"
+        return 0
+    fi
+    STATE_MISSING=("${missing[@]}")
+    info "state      $STATE_DIR, but keychain items it needs are missing: see the note below"
+}
+
+state_note() { # the state without its keys: what was found, why it matters, what a fresh start deletes
+    local a
+    section "Your state needs keys your keychain doesn't have"
+    info "Found: $STATE_DIR, whose files need these items of service $KEYCHAIN_SERVICE,"
+    info "missing from your login keychain: ${STATE_MISSING[*]}."
+    for a in "${STATE_MISSING[@]}"; do
+        case $a in
+        device-signing)
+            info "- device-signing, the device signer's key: no enrolled device can be checked without it, so the"
+            info "  daemon refuses to start while devices.json lists any."
+            ;;
+        ca-*) info "- $a, CA ${a#ca-}'s key: that CA can't be used, so its addresses stay shut." ;;
+        esac
+    done
+    info "The keys lived in this Mac's Secure Enclave: they can't be made again. The likely cause is an uninstall that"
+    info "deleted the keys and kept the state, or a reset keychain."
+    info "A fresh start deletes the state folder, the logs and any $KEYCHAIN_SERVICE item left, as"
+    info "uninstall.sh --purge does, once the daemon has stopped. Then trust your networks and enroll each device"
+    info "again; on each device, remove the old profiles. Without it, nothing is deleted, and the daemon says what it"
+    info "can't use."
+}
+
 preflight() {
     local ver arch w
     if ((DRY_RUN)); then
@@ -241,9 +318,19 @@ preflight() {
     check_smgw
     check_port
     check_targets
+    check_state
     if ((${#SMGW_NOTE[@]})); then smgw_note; fi
+    if ((${#STATE_MISSING[@]})); then
+        state_note
+        say ""
+        if ask "Start fresh: delete the state folder, the logs and the keychain items left?"; then PURGE=1; fi
+    fi
     say ""
-    confirm "Build $PKG and install it into $LIB?"
+    if ((PURGE)); then
+        confirm "Start fresh, then build $PKG and install it into $LIB?"
+    else
+        confirm "Build $PKG and install it into $LIB?"
+    fi
 }
 
 # ------------------------------------------------------------------------------------------------------------ steps
@@ -264,7 +351,7 @@ step_build() {
 
 step_assemble() {
     CURRENT_STEP="assembling and signing (2)"
-    local app=$TREE/$APP_NAME plist=$STAGE/$AGENT_LABEL.plist f dirs=()
+    local app=$TREE/$APP_NAME plist=$TREE/$AGENT_LABEL.plist f dirs=()
     section "2. Assemble what gets installed, as you, in $STAGE; sign it ad hoc, with the hardened runtime"
     guard "$STAGE"
     run "$RM" -rf "$STAGE"
@@ -278,21 +365,34 @@ step_assemble() {
     run "$CODESIGN" --force --sign - --options runtime --identifier "$SETUP_IDENTIFIER" "$app"
     run "$CODESIGN" --verify --strict --verbose=2 "$TREE/loophole"
     run "$CODESIGN" --verify --strict --verbose=2 "$app"
-    # The LaunchAgent, with your log folder filled in.
+    # The LaunchAgent, with your log folder filled in, in the tree: root installs it from its root-owned copy (step 5),
+    # never from a file you own.
     run "$INSTALL" -m 644 "$PKG/Support/$AGENT_LABEL.plist" "$plist"
     run "$PLUTIL" -replace StandardOutPath -string "$LOG_DIR/launchd.log" "$plist"
     run "$PLUTIL" -replace StandardErrorPath -string "$LOG_DIR/launchd.log" "$plist"
     run "$PLUTIL" -lint "$plist"
+    # Whose install it is: the LaunchAgent loads in every account's session, and only yours serves (docs/DESIGN.md 11).
+    write_line "$MY_UID" "$TREE/${INSTALLER_UID##*/}"
 }
 
 step_stop() {
     CURRENT_STEP="stopping the running daemon (3)"
-    section "3. sudo, for the root steps; then stop the running daemon (as you: an agent in your GUI session)"
+    local title="3. sudo, for the root steps; then stop the running daemon (as you: an agent in your GUI session)"
+    if ((${#STATE_MISSING[@]})); then title+="; the fresh start, if you chose it"; fi
+    section "$title"
     ask_sudo || die "sudo refused: nothing was installed, and the daemon runs on if it did"
     if agent_pid "$AGENT_LABEL"; then
         run "$LAUNCHCTL" bootout "gui/$MY_UID/$AGENT_LABEL"
     else
         info "not loaded: nothing to stop"
+    fi
+    # With the daemon stopped, so nothing writes the state back: the state and the logs, then the keychain items.
+    if ((PURGE)); then
+        info "the fresh start, as you: the state folder and the logs, then the keychain items left"
+        purge_user_data
+    elif ((DRY_RUN && !YES && ${#STATE_MISSING[@]})); then
+        info "only if you chose the fresh start above, as you: the state folder and the logs, then the keychain items"
+        purge_user_data
     fi
 }
 
@@ -309,33 +409,58 @@ step_install() {
     run "$SUDO" "$CP" -R "$TREE" "$LIB.new"
     run "$SUDO" "$CHOWN" -R root:wheel "$LIB.new"
     run "$SUDO" "$CHMOD" -R u=rwX,go=rX "$LIB.new"
+    # Checked before the swap, so a failure leaves the old install as it was.
+    if ((DRY_RUN)); then
+        info "(a real run checks $LIB.new here, before the old copy goes: root-owned, closed to others, no symlink," \
+            "every file there)"
+    else
+        verify_new_tree "$LIB.new"
+        info "$LIB.new: root-owned, closed to others, no symlink, every file there"
+    fi
     guard "$LIB"
     run "$SUDO" "$RM" -rf "$LIB"
     run "$SUDO" "$MV" "$LIB.new" "$LIB"
-    if ((DRY_RUN == 0)); then verify_installed; fi
     run "$CODESIGN" --verify --strict --verbose=2 "$LOOPHOLE"
     run "$CODESIGN" --verify --strict --verbose=2 "$APP"
 }
 
-verify_installed() { # what the daemon and the setup app check when they start (SLLSetup's TrustedPath): $LIB and every
-    # folder above it root-only, nothing in it anyone else's or writable by others, no symlink, the three files there
-    local bad
-    check_root_chain "$LIB"
-    bad=$(tree_violation "$LIB")
-    [[ -z $bad ]] || die "$bad isn't root-owned and closed to others after the install"
-    bad=$("$FIND" "$LIB" -type l -print -quit)
-    [[ -z $bad ]] || die "$bad is a symlink: nothing in $LIB may point elsewhere"
-    check_root_only "$LOOPHOLE" file
-    check_root_only "$APP/Contents/MacOS/loophole-setup" file
-    check_root_only "$APP/Contents/Info.plist" file
-    check_root_only "$LIB/web" dir
+verify_new_tree() { # DIR: the copy, before it's swapped in. What the daemon and the setup app check when they start
+    # (SLLSetup's TrustedPath): DIR a folder, nothing in it anyone else's or writable by others, no symlink (cp -R
+    # copies a symlink you staged as a symlink: refused here, so root never reads through it), every file there, and
+    # the uid file naming you, as loophole serve reads it. The folders above it were checked before the build
+    # (check_targets)
+    local dir=$1 bad uid_file
+    uid_file=$1/${INSTALLER_UID##*/}
+    [[ -d $dir && ! -L $dir ]] || die "$dir isn't a folder after the copy; the installed copy stays as it was"
+    bad=$(tree_violation "$dir")
+    [[ -z $bad ]] || die "$bad isn't root-owned and closed to others after the copy; the installed copy stays as it was"
+    bad=$("$FIND" "$dir" -type l -print -quit)
+    [[ -z $bad ]] || die "$bad is a symlink: nothing in $LIB may point elsewhere; the installed copy stays as it was"
+    check_root_only "$dir" dir
+    check_root_only "$dir/loophole" file
+    check_root_only "$dir/$APP_NAME/Contents/MacOS/loophole-setup" file
+    check_root_only "$dir/$APP_NAME/Contents/Info.plist" file
+    check_root_only "$dir/web" dir
+    check_root_only "$dir/$AGENT_LABEL.plist" file
+    check_root_only "$uid_file" file
+    if [[ $(<"$uid_file") != "$MY_UID" || $("$STAT" -f %z "$uid_file") != $((${#MY_UID} + 1)) ]]; then
+        die "$uid_file doesn't hold your uid ($MY_UID) and a newline: loophole serve would serve no one;" \
+            "the installed copy stays as it was"
+    fi
 }
 
 step_agent() {
     CURRENT_STEP="the LaunchAgent (5)"
-    section "5. The LaunchAgent, root:wheel 644"
+    local from=$LIB/$AGENT_LABEL.plist
+    section "5. The LaunchAgent, root:wheel 644, from the installed copy"
+    # From the root-owned tree, checked in step 4: no file you own, and nothing a symlink points at, is read as root.
+    if ((DRY_RUN)); then
+        info "(a real run checks here that $from is a plain file, not a symlink)"
+    elif [[ ! -f $from || -L $from ]]; then
+        die "$from isn't a plain file: the LaunchAgent is installed only from the installed copy"
+    fi
     if [[ ! -e $AGENTS_DIR ]]; then run "$SUDO" "$INSTALL" -d -o root -g wheel -m 755 "$AGENTS_DIR"; fi
-    run "$SUDO" "$INSTALL" -o root -g wheel -m 644 "$STAGE/$AGENT_LABEL.plist" "$PLIST"
+    run "$SUDO" "$INSTALL" -o root -g wheel -m 644 "$from" "$PLIST"
 }
 
 step_firewall() {
@@ -428,8 +553,8 @@ step_done() {
 }
 
 main() {
-    DRY_RUN=0 YES=0 FAILED=0 SUDO_ASKED=0 HAD_INSTALL=0 CURRENT_STEP="" REPLY=""
-    SMGW_NOTE=()
+    DRY_RUN=0 YES=0 FAILED=0 SUDO_ASKED=0 HAD_INSTALL=0 PURGE=0 CURRENT_STEP="" REPLY=""
+    SMGW_NOTE=() STATE_MISSING=() NEEDED=()
     parse_args "$@"
     choose_root
     trap on_exit EXIT

@@ -9,13 +9,16 @@
 #   1. boots the LaunchAgent out of your GUI session, as you;
 #   2. sudo: removes loophole's application-firewall entry, /Library/LaunchAgents/local.secure-local-loophole.plist and
 #      /usr/local/libexec/secure-local-loophole/; then sudo -k;
-#   3. deletes every generic-password item of service local.secure-local-loophole in your login keychain, as you: the
-#      Secure Enclave keys' blobs, accounts device-signing and ca-<n>. They're found by the service alone, so items no
-#      config.json names any more go too. Without them the CAs and the device signer are gone for good;
-#   4. --purge: deletes the state folder and the logs.
-# Then it says what's left: on each device, its profiles, to remove in Settings.
+#   3. --purge: deletes the state folder and the logs, as you;
+#   4. --purge: deletes every generic-password item of service local.secure-local-loophole in your login keychain, as
+#      you: the Secure Enclave keys' blobs, accounts device-signing and ca-<n>. They're found by the service alone, so
+#      items no config.json names any more go too. Without them the CAs and the device signer are gone for good.
+# Without --purge, the state, the logs and the keychain items all stay: the state needs those keys, which can't be made
+# again, so they're kept or deleted together, the state first (docs/DESIGN.md 11). A later install picks up where this
+# one left off. Then it says what's left: on each device, its profiles.
 #
-#   --purge     also ~/Library/Application Support/secure-local-loophole/ and ~/Library/Logs/secure-local-loophole/
+#   --purge     also the state folder, the logs and the keychain items: ~/Library/Application Support/
+#               secure-local-loophole/, ~/Library/Logs/secure-local-loophole/, service local.secure-local-loophole
 #   --dry-run   print every command, root or not, and run none of them
 #
 # Each step goes ahead even if an earlier one failed, and removing what isn't there is no error, so it can be re-run.
@@ -26,13 +29,11 @@
 set -euo pipefail
 shopt -s nullglob
 
-readonly MAX_KEYCHAIN_ITEMS=64
-
 usage() {
     cat <<'EOF'
 usage: scripts/uninstall.sh [--purge] [--dry-run]
 
-  --purge     also delete the state folder and the logs
+  --purge     also delete the state folder, the logs and the keychain items (without it, all three stay)
   --dry-run   print every command, root or not, and run none of them
 EOF
 }
@@ -92,57 +93,25 @@ remove_root_files() {
     forget_sudo
 }
 
-delete_keychain_items() { # every item of the service, one at a time, until security finds none
-    local n=0 rc out deleted=() account='"acct"<blob>="([A-Za-z0-9_.-]+)"'
-    section "3. Delete the keychain items, as you: service $KEYCHAIN_SERVICE, in your login keychain"
-    info "The keychain may ask for your login password, or whether security may delete them: they belong to"
-    info "loophole's build."
-    show_note "until none is left, at most $MAX_KEYCHAIN_ITEMS times" \
-        "$SECURITY" delete-generic-password -s "$KEYCHAIN_SERVICE" "$KEYCHAIN"
-    if ((DRY_RUN)); then return 0; fi
-    while ((n < MAX_KEYCHAIN_ITEMS)); do
-        rc=0
-        out=$("$SECURITY" delete-generic-password -s "$KEYCHAIN_SERVICE" "$KEYCHAIN" 2>&1) || rc=$?
-        case $rc in
-        0)
-            n=$((n + 1))
-            if [[ $out =~ $account ]]; then deleted+=("${BASH_REMATCH[1]}"); fi
-            ;;
-        44) break ;; # errSecItemNotFound: none (left)
-        *)
-            warn "couldn't delete a $KEYCHAIN_SERVICE item (security exit $rc): delete it in Keychain Access, in" \
-                "the login keychain"
-            FAILED=1
-            return 0
-            ;;
-        esac
-    done
-    if ((n >= MAX_KEYCHAIN_ITEMS)); then
-        warn "deleted $n items and stopped: delete any left in Keychain Access (login keychain, $KEYCHAIN_SERVICE)"
-        FAILED=1
-    elif ((n == 0)); then
-        info "none"
-    else
-        info "deleted $n: ${deleted[*]-}"
-    fi
-}
-
-purge() {
-    section "4. --purge: the state folder and the logs"
-    guard "$STATE_DIR"
-    try "$RM" -rf "$STATE_DIR"
-    guard "$LOG_DIR"
-    try "$RM" -rf "$LOG_DIR"
+purge() { # the state first, then the keys: a failure halfway leaves keys without state, which are harmless
+    section "3. --purge: the state folder and the logs, as you"
+    delete_state_and_logs
+    section "4. --purge: the keychain items, as you: service $KEYCHAIN_SERVICE, in your login keychain"
+    delete_keychain_items
 }
 
 remains() {
     section "Left"
-    say "On each iPad and iPhone you enrolled, its profiles stay until you remove them, in Settings › General › VPN &"
-    say "Device Management: one per CA (\"<host label>, SLL CA <n>\") and the device's own"
-    say "(\"<host label>, SLL device (<name>)\"). They're useless now: the keys behind them are gone."
-    if ((PURGE == 0)); then
-        say "On this Mac, kept: $STATE_DIR and $LOG_DIR. Its CAs and device signer"
-        say "need the keys just deleted: uninstall.sh --purge deletes both folders, for a fresh start."
+    if ((PURGE)); then
+        say "On each iPad and iPhone you enrolled, its profiles stay until you remove them, in Settings › General ›"
+        say "VPN & Device Management: one per CA (\"<host label>, SLL CA <n>\") and the device's own"
+        say "(\"<host label>, SLL device (<name>)\"). They're useless now: the keys behind them are gone."
+    else
+        say "On this Mac, kept together: $STATE_DIR, $LOG_DIR, and the keychain items"
+        say "(service $KEYCHAIN_SERVICE) the state needs. install.sh picks up where this left off: the same CAs and"
+        say "devices, whose profiles go on working."
+        say "To remove it for good: uninstall.sh --purge deletes all three; then, on each iPad and iPhone you enrolled,"
+        say "remove its profiles in Settings › General › VPN & Device Management: one per CA and the device's own."
     fi
     if ((DRY_RUN)); then say "That was the plan; nothing ran."; fi
 }
@@ -164,7 +133,6 @@ main() {
     who_am_i 0
     stop_agent
     remove_root_files
-    delete_keychain_items
     if ((PURGE)); then purge; fi
     remains
     if ((FAILED)); then

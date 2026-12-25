@@ -5,12 +5,14 @@
 # ownership checks and sudo. Its git hardening, root build, web manifests and installed installers are gone
 # (docs/DESIGN.md 15): they guarded the build against the user's own processes.
 #
-#   output      say, info, section, warn, die, usage_error, confirm
-#   running     show, show_note, run, try, capture: each prints the command, then runs it unless a dry run
+#   output      say, info, section, warn, die, usage_error, confirm, ask
+#   running     show, show_note, run, try, capture, write_line: each prints the command, then runs it unless a dry run
 #   paths       choose_root (SLL_TEST_ROOT, for the tests' dry runs only), the system paths, and yours from the
 #               password database (who_am_i), never from $HOME
 #   ownership   check_root_only, check_root_chain, tree_violation, guard
 #   launchd     agent_pid: whether a LaunchAgent is loaded in your GUI session, and its pid
+#   your data   state_needs, keychain_has (an item's attributes only: no dialog), the purge: delete_state_and_logs,
+#               delete_keychain_items, purge_user_data
 #   sudo        forget_sudo (sudo -k), ask_sudo (sudo -v, once, before the root steps)
 
 # shellcheck disable=SC2034 # the scripts' settings, read by the functions below and by the scripts
@@ -22,6 +24,8 @@ readonly APP_NAME="Secure Localhost Loophole.app"
 readonly ADMIN_PORT=9171
 # The predecessor's (smgw's) LaunchAgent, which held port 9171.
 readonly SMGW_LABEL=local.secure-mac-gateway
+# How many keychain items a purge deletes at most, one security call each.
+readonly MAX_KEYCHAIN_ITEMS=64
 
 # ------------------------------------------------------------------------------------------------------------ output
 
@@ -90,6 +94,23 @@ confirm() { # QUESTION: asks it, unless --yes or a dry run; anything but yes sto
     fi
 }
 
+ask() { # QUESTION: succeeds on yes; anything else is no, and so is --yes or a dry run, which don't ask
+    local answer
+    if ((YES)); then
+        info "--yes: not asking \"$1\"; that's a no"
+        return 1
+    elif ((DRY_RUN)); then
+        info "(a real run asks here: \"$1 [y/N]\"; --yes doesn't, and that's a no)"
+        return 1
+    fi
+    [[ -t 0 ]] || die "no terminal to ask: run it in your own terminal, or pass --yes (a no)"
+    read -r -p "$1 [y/N] " answer
+    case $answer in
+    y | Y | yes | Yes) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
 # ----------------------------------------------------------------------------------------------------------- running
 
 run() { # CMD...: print it, then run it (unless a dry run); a failure stops the script
@@ -128,6 +149,16 @@ capture() { # NAME PLACEHOLDER CMD...: print CMD, put its stdout in NAME (PLACEH
     return "$_rc"
 }
 
+write_line() { # TEXT PATH: print it as the command it is, then (unless a dry run) write TEXT and a newline to PATH
+    local cmd
+    fmt printf '%s\n' "$1"
+    cmd=$REPLY
+    quote_word "$2"
+    printf '+ %s >%s\n' "$cmd" "$REPLY"
+    if ((DRY_RUN)); then return 0; fi
+    printf '%s\n' "$1" >"$2" || die "this failed: writing $2"
+}
+
 # ------------------------------------------------------------------------------------------------------------- paths
 
 set_paths() { # [ROOT]: every system path; ROOT is only ever set by the tests' dry runs
@@ -159,10 +190,13 @@ set_paths() { # [ROOT]: every system path; ROOT is only ever set by the tests' d
     LIB=$LIBEXEC_PARENT/secure-local-loophole
     LOOPHOLE=$LIB/loophole
     APP=$LIB/$APP_NAME
+    # Your uid, the only account whose loophole serve serves (docs/DESIGN.md 11).
+    INSTALLER_UID=$LIB/installer-uid
     AGENTS_DIR=$R/Library/LaunchAgents
     PLIST=$AGENTS_DIR/$AGENT_LABEL.plist
-    # smgw's, if it's installed: its LaunchAgent, its folder, its uninstaller.
-    SMGW_PATHS=("$AGENTS_DIR/$SMGW_LABEL.plist" "$LIBEXEC_PARENT/secure-mac-gateway" "$R/usr/local/bin/smgw-uninstall")
+    # smgw's, if it's installed: its LaunchAgent (RunAtLoad), its folder, its uninstaller.
+    SMGW_PLIST=$AGENTS_DIR/$SMGW_LABEL.plist
+    SMGW_PATHS=("$SMGW_PLIST" "$LIBEXEC_PARENT/secure-mac-gateway" "$R/usr/local/bin/smgw-uninstall")
 }
 
 choose_root() {
@@ -265,6 +299,86 @@ agent_pid() { # LABEL: succeeds if the LaunchAgent LABEL is loaded in your GUI s
         fi
     done <<<"$out"
     return 0
+}
+
+# ------------------------------------------------------------------------------------------- your state and keys
+
+# The state folder's files and the keychain items they need go together: the keys can't be made again (they live in
+# this Mac's Secure Enclave), and state without its keys can't be used. Keys without state are harmless: the next start
+# uses them or replaces them. So both are kept, or both deleted, state first (docs/DESIGN.md 11).
+
+state_needs() { # sets NEEDED: the keychain accounts the state folder's files need: device-signing for
+    # device-signing/issuer.pem, ca-<n> for each cas/<n>/ca.pem (the daemon makes and deletes each with its key)
+    local d n
+    NEEDED=()
+    if [[ -f $STATE_DIR/device-signing/issuer.pem ]]; then NEEDED+=(device-signing); fi
+    for d in "$STATE_DIR"/cas/*; do
+        n=${d##*/}
+        if [[ $n =~ ^[0-9]+$ && -f $d/ca.pem ]]; then NEEDED+=("ca-$n"); fi
+    done
+}
+
+keychain_has() { # ACCOUNT: whether your login keychain holds SLL's item ACCOUNT: 0 yes, 1 no, 2 can't tell (REPLY says
+    # why). security find-generic-password without -g or -w reads the item's attributes, never its data, so the
+    # keychain asks nothing. Read-only, so a dry run asks it too
+    local rc=0
+    REPLY=""
+    "$SECURITY" find-generic-password -s "$KEYCHAIN_SERVICE" -a "$1" "$KEYCHAIN" >/dev/null 2>&1 || rc=$?
+    case $rc in
+    0) return 0 ;;
+    44) return 1 ;; # errSecItemNotFound
+    *)
+        REPLY="security exit $rc"
+        return 2
+        ;;
+    esac
+}
+
+delete_state_and_logs() { # as you: the state folder, then the logs
+    guard "$STATE_DIR"
+    try "$RM" -rf "$STATE_DIR"
+    guard "$LOG_DIR"
+    try "$RM" -rf "$LOG_DIR"
+}
+
+delete_keychain_items() { # as you: every item of the service, one at a time, until security finds none
+    local n=0 rc out deleted=() account='"acct"<blob>="([A-Za-z0-9_.-]+)"'
+    info "The keychain may ask for your login password, or whether security may delete them: they belong to"
+    info "loophole's build."
+    show_note "until none is left, at most $MAX_KEYCHAIN_ITEMS times" \
+        "$SECURITY" delete-generic-password -s "$KEYCHAIN_SERVICE" "$KEYCHAIN"
+    if ((DRY_RUN)); then return 0; fi
+    while ((n < MAX_KEYCHAIN_ITEMS)); do
+        rc=0
+        out=$("$SECURITY" delete-generic-password -s "$KEYCHAIN_SERVICE" "$KEYCHAIN" 2>&1) || rc=$?
+        case $rc in
+        0)
+            n=$((n + 1))
+            if [[ $out =~ $account ]]; then deleted+=("${BASH_REMATCH[1]}"); fi
+            ;;
+        44) break ;; # errSecItemNotFound: none (left)
+        *)
+            warn "couldn't delete a $KEYCHAIN_SERVICE item (security exit $rc): delete it in Keychain Access, in" \
+                "the login keychain"
+            FAILED=1
+            return 0
+            ;;
+        esac
+    done
+    if ((n >= MAX_KEYCHAIN_ITEMS)); then
+        warn "deleted $n items and stopped: delete any left in Keychain Access (login keychain, $KEYCHAIN_SERVICE)"
+        FAILED=1
+    elif ((n == 0)); then
+        info "none"
+    else
+        info "deleted $n: ${deleted[*]-}"
+    fi
+}
+
+purge_user_data() { # as you: the state folder and the logs, then the keychain items. In this order, a failure halfway
+    # leaves keys without state, never state without its keys
+    delete_state_and_logs
+    delete_keychain_items
 }
 
 # ------------------------------------------------------------------------------------------------------------- sudo

@@ -115,22 +115,26 @@ scripts/install.sh --dry-run   # what it would do; runs nothing
 scripts/install.sh             # build, sign, install, start
 ```
 
-It builds as you, with the normal toolchain, and uses `sudo` only to put the files in place. It prints every command before it runs it; those that start with `/usr/bin/sudo` run as root. It asks once, then:
+It builds as you, with the normal toolchain, and uses `sudo` only to put the files in place. It prints every command before it runs it; those that start with `/usr/bin/sudo` run as root. It asks once (twice when it offers a fresh start, below), then:
 
 1. builds `loophole` and its setup app, and signs both;
-2. asks for your password, installs them root-owned into `/usr/local/libexec/secure-local-loophole/` with the web pages and a LaunchAgent, and lets `loophole` through the firewall;
+2. asks for your password, installs them root-owned into `/usr/local/libexec/secure-local-loophole/` with the web pages and a LaunchAgent, and lets `loophole` through the firewall. The new copy is checked before it replaces the old one, so a failed install leaves the old one as it was;
 3. reads the keys once. After a rebuild, the keychain asks for your login password once per key: choose **Always Allow**;
 4. starts the daemon, and waits until `loophole status` answers.
 
 Then open `http://localhost:9171/`. Run it again after every change: it replaces the whole install and restarts the daemon. Uncommitted files get a warning, not a refusal.
 
+**One account.** The LaunchAgent loads for every account on this Mac, but only the account that installed it runs the daemon: in any other, `loophole serve` exits at once, and launchd leaves it stopped.
+
+**Your state and its keys stay together.** The CAs and the device signer live in your state folder and in their keychain items, and the keys can't be made again. If `install.sh` finds the state without a key it needs (after a reset keychain, say), it says which and why, and offers a fresh start: it deletes the state, the logs and any key left, as `uninstall.sh --purge` does. The answer defaults to no.
+
 To remove it:
 
 ```sh
-scripts/uninstall.sh           # the daemon, its files, its firewall entry and its keys
-scripts/uninstall.sh --purge   # and its state and logs
+scripts/uninstall.sh           # the daemon, its files and its firewall entry; keeps your state, logs and keys
+scripts/uninstall.sh --purge   # and deletes the state, the logs and the keys
 ```
 
-Then, on each device, remove its profiles in Settings › General › VPN & Device Management: one per CA, and the device's own.
+Without `--purge`, a later install picks up where this one left off: the same CAs and devices, and the devices' profiles go on working. After `--purge`, on each device, remove its profiles in Settings › General › VPN & Device Management: one per CA, and the device's own.
 
-**If you used its predecessor, secure-mac-gateway:** before the first install, run `/usr/local/bin/smgw-uninstall --purge`, which stops it, frees port 9171, and removes its keychain items and firewall entry. On each device, remove both of its profiles in Settings › General › VPN & Device Management. Its CA can vouch for every private address range, so it shouldn't stay trusted. `install.sh` reminds you when it finds smgw, and won't go ahead while smgw still runs.
+**If you used its predecessor, secure-mac-gateway:** before the first install, run `/usr/local/bin/smgw-uninstall --purge`, which stops it, frees port 9171, and removes its LaunchAgent, keychain items and firewall entry. On each device, remove both of its profiles in Settings › General › VPN & Device Management. Its CA can vouch for every private address range, so it shouldn't stay trusted. `install.sh` reminds you when it finds smgw, and won't go ahead while smgw runs or its LaunchAgent is still installed: that would start smgw again at the next login, on port 9171.
