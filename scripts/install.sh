@@ -9,8 +9,9 @@
 #
 # Run it in your own terminal, as yourself. It:
 #   checks   macOS 26 on arm64; you, not root or sudo, at this Mac's screen; Swift 6.2 or later on PATH; uncommitted
-#            files (a warning, never a refusal); smgw: a note if it's installed, and a refusal while its LaunchAgent is
-#            loaded or anything but SLL's own daemon listens on port 9171; then it asks, once
+#            files (a warning, never a refusal); smgw: a refusal while its LaunchAgent is loaded or installed (it has
+#            RunAtLoad, so it would come back at the next login and take port 9171), a note if anything else of it is
+#            installed; a refusal while anything but SLL's own daemon listens on port 9171; then it asks, once
 #   1. as you   swift build -c release of loophole and loophole-setup, from the checkout, with the pinned dependencies
 #   2. as you   assembles what gets installed in the checkout's .build/install/: loophole, Secure Localhost
 #               Loophole.app, web/ (web/device and web/ui only), and the LaunchAgent with your log folder filled in;
@@ -138,13 +139,23 @@ web_files() { # sets WEB_DIRS and WEB_FILES: web/device and web/ui, relative to 
     if ((${#left[@]})); then info "           left out: ${left[*]}"; fi
 }
 
-check_smgw() { # the predecessor: refused while it runs; a note if any of it is installed
+check_smgw() { # the predecessor: refused while it runs, or while its LaunchAgent is installed; a note if anything else
+    # of it is
     local p found=()
     if agent_pid "$SMGW_LABEL"; then
         die "smgw, the predecessor, is running: its LaunchAgent $SMGW_LABEL is loaded, and it holds port $ADMIN_PORT." \
             "Run /usr/local/bin/smgw-uninstall --purge first: it stops smgw, frees the port, and removes its" \
             "LaunchAgent, keychain items and firewall entry. Then, on each device, remove both of its profiles in" \
             "Settings › General › VPN & Device Management. Nothing was done."
+    fi
+    # Not loaded isn't enough: its plist has RunAtLoad, so smgw starts again at the next login and takes the port first.
+    if [[ -e $SMGW_PLIST || -L $SMGW_PLIST ]]; then
+        die "smgw, the predecessor, is installed: its LaunchAgent $SMGW_PLIST has RunAtLoad, so smgw starts again at" \
+            "your next login and takes port $ADMIN_PORT before SLL can." \
+            "Run /usr/local/bin/smgw-uninstall --purge first: it removes that LaunchAgent, and smgw's keychain items" \
+            "and firewall entry. If smgw-uninstall is gone, remove the LaunchAgent yourself: sudo rm '$SMGW_PLIST'." \
+            "Then, on each device, remove both of its profiles in Settings › General › VPN & Device Management." \
+            "Nothing was done."
     fi
     for p in "${SMGW_PATHS[@]}"; do
         if [[ -e $p || -L $p ]]; then found+=("$p"); fi
@@ -154,17 +165,18 @@ check_smgw() { # the predecessor: refused while it runs; a note if any of it is 
         return 0
     fi
     SMGW_NOTE=("${found[@]}")
-    info "smgw       installed, not running: see the note below"
+    info "smgw       its LaunchAgent gone, but not all of it: see the note below"
 }
 
 smgw_note() {
     section "Before the first install: remove smgw, the predecessor"
     info "Found: ${SMGW_NOTE[*]}"
-    info "1. Run /usr/local/bin/smgw-uninstall --purge. It removes smgw's LaunchAgent, keychain items and firewall"
-    info "   entry; this installer and SLL's uninstaller can't, since the names differ."
+    info "1. Run /usr/local/bin/smgw-uninstall --purge, if it's there. It removes what's left of smgw, its keychain"
+    info "   items and firewall entry among them; this installer and SLL's uninstaller can't, since the names differ."
     info "2. On each iPad and iPhone, remove both of its profiles in Settings › General › VPN & Device Management:"
     info "   its CA can vouch for every private address range, so it shouldn't stay trusted."
-    info "Stop here to do that first, or go on: SLL doesn't need smgw gone, only port $ADMIN_PORT free."
+    info "Stop here to do that first, or go on: with its LaunchAgent gone, smgw can't start again and take port"
+    info "$ADMIN_PORT, and SLL doesn't need the rest of it gone."
 }
 
 check_port() { # refuses while anything but SLL's own daemon (the LaunchAgent's pid) listens on 9171. lsof as you sees

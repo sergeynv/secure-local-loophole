@@ -161,8 +161,9 @@ set_paths() { # [ROOT]: every system path; ROOT is only ever set by the tests' d
     APP=$LIB/$APP_NAME
     AGENTS_DIR=$R/Library/LaunchAgents
     PLIST=$AGENTS_DIR/$AGENT_LABEL.plist
-    # smgw's, if it's installed: its LaunchAgent, its folder, its uninstaller.
-    SMGW_PATHS=("$AGENTS_DIR/$SMGW_LABEL.plist" "$LIBEXEC_PARENT/secure-mac-gateway" "$R/usr/local/bin/smgw-uninstall")
+    # smgw's, if it's installed: its LaunchAgent (RunAtLoad), its folder, its uninstaller.
+    SMGW_PLIST=$AGENTS_DIR/$SMGW_LABEL.plist
+    SMGW_PATHS=("$SMGW_PLIST" "$LIBEXEC_PARENT/secure-mac-gateway" "$R/usr/local/bin/smgw-uninstall")
 }
 
 choose_root() {

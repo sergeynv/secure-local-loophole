@@ -486,20 +486,20 @@ invoke install.sh
 expect_rc "not a git checkout: the install goes ahead" 0
 expect_has "not a git checkout: says it can't tell" "can't tell whether anything is uncommitted"
 
-for variant in plist folder uninstaller; do
+for variant in folder uninstaller; do
     world "smgw-$variant"
     case $variant in
-    plist) printf '<plist/>\n' >"$R/Library/LaunchAgents/local.secure-mac-gateway.plist" && p=/Library/LaunchAgents/local.secure-mac-gateway.plist ;;
     folder) /bin/mkdir "$R/usr/local/libexec/secure-mac-gateway" && p=/usr/local/libexec/secure-mac-gateway ;;
     uninstaller) /bin/mkdir -p "$R/usr/local/bin" && printf '#!/bin/bash\n' >"$R/usr/local/bin/smgw-uninstall" && p=/usr/local/bin/smgw-uninstall ;;
     esac
     invoke install.sh
-    expect_rc "smgw installed ($variant), not running: the install goes ahead" 0
-    expect_has "smgw installed ($variant): the note, before the question" \
-        "smgw       installed, not running" "== Before the first install: remove smgw, the predecessor" \
+    expect_rc "smgw's $variant left, its LaunchAgent gone: the install goes ahead" 0
+    expect_has "smgw's $variant left: the note, before the question" \
+        "smgw       its LaunchAgent gone, but not all of it" "== Before the first install: remove smgw, the predecessor" \
         "Found: $p" "Run /usr/local/bin/smgw-uninstall --purge" "remove both of its profiles" \
-        "Settings › General › VPN & Device Management"
-    expect_order "smgw installed ($variant): the note comes before the question and the build" \
+        "Settings › General › VPN & Device Management" "with its LaunchAgent gone, smgw can't start again"
+    expect_lacks "smgw's $variant left: no word that only the port matters" "SLL doesn't need smgw gone, only port"
+    expect_order "smgw's $variant left: the note comes before the question and the build" \
         "== Before the first install" "(a real run asks here" "--product loophole"
 done
 
@@ -513,6 +513,26 @@ expect_has "smgw's LaunchAgent loaded: says what to do" "smgw, the predecessor, 
     "Run /usr/local/bin/smgw-uninstall --purge first" "Nothing was done."
 expect_no_plan "smgw's LaunchAgent loaded: no command printed"
 expect_no_calls "smgw's LaunchAgent loaded: nothing ran"
+
+world smgw-plist
+printf '<plist/>\n' >"$R/Library/LaunchAgents/local.secure-mac-gateway.plist"
+/bin/mkdir -p "$R/usr/local/bin"
+printf '#!/bin/bash\n' >"$R/usr/local/bin/smgw-uninstall"
+invoke install.sh
+expect_rc "smgw's LaunchAgent installed, not loaded: refused" 1
+expect_has "smgw's LaunchAgent installed, not loaded: says why (RunAtLoad) and what to do" \
+    "smgw, the predecessor, is installed: its LaunchAgent /Library/LaunchAgents/local.secure-mac-gateway.plist" \
+    "has RunAtLoad, so smgw starts again at" "takes port 9171 before SLL can" \
+    "Run /usr/local/bin/smgw-uninstall --purge first" \
+    "sudo rm '/Library/LaunchAgents/local.secure-mac-gateway.plist'" "Nothing was done."
+expect_no_plan "smgw's LaunchAgent installed, not loaded: no command printed"
+expect_no_calls "smgw's LaunchAgent installed, not loaded: nothing ran"
+expect_probed "smgw's LaunchAgent installed, not loaded: launchd was asked, and said it isn't loaded" \
+    "launchctl print gui/$ME_UID/local.secure-mac-gateway"
+wipe "$R/Library/LaunchAgents/local.secure-mac-gateway.plist"
+/bin/ln -s /nonexistent "$R/Library/LaunchAgents/local.secure-mac-gateway.plist"
+invoke install.sh
+expect_rc "smgw's LaunchAgent a dangling symlink: still refused" 1
 
 world port-taken
 printf 'p777\ncpython3\nf5\n' >"$R/.lsof"
