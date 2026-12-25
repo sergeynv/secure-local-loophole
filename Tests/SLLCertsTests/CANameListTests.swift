@@ -11,6 +11,7 @@
 //   `.noHostnameVerification` and `.optionalVerification` alike; without it, the list is empty;
 // - BoringSSL accepts a SAN-less device certificate under the locked issuer, refuses one from a server CA, the server
 //   certificate itself, and none at all when a certificate is required; TLS 1.3 works too;
+// - BoringSSL holds a server CA's EKU lock: trusted for clients by mistake, it still can't vouch for one;
 // - BoringSSL enforces a CA's DNS constraints but can't evaluate its IP constraints (the last tests).
 
 import Crypto
@@ -299,6 +300,28 @@ final class CANameListTests: XCTestCase {
             server: try f.serverConfiguration(verification: .noHostnameVerification),
             client: try f.clientConfiguration(identity: (stray, key)))
         assertRefusedByServer(outcome)
+    }
+
+    /// The server CA's EKU lock, where a verifier checks EKUs along the chain: even a server that wrongly trusted a
+    /// server CA for clients refuses a client certificate it issued. The same CA without the lock is the control.
+    func testBoringSSLHoldsAServerCAsEKULockAgainstAClientCertificate() throws {
+        let f = try Fixture()
+        let plainKey = P256.Signing.PrivateKey()
+        let plain = try F.plainServerCA(key: plainKey, [F.subnetA, F.subnetB], now: Date())
+        for (issuer, accepted) in [(f.ca.issuer, false), (plain, true)] {
+            let key = P256.Signing.PrivateKey()
+            let client = try Templates.deviceLeaf(
+                hostLabel: F.hostLabel, deviceName: "My iPad", publicKey: .init(key.publicKey), issuer: issuer)
+            var server = try f.serverConfiguration(verification: .noHostnameVerification)
+            server.trustRoots = .certificates([try f.nio(issuer.certificate)])
+            let outcome = try handshake(server: server, client: try f.clientConfiguration(identity: (client, key)))
+            if accepted {
+                XCTAssertNil(outcome.error, "control: a CA without the lock")
+                XCTAssertTrue(outcome.handshakeDone)
+            } else {
+                assertRefusedByServer(outcome)
+            }
+        }
     }
 
     func testTheServerCertificateIsRefusedAsAClientIdentity() throws {

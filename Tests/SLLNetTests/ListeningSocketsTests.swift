@@ -6,9 +6,11 @@
 //                         rapportd's pinned tcp46 *.61120 and plain tcp4/tcp6 *.53443; sharingd's pinned tcp46 *.8770;
 //                         loopback apps, one named with spaces; remoted on a scoped link-local address (%en21) and
 //                         on tunnels' fd… addresses; and four lines that aren't LISTEN
-//   netstat-anvl-udp.txt  *.5353 and *.3722 sockets (udp4, udp6, udp46), unbound `*.*` ones and a connected one
+//   netstat-anvl-udp.txt  *.5353 and *.3722 sockets (udp4, udp6, udp46), unbound `*.*` ones and a connected one (to
+//                         a documentation address)
 //   pcblist_n-*.bin       the xinpgen header, the record groups of those sockets, the trailer; two fd00:db8:1000
-//                         listeners closed between the two readings, so they have none
+//                         listeners closed between the two readings, so they have none. Each xinpcb_n's local and
+//                         foreign address (at 64 and 48) holds the text's sample address for that socket
 // Adapted from smgw's SMGNetTests/ListeningSocketsTests.swift, the process renamed in the netstat text (the binary
 // records are joined by gencnt and hold no names), plus the open-port check and the bounded scan.
 

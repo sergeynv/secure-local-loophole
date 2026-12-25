@@ -96,7 +96,7 @@ The Touch ID sheet names the app by its `CFBundleName`, hence the app bundle. Th
 
 | Piece | Rules |
 |---|---|
-| **Server CA** | Made when networks are trusted ([4](#4-trusted-networks-and-cas)). Self-signed, 10 years. Critical `CA:TRUE, pathlen:0`; critical `keyCertSign, cRLSign`. **Critical name constraints:** one permitted iPAddress range per subnet it names; every IPv6 address excluded; DNS, email and URI names permitted only under `sll.invalid`. Key: Secure Enclave P-256, usable without asking. CN `<host label>, SLL CA <n>`, `n` never reused, so no two CAs share a name |
+| **Server CA** | Made when networks are trusted ([4](#4-trusted-networks-and-cas)). Self-signed, 10 years. Critical `CA:TRUE, pathlen:0`; critical `keyCertSign, cRLSign`. **Critical name constraints:** one permitted iPAddress range per subnet it names; every IPv6 address excluded; DNS, email and URI names permitted only under `sll.invalid`. **Lock:** EKU `serverAuth` only, the counterpart of the device signer's `clientAuth`; a stored CA without exactly that is refused at load. Key: Secure Enclave P-256, usable without asking. CN `<host label>, SLL CA <n>`, `n` never reused, so no two CAs share a name |
 | **Server certificate** | One per CA. SANs: the Mac's addresses in that CA's ranges, IP only. EKU `serverAuth`, 397 days. A fresh software P-256 key at each issuance, on disk (0600). Each listener presents the certificate of the CA covering its address |
 | **Device-signing key** | Secure Enclave P-256, usable without asking. Signs device certificates and nothing else |
 | **Device-signing issuer certificate** | Self-signed, 10 years, CA:TRUE pathlen 0, `keyCertSign`. **Locks**, in case someone trusts it by mistake: EKU `clientAuth` only, and critical name constraints that permit only `sll.invalid` and exclude every IP address. Never on a device. Named in every CertificateRequest (`sendCANameList`), and the only trust root of the handshake's check |
@@ -104,6 +104,8 @@ The Touch ID sheet names the app by its `CFBundleName`, hence the app bundle. Th
 | **Device list** | The enrolled certificates' SHA-256, checked at the handshake and on every request. It decides who gets in: a valid signature alone isn't enough |
 
 **Checked on this Mac** (`sll-spike verify`, 19 of 19 as expected): a CA naming two /23s accepts an address in either and one leaf naming both. It refuses an address outside both, a public name, a `.local` name, IPv6, and a leaf that adds any of those to good names. A later CA can't vouch for the first CA's subnets. A server leaf from the device-signing key is refused even with its issuer trusted, and only because of the locks.
+
+**The EKU locks are defence in depth** (decided after the review). The server CA's `serverAuth` keeps a CA a device trusts from vouching for a client, code or mail, wherever a verifier checks EKUs along the chain: BoringSSL does (`CANameListTests`). The Mac's trust evaluation doesn't check an anchor's EKU, for either lock: `VerifyMatrixTests` runs the 19 cases on CAs with the lock (all as before) and records that a client certificate from a server CA still passes there, and the device signer's server leaf is refused by its name constraints. No SLL port trusts a server CA for clients anyway: the device signer is the handshake's only root. iOS accepting a server CA with an EKU is unverified until the device check (step 11), where installing the CA profile and opening a page show it.
 
 **Checked on the iPad** (spikes B1 to B6 and B9): manual CA and identity profiles install and the CA's trust turns on, on a managed iPad. The one-tap certificate sheet appears under TLS 1.3 and 1.2, naming the device-signing issuer, which the iPad doesn't trust, locks and all. A CA with two ranges is accepted at an address in its second range; two CAs side by side work, each listener presenting its own. Certificates naming a public host name, a `.local` name or an address outside the ranges are refused. fetch, server-sent events and WebSockets all carry the device certificate.
 
@@ -117,6 +119,7 @@ The Touch ID sheet names the app by its `CFBundleName`, hence the app bundle. Th
 | An address goes away (Ethernet unplugged) | **No** |
 | Reissuing anyway | Drop addresses not seen for 24 hours. Last-seen times are kept on disk, so a restart doesn't reset them |
 | 300 of its 397 days, expiry, not this CA's, or a SAN outside the CA's ranges | **Yes** |
+| The clock's reasons (300 days, expired, not valid yet) on a network that doesn't change | **Yes**: no network event comes for them, so the daemon's tick (every 5 s) recomputes when one holds for a CA with an address present |
 | A CA replaced | Its successor issues its own |
 
 Devices never notice: the CA they trust is the same.
@@ -127,7 +130,10 @@ Devices never notice: the CA they trust is the same.
 - each blob is a generic-password item in the login keychain, service `local.secure-local-loophole`, account `ca-<n>` or `device-signing`, ACL'd to the daemon's code signature (smgw's `CAKey.swift`). Not a file: the device-signing key gates enrollment, and with its blob in a file any local process could mint a device certificate without Touch ID;
 - one item per key, so the CAs and the device key stay independent;
 - after a rebuild the keychain asks once per item, and `install.sh` raises those dialogs in the terminal (`loophole keys`), not later from the LaunchAgent;
-- a lost key (Mac erased) means a new CA, or new device certificates.
+- a lost key (Mac erased) means a new CA, or new device certificates;
+- **when each key signs** (decided after the review): a server CA's key from the first unlock after a boot on (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), the screen locked included, so a new address's certificate, or a renewal, never waits for someone to unlock the Mac while that address's listeners stay shut. The device-signing key only while the Mac is unlocked (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`): it signs only for an enrollment, which starts with Touch ID at the Mac, so nothing waits, and a locked Mac can't mint a device certificate. The class is fixed when a key is made; the blobs are read once and kept in memory, so the login keychain's own lock doesn't matter after the start.
+
+**Signatures run off the daemon's actor** (decided after the review). A server certificate, and a new CA's own certificate, are signed on a thread of their own with a deadline (10 s; the Secure Enclave answers in milliseconds), never on the actor: a Secure Enclave that stalls would otherwise stop every recompute, so listeners would stay open after their network goes, and the admin API would answer 503. A stall or a timeout leaves that CA with an issue problem (its listeners keep the old certificate while it's still good, else stay shut) and the 30 s retry signs again; a signature past its deadline isn't started a second time for the same CA until it ends. A new CA whose certificate times out refuses its trust step and leaves nothing behind. And at every recompute, listeners that are no longer wanted close before any signature starts.
 
 ## 4. Trusted networks and CAs
 
@@ -190,7 +196,9 @@ Devices never notice: the CA they trust is the same.
 | `enabled` | On or off |
 | `websocket` | Allow WebSocket upgrades, same-origin only (default off). Safari sends the device certificate on them too (B3, B4) |
 
-Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `Location` rewritten back, a 16 MiB request body, 60 s for the response head.
+Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `Location` rewritten back, a 16 MiB request body, 60 s for the response head. The upstream is `127.0.0.1` only: a service listening on `::1` alone isn't reached (502).
+
+**A top-level navigation reaches the service as a bookmark's** (decided after the review): a GET or HEAD with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document` that the gate admits goes upstream with `Sec-Fetch-Site: none`, whatever the browser sent. A link from the home page on 8443 to a service's port is `same-site` to the browser (one address, another port), and a local tool that takes only `none` or `same-origin` would refuse it, while a bookmark works. The service then can't tell a link from a bookmark: which sites may navigate here is SLL's gate's decision ([10](#10-request-checks)), and cross-site top-level navigations are what the threat model already lets through ([1](#1-threat-model)). Every other request's Fetch Metadata goes up as it came, a frame's navigation, a POST and a fetch included.
 
 ```text
  bindings = { (service, interface address) : service on, interface trusted } ∪ home ∪ setup (while open)
@@ -271,8 +279,8 @@ The daemon spawns the app only from the root-owned install (`TrustedPath`), with
 **Devices › Remove**, on the admin page:
 
 1. It needs no Touch ID, and there's no prompt, queue or rate limit to wait on: one click on the page, with no browser confirm (decided after the review; removing a CA or a service still asks, against a stray click). The daemon acts the moment the request arrives.
-2. The fingerprint leaves the in-memory list first, then `devices.json`.
-3. The daemon closes the device's open connections (`ConnectionRegistry.reauthorize`), idle keep-alives, SSE streams and WebSockets included. Only connections that are a device's: a setup connection made with a certificate the list doesn't know (a device re-enrolling with its old identity) stays.
+2. The fingerprint leaves the in-memory list first, and the daemon closes the device's open connections (`ConnectionRegistry.reauthorize`), idle keep-alives, SSE streams and WebSockets included. Only connections that are a device's: a setup connection made with a certificate the list doesn't know (a device re-enrolling with its old identity) stays.
+3. Then `devices.json` is written, with its fsync, which never stands between the removal and the connections (decided after the review). A write that fails is tried again every 30 s, and the page says so; until it's written, the list in memory stays in force, so a reload on SIGHUP, which reads `devices.json` again, doesn't bring the device back. Only a restart before the write would.
 4. Its next connection fails at the handshake. A request on a connection that slipped through gets 403.
 
 **Expired** device certificates (825 days) are refused the same way; the home page warns 30 days ahead. The profile stays on the device until the user removes it, and does nothing.
@@ -294,7 +302,7 @@ The daemon spawns the app only from the root-owned install (`TrustedPath`), with
 |---|---|
 | `GET /` | The page, with its CSRF token |
 | `GET /ui/<file>` | The page's scripts and stylesheet, from the installed `web/ui/`, read when the daemon starts |
-| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not; devices; the setup's progress (never the code); banners. A pure function of the daemon's state, never of the clock (the page works out expiry from the dates). `ETag` `"<run>-<generation>"`: the generation moves only when something changed, and the run's token keeps a restarted daemon's count from matching an old tag. The page polls it every 3 s |
+| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not; devices; the setup's progress (never the code); banners. A pure function of the daemon's state, never of the clock (the page works out expiry from the dates). `ETag` `"<run>-<generation>"`: the generation moves only when something changed, and the run's token keeps a restarted daemon's count from matching an old tag. A device's last-seen time alone isn't a change (the tag would move at every poll while a device is in use): the state keeps the last one until something else changes. The page polls it every 3 s |
 | `GET /api/v1/sockets` | Scans the listening sockets now: the tree grouped by interface and address, with **Expose** on `127.0.0.1` TCP sockets. Only the pop-up calls it, every 3 s while it's open |
 | `GET /api/v1/networks/proposal` | What Trust networks would do now ([4](#4-trusted-networks-and-cas)) |
 | `POST /api/v1/networks/trust` | `{interfaces, subnets}`: confirm, with the subnets shown |
@@ -333,11 +341,13 @@ Kept from smgw (`RequestGate.swift`, `ClientCertificatePolicy.swift`), on every 
 | Target | Origin-form only. No `CONNECT`, absolute form, `.` or `..` segments, or control characters |
 | `Host` | The connection's local address, on this port, which is never left out (it would mean 443); else 421 |
 | `Origin` | When sent, `https://<host>:<port>`; not asked of top-level GET and HEAD navigations, nor on the setup listener, whose plain-HTTP page probes HTTPS across origins |
-| `Sec-Fetch-Site` | Cross-site only for top-level GET or HEAD navigations; everything else same-origin, `none`, or absent |
+| `Sec-Fetch-Site` | Cross-site only for top-level GET or HEAD navigations; everything else same-origin, `none`, or absent. An admitted top-level navigation to a document goes upstream as `none` ([5](#5-exposure)) |
 | WebSocket | Only if the service's switch is on, a GET, and `Origin` its own. Safari sends the device certificate on WebSockets too (B3, B4), so the switch is about the service, not the browser |
 | Headers | Hop-by-hop stripped; the client's `X-Forwarded-*` replaced; no cookie ever set by SLL |
 
 Limits, also kept: 64 KiB of headers, 100 fields; 512 connections, 128 per device, 16 per source before authentication; keepalive drops a vanished device in about a minute; 120 s idle; 60 s write stall.
+
+**The last 128 of the 512 are kept for the devices' addresses** (decided after the review): a connection from an address that hasn't presented an enrolled device's certificate in the last hour (none open from it, and none closed within the hour) is admitted only while fewer than 384 are open. An unfinished handshake holds its place for up to 120 s, so someone on the network with 32 addresses (16 each) could otherwise fill the whole cap, and every device's next connection would be refused. Why a reserve by address, not a cap on unfinished handshakes: a device's new connection is unfinished too when it arrives, just an address, so a cap on unfinished handshakes overall would let the same attacker lock the devices out with fewer addresses. The address is the one thing known before the handshake, and only an enrolled certificate puts an address on the record. A device that hasn't been used for an hour, or comes back from another address, competes with the rest until its first connection gets through.
 
 **The log:** one line per request (device, peer, local address, method, path without the query, status, bytes, time), plus events: trust changes, listeners, certificates issued, enrollments, removals. Never queries, headers, bodies, codes, keys or more than a short fingerprint: its first 16 hex digits, the same in the engine's lines and the daemon's.
 
@@ -407,7 +417,7 @@ Limits, also kept: 64 KiB of headers, 100 fields; 512 connections, 128 per devic
 | `cas/<n>/server.pem`, `server.key.pem` | Its server certificate and key |
 | `cas/<n>/addresses.json` | The addresses seen in its ranges, with when, for the 24-hour drop |
 | `device-signing/issuer.pem` | The device-signing issuer's certificate |
-| `devices.json` | The device list: id, name, model, SHA-256, serial, enrolled, not after, last seen (written at most once a minute) |
+| `devices.json` | The device list: id, name, model, SHA-256, serial, enrolled, not after, last seen. A change (an enrollment, a removal, a rename) is written at once, and a write that fails is tried again every 30 s; a last-seen time alone waits for the minute's save, so it's written at most once a minute |
 | `devices/<id>.pem` | Each device's certificate, public, for the page |
 | login keychain, service `local.secure-local-loophole` | Accounts `ca-<n>` and `device-signing`: the Secure Enclave key blobs |
 | `~/Library/Logs/secure-local-loophole/loophole.log` | 1 MiB × 3 |

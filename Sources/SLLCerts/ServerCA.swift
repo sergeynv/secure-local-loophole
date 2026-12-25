@@ -50,8 +50,8 @@ public struct ServerCA: Sendable {
     }
 
     /// A stored CA certificate with its key, checked to be exactly what `create` makes for `record`: the key's own
-    /// self-signed CA, path length 0, its name constraints `record`'s ranges and `sll.invalid`, its name
-    /// "<host label>, SLL CA <n>", and still valid. Anything else is refused.
+    /// self-signed CA, path length 0, EKU serverAuth alone, its name constraints `record`'s ranges and `sll.invalid`,
+    /// its name "<host label>, SLL CA <n>", and still valid. Anything else is refused.
     public init(record: CARecord, certificatePEM: String, key: some SigningKey, now: Date = Date()) throws {
         let certificate: Certificate
         do {
@@ -65,6 +65,9 @@ public struct ServerCA: Sendable {
     init(record: CARecord, certificate cert: Certificate, key: some SigningKey, now: Date) throws {
         try Self.checkSelfSignedCA(cert, key: key)
         let ext = cert.extensions
+        guard let eku = try? ext.extendedKeyUsage, Array(eku) == [.serverAuth] else {
+            throw CAError.notOurs("its EKU isn't serverAuth alone")
+        }
         guard let nc = try? ext.nameConstraints, ext[oid: .X509ExtensionID.nameConstraints]?.critical == true,
             Array(nc.permittedDNSDomains) == [Templates.permittedDNSDomain], nc.excludedDNSDomains.isEmpty,
             Array(nc.permittedEmailAddresses) == [Templates.permittedDNSDomain],

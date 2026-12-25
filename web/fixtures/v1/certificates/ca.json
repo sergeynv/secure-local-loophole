@@ -29,8 +29,22 @@
         "name" : "Subject key identifier",
         "oid" : "2.5.29.14",
         "value" : {
-          "key_identifier" : "db2974eeaf9a90625274b5004dab88506a12b580",
+          "key_identifier" : "0167ce44d27a39fe45ae643731a37a60019fffb3",
           "kind" : "key-identifier"
+        }
+      },
+      {
+        "critical" : false,
+        "name" : "Extended key usage",
+        "oid" : "2.5.29.37",
+        "value" : {
+          "kind" : "extended-key-usage",
+          "usages" : [
+            {
+              "name" : "TLS server authentication",
+              "oid" : "1.3.6.1.5.5.7.3.1"
+            }
+          ]
         }
       },
       {
@@ -71,8 +85,8 @@
       }
     ],
     "fingerprints" : {
-      "sha1" : "7c0db55febcd846e7298f6096ec395ae80217e35",
-      "sha256" : "fae26ef88f6bbf48960ff07318f582f85bea8c991d172e38fcd969c06fc80c09"
+      "sha1" : "755ad2a1fbc54490ce1b0c66ed1a885259962e37",
+      "sha256" : "c2d912b7212aae68cb8b66beec1566acbdc2790561185420861a6780e5444b4f"
     },
     "issuer" : [
       [
@@ -92,22 +106,22 @@
         }
       ]
     ],
-    "pem" : "-----BEGIN CERTIFICATE-----\nMIICWDCCAf6gAwIBAgIQXlA+fFdemG943P7kFOhWXTAKBggqhkjOPQQDAjBMMSYw\nJAYDVQQDDB1FeGFtcGxlIE1hY0Jvb2sgUHJvLCBTTEwgQ0EgMTEiMCAGA1UECgwZ\nU2VjdXJlIExvY2FsaG9zdCBMb29waG9sZTAeFw0yNjEyMjQwNzU1MDBaFw0zNjEy\nMjEwODAwMDBaMEwxJjAkBgNVBAMMHUV4YW1wbGUgTWFjQm9vayBQcm8sIFNMTCBD\nQSAxMSIwIAYDVQQKDBlTZWN1cmUgTG9jYWxob3N0IExvb3Bob2xlMFkwEwYHKoZI\nzj0CAQYIKoZIzj0DAQcDQgAEIiVfdMSjt+n8OFa+bzRPIlLz60ZIIWfRdfwuFsl7\nsftMD4yPrXBoCV1BW9Ta+RRaD+i9LVxqZPbshkKpW+9tT6OBwTCBvjASBgNVHRMB\nAf8ECDAGAQH/AgEAMA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQU2yl07q+akGJS\ndLUATauIUGoStYAweQYDVR0eAQH/BG8wbaBFMA2CC3NsbC5pbnZhbGlkMAqHCAoU\nHgD///4AMAqHCAoUKAD///4AMA2BC3NsbC5pbnZhbGlkMA2GC3NsbC5pbnZhbGlk\noSQwIocgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwCgYIKoZIzj0E\nAwIDSAAwRQIhAP9Zp9XoKv49xCsqIVEeej1RdV42bBuuMBXU47m7u8LYAiA1mT/S\nDVrdQThYFxU4Iim1FoFeyM8wYbhuUrcDj0Nl3Q==\n-----END CERTIFICATE-----",
+    "pem" : "-----BEGIN CERTIFICATE-----\nMIICbjCCAhOgAwIBAgIQUqhBUoEVnP/aeKlpNz1nyjAKBggqhkjOPQQDAjBMMSYw\nJAYDVQQDDB1FeGFtcGxlIE1hY0Jvb2sgUHJvLCBTTEwgQ0EgMTEiMCAGA1UECgwZ\nU2VjdXJlIExvY2FsaG9zdCBMb29waG9sZTAeFw0yNjEyMjQwNzU1MDBaFw0zNjEy\nMjEwODAwMDBaMEwxJjAkBgNVBAMMHUV4YW1wbGUgTWFjQm9vayBQcm8sIFNMTCBD\nQSAxMSIwIAYDVQQKDBlTZWN1cmUgTG9jYWxob3N0IExvb3Bob2xlMFkwEwYHKoZI\nzj0CAQYIKoZIzj0DAQcDQgAEndHyDaORr6iCdmYdaDDru4G1Lxtre9TLwurUssjc\nda0AvLLVk+VF6fGAIYgqs2GhRe+xsOkFxtrIQ4dBR5ftKqOB1jCB0zASBgNVHRMB\nAf8ECDAGAQH/AgEAMA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUAWfORNJ6Of5F\nrmQ3MaN6YAGf/7MwEwYDVR0lBAwwCgYIKwYBBQUHAwEweQYDVR0eAQH/BG8wbaBF\nMA2CC3NsbC5pbnZhbGlkMAqHCAoUHgD///4AMAqHCAoUKAD///4AMA2BC3NsbC5p\nbnZhbGlkMA2GC3NsbC5pbnZhbGlkoSQwIocgAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAwCgYIKoZIzj0EAwIDSQAwRgIhAL2+Uu1ZgFTKjtpsIgNjMN44\n6XI9WD+2L5jCO29qcsohAiEA8t7DdZJ+bidLx/Qry0umBhpYdw+mYoetcWQ10H4E\nvXY=\n-----END CERTIFICATE-----",
     "public_key" : {
       "algorithm" : {
         "name" : "EC public key",
         "oid" : "1.2.840.10045.2.1"
       },
-      "bytes" : "0422255f74c4a3b7e9fc3856be6f344f2252f3eb46482167d175fc2e16c97bb1fb4c0f8c8fad7068095d415bd4daf9145a0fe8bd2d5c6a64f6ec8642a95bef6d4f",
+      "bytes" : "049dd1f20da391afa88276661d6830ebbb81b52f1b6b7bd4cbc2ead4b2c8dc75ad00bcb2d593e545e9f18021882ab361a145efb1b0e905c6dac84387414797ed2a",
       "curve" : {
         "name" : "P-256",
         "oid" : "1.2.840.10045.3.1.7"
       },
       "key_size" : 256,
-      "spki_sha256" : "13a5ac4f5186e7ecae0a0f616e9fa3dae47a90a1cec632c701f65c6d31598dda"
+      "spki_sha256" : "feec35e08c7c2d33aa8e3c3e19b8119504e3b15e6f53dc3ada082d198b4665af"
     },
-    "serial" : "5e503e7c575e986f78dcfee414e8565d",
-    "signature" : "3045022100ff59a7d5e82afe3dc42b2a21511e7a3d51755e366c1bae3015d4e3b9bbbbc2d8022035993fd20d5add4138581715382229b516815ec8cf3061b86e52b7038f4365dd",
+    "serial" : "52a8415281159cffda78a969373d67ca",
+    "signature" : "3046022100bdbe52ed598054ca8eda6c22036330de38e9723d583fb62f98c23b6f6a72ca21022100f2dec375927e6e274bc7f42bcb4ba6061a58770fa66287ad716435d07e04bd76",
     "signature_algorithm" : {
       "name" : "ECDSA with SHA-256",
       "oid" : "1.2.840.10045.4.3.2"
@@ -138,7 +152,7 @@
     },
     "version" : 3
   },
-  "id" : "ca-fae26ef88f6bbf48960ff07318f582f85bea8c991d172e38fcd969c06fc80c09",
+  "id" : "ca-c2d912b7212aae68cb8b66beec1566acbdc2790561185420861a6780e5444b4f",
   "kind" : "ca",
   "label" : "CA 1"
 }

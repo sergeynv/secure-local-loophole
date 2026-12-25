@@ -1,5 +1,6 @@
 // What the Mac's trust evaluation (`security verify-cert`, the engine iOS shares) says about the product's
-// certificates on the design's sample subnets: `sll-spike verify`'s 19 cases, run on the templates SLLCerts makes. Each
+// certificates on the design's sample subnets: `sll-spike verify`'s 19 cases, run on the templates SLLCerts makes (the
+// server CAs with their EKU lock, which mustn't change what they vouch for), and one for that lock. Each
 // root is passed with -r for that one evaluation, with no keychain search list and no network; only public certificates
 // are written, to a temporary folder removed afterwards. BoringSSL can't evaluate iPAddress constraints at all (see
 // CANameListTests), so this is where the CA's ranges are checked.
@@ -100,6 +101,8 @@ final class VerifyMatrixTests: XCTestCase {
         try put("device.pem", try signer.issueDevice(name: "My iPad", publicKey: deviceKey, now: now))
         try put("plain-device.pem", try Templates.deviceLeaf(
             hostLabel: F.hostLabel, deviceName: "My iPad", publicKey: deviceKey, issuer: plain, now: now))
+        try put("ab-client.pem", try Templates.deviceLeaf(
+            hostLabel: F.hostLabel, deviceName: "My iPad", publicKey: deviceKey, issuer: ab.issuer, now: now))
 
         let A = "\(F.subnetA)", B = "\(F.subnetB)", C = "\(F.subnetC)"
         func server(_ name: String, _ anchor: String, _ leaf: String, _ host: String, _ pass: Bool, _ why: String) -> Case {
@@ -125,6 +128,10 @@ final class VerifyMatrixTests: XCTestCase {
             server("a device certificate as a server's", "device-signing.pem", "device.pem", "\(F.hostA)", false, "EKU clientAuth, no names"),
             Case(name: "a device certificate as a client's", anchor: "device-signing.pem", leaf: "device.pem", client: true, host: nil, shouldPass: true, why: "what it's for, locks and all"),
             Case(name: "the same from the issuer without locks", anchor: "device-signing-plain.pem", leaf: "plain-device.pem", client: true, host: nil, shouldPass: true, why: "control"),
+            // The server CA's EKU lock doesn't hold here: the Mac's trust evaluation doesn't check an anchor's EKU, for
+            // either policy (the device signer's clientAuth neither: its name constraints are what refuse a server leaf
+            // above). It holds where a verifier checks EKUs along the chain: CANameListTests shows BoringSSL's.
+            Case(name: "a server CA's key: a client certificate, its CA trusted", anchor: "ca-ab.pem", leaf: "ab-client.pem", client: true, host: nil, shouldPass: true, why: "macOS doesn't check an anchor's EKU: no SLL port trusts a server CA for clients"),
         ]
     }
 
@@ -146,15 +153,15 @@ final class VerifyMatrixTests: XCTestCase {
         return (process.terminationStatus == 0, output)
     }
 
-    func testThe19CasesAreAsTheDesignExpects() throws {
+    func testThe20CasesAreAsTheDesignExpects() throws {
         let cases = try prepare()
-        XCTAssertEqual(cases.count, 19)
+        XCTAssertEqual(cases.count, 20)
         var asExpected = 0
         for c in cases {
             let (passed, output) = try verify(c)
             XCTAssertEqual(passed, c.shouldPass, "\(c.name) (\(c.why)): \(output)")
             if passed == c.shouldPass { asExpected += 1 }
         }
-        XCTAssertEqual(asExpected, 19)
+        XCTAssertEqual(asExpected, 20)
     }
 }

@@ -1,6 +1,6 @@
 // What the admin page changes (docs/DESIGN.md 5, 7, 8): services and devices. Every change to config.json is
 // validated whole, written atomically, and then applied by a recompute. Removing a device needs no Touch ID and never
-// waits on anything: memory first, then devices.json, then the device's connections closed.
+// waits on anything: memory first, then the device's connections closed, then devices.json.
 
 import Foundation
 import SLLAdmin
@@ -104,13 +104,18 @@ extension Gateway {
 
     // MARK: Devices (docs/DESIGN.md 7)
 
-    /// Removes a device at once: off the list in memory (its next handshake and request are refused), then off
-    /// devices.json, then every connection it has open closed, keep-alive, SSE and WebSockets included. Never waits on
-    /// the actor, the keychain or a prompt. A write that fails is tried again every 30 s; the device stays refused.
+    /// Removes a device at once: off the list in memory (its next handshake and request are refused), then every
+    /// connection it has open closed, keep-alive, SSE and WebSockets included, then off devices.json: the disk's fsync
+    /// never stands between the removal and its connections. Never waits on the actor, the keychain or a prompt. A
+    /// write that fails is tried again every 30 s; the device stays refused, and a reload doesn't bring it back.
     public nonisolated func removeDevice(id: DeviceID) -> AdminResult<DeviceEntry> {
         guard let entry = devices.remove(id: id) else {
             return .failure(AdminRefusal(404, "no-device", "there's no device \(id)"))
         }
+        let closed = engine.reauthorizeConnections()
+        env.log.event(
+            "device \(id) (\(entry.name)) removed, certificate \(entry.sha256.short): "
+                + "\(closed) connection\(closed == 1 ? "" : "s") closed")
         do {
             try devices.save()
         } catch {
@@ -119,10 +124,6 @@ extension Gateway {
                     + "written again every 30 s until it can be")
         }
         StateFiles.remove(env.files.paths.deviceCertificate(id))
-        let closed = engine.reauthorizeConnections()
-        env.log.event(
-            "device \(id) (\(entry.name)) removed, certificate \(entry.sha256.short): "
-                + "\(closed) connection\(closed == 1 ? "" : "s") closed")
         return .success(entry)
     }
 

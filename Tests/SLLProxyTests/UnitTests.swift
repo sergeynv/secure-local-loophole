@@ -3,6 +3,7 @@
 // device reasons as SLL has them.
 
 import Foundation
+import NIOConcurrencyHelpers
 import NIOCore
 import NIOEmbedded
 import NIOHTTP1
@@ -119,6 +120,37 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(out.version, .http1_1)
     }
 
+    /// The rewriter alone: `Sec-Fetch-Site: none` only for a GET or HEAD top-level navigation, whatever the gate does
+    /// with the rest (a same-site fetch never gets this far through the engine).
+    func testOnlyATopLevelNavigationGoesUpAsNone() {
+        let admission = Admission(authority: "192.168.1.20:4280", origin: "https://192.168.1.20:4280", isWebSocket: false)
+        func site(_ method: HTTPMethod, _ headers: [(String, String)]) -> [String] {
+            let head = HTTPRequestHead(version: .http1_1, method: method, uri: "/", headers: HTTPHeaders(
+                [("Host", "192.168.1.20:4280")] + headers))
+            return HeaderRewriter.upstreamRequest(head, upstreamPort: 4280, admission: admission, clientIP: nil)
+                .headers["sec-fetch-site"]
+        }
+        let document = [("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "document")]
+        XCTAssertEqual(site(.GET, [("Sec-Fetch-Site", "same-site")] + document), ["none"])
+        XCTAssertEqual(site(.HEAD, [("Sec-Fetch-Site", "cross-site")] + document), ["none"])
+        XCTAssertEqual(site(.GET, document), ["none"], "a navigation as a bookmark makes it")
+        XCTAssertEqual(site(.GET, [("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Mode", "cors"), ("Sec-Fetch-Dest", "empty")]),
+                       ["same-site"], "a same-site fetch")
+        XCTAssertEqual(site(.GET, [("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Mode", "no-cors"), ("Sec-Fetch-Dest", "image")]),
+                       ["same-site"], "a same-site subresource")
+        XCTAssertEqual(site(.GET, [("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "iframe")]),
+                       ["same-site"], "a navigation into a frame")
+        XCTAssertEqual(site(.POST, [("Sec-Fetch-Site", "same-site")] + document), ["same-site"], "a POST")
+        XCTAssertEqual(site(.PUT, [("Sec-Fetch-Site", "same-origin")] + document), ["same-origin"])
+        XCTAssertEqual(site(.GET, []), [], "nothing added to a request that isn't a browser's")
+
+        let ws = Admission(authority: admission.authority, origin: admission.origin, isWebSocket: true)
+        let upgrade = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/ws", headers: HTTPHeaders(
+            [("Sec-Fetch-Site", "same-origin")] + document))
+        XCTAssertEqual(HeaderRewriter.upstreamRequest(upgrade, upstreamPort: 4280, admission: ws, clientIP: nil)
+            .headers["sec-fetch-site"], ["same-origin"], "never on a WebSocket upgrade")
+    }
+
     func testTheRefererRebase() {
         let origin = "https://192.168.1.20:4280"
         let to = "http://localhost:4280"
@@ -151,6 +183,7 @@ final class UnitTests: XCTestCase {
         limits.maxUnauthenticatedPerSource = 2
         limits.maxConnectionsPerDevice = 1
         limits.maxConnections = 3
+        limits.reservedForDevices = 0  // the reserve's own test is below
         let registry = ConnectionRegistry(limits: limits)
         let a = try Harness(registry: registry)
         let b = try Harness(registry: registry)
@@ -176,6 +209,58 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(f.log.events(.connectionRefused).first?.reason, ConnectionRegistry.Refusal.tooManyConnections.rawValue)
     }
 
+    /// Unfinished handshakes from many addresses fill only the part of the cap that isn't kept for devices: an address
+    /// that has presented an enrolled certificate still gets in, for an hour after its last device connection.
+    func testUnfinishedHandshakesCantTakeTheConnectionsKeptForDevices() throws {
+        let clock = NIOLockedValueBox(Date(timeIntervalSince1970: 1_798_099_200))
+        var limits = ConnectionLimits()
+        limits.maxConnections = 6
+        limits.reservedForDevices = 2
+        let registry = ConnectionRegistry(limits: limits, now: { clock.withLockedValue { $0 } })
+        func from(_ ip: String, mode: ClientCertificateMode = .required) throws -> Harness {
+            try Harness(mode: mode, registry: registry, remote: try SocketAddress(ipAddress: ip, port: 50000))
+        }
+        let iPadAddress = Harness.remoteAddress.ipAddress!
+
+        // The iPad in use: one connection, its handshake done with its enrolled certificate.
+        let first = try Harness(registry: registry).connectTLS(as: certs.iPad)
+        XCTAssertTrue(first.handshakeCompleted)
+        XCTAssertTrue(registry.isDeviceAddress(iPadAddress))
+        // A certificate the list doesn't know, on the setup listener, doesn't make its address a device's.
+        let setup = try from("192.168.1.31", mode: .optional).connectTLS(as: certs.unenrolled)
+        XCTAssertTrue(setup.handshakeCompleted)
+        XCTAssertFalse(registry.isDeviceAddress("192.168.1.31"))
+
+        // Someone with many addresses, each holding an unfinished handshake: admitted up to 6 - 2 open in all.
+        let held = try (40..<42).map { try from("192.168.1.\($0)") }
+        XCTAssertEqual(held.map(\.server.isActive), [true, true])
+        XCTAssertEqual(registry.count, 4)
+        let late = try from("192.168.1.42")
+        XCTAssertFalse(late.server.isActive, "a fifth from an address with no device: the rest is kept for devices")
+        XCTAssertEqual(late.log.events(.connectionRefused).last?.reason, ConnectionRegistry.Refusal.tooManyConnections.rawValue)
+
+        // The iPad opens two more, as Safari does: both get in, the second up to the whole cap.
+        let second = try Harness(registry: registry).connectTLS(as: certs.iPad)
+        let third = try Harness(registry: registry)
+        XCTAssertTrue(second.handshakeCompleted)
+        XCTAssertTrue(third.server.isActive)
+        XCTAssertEqual(registry.count, 6)
+        let fourth = try Harness(registry: registry)
+        XCTAssertFalse(fourth.server.isActive, "the cap itself still holds")
+
+        // Closed, the iPad's address still counts for an hour after its last device connection.
+        for h in [first, second, third, setup] + held {
+            h.server.close(promise: nil)
+            h.pump()
+            h.advance(.seconds(10))
+        }
+        XCTAssertEqual(registry.count, 0)
+        clock.withLockedValue { $0 += 3599 }
+        XCTAssertTrue(registry.isDeviceAddress(iPadAddress))
+        clock.withLockedValue { $0 += 2 }
+        XCTAssertFalse(registry.isDeviceAddress(iPadAddress), "forgotten once its hour is up")
+    }
+
     func testTheRegistryForgetsClosedConnections() throws {
         let registry = ConnectionRegistry()
         let h = try Harness(registry: registry).connectTLS()
@@ -197,20 +282,5 @@ final class UnitTests: XCTestCase {
         a.advance(.seconds(10))
         XCTAssertFalse(a.server.isActive)
         XCTAssertFalse(b.server.isActive)
-    }
-
-    // MARK: Socket options
-
-    func testTheAcceptedSocketOptionsAreTheDarwinOnes() {
-        XCTAssertEqual(AcceptedSocketOptions.tcpKeepAlive, TCP_KEEPALIVE)
-        XCTAssertEqual(AcceptedSocketOptions.tcpKeepInterval, TCP_KEEPINTVL)
-        XCTAssertEqual(AcceptedSocketOptions.tcpKeepCount, TCP_KEEPCNT)
-        XCTAssertEqual(AcceptedSocketOptions.tcpRetransmitDropTime, TCP_RXT_CONNDROPTIME)
-        let values = AcceptedSocketOptions.socketOptions.map { "\($0.option.level)/\($0.option.name)=\($0.value)" }
-        XCTAssertEqual(values, [
-            "\(SOL_SOCKET)/\(SO_KEEPALIVE)=1", "\(IPPROTO_TCP)/\(TCP_KEEPALIVE)=30",
-            "\(IPPROTO_TCP)/\(TCP_KEEPINTVL)=10", "\(IPPROTO_TCP)/\(TCP_KEEPCNT)=3",
-            "\(IPPROTO_TCP)/\(TCP_RXT_CONNDROPTIME)=60", "\(IPPROTO_TCP)/\(TCP_NODELAY)=1",
-        ])
     }
 }

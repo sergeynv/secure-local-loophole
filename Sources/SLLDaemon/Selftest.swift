@@ -359,8 +359,11 @@ public enum Selftest {
         return URL(fileURLWithPath: String(cString: made), isDirectory: true)
     }
 
-    /// Runs a tool with `input` on stdin; its stdout and stderr together. Killed after `timeout`.
-    static func run(_ path: String, _ arguments: [String], input: Data, timeout: TimeInterval) throws -> String {
+    /// Runs a tool with `input` on stdin; its stdout and stderr together, as far as they came. After `timeout` (its
+    /// output not closed, or it not exited), SIGTERM; after `grace` more, SIGKILL. Returns within `timeout` and three
+    /// graces whatever the tool does: a child that ignores both signals, or a grandchild holding the pipe open, is left
+    /// behind rather than waited for.
+    static func run(_ path: String, _ arguments: [String], input: Data, timeout: TimeInterval, grace: TimeInterval = 2) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
@@ -370,6 +373,8 @@ public enum Selftest {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = stdout
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         try process.run()
         try? stdin.fileHandleForWriting.write(contentsOf: input)
         try? stdin.fileHandleForWriting.close()
@@ -377,15 +382,22 @@ public enum Selftest {
         let done = DispatchSemaphore(value: 0)
         let reader = stdout.fileHandleForReading
         DedicatedThread.start("the selftest's openssl") {
-            let data = reader.readDataToEndOfFile()
-            collected.withLockedValue { $0 = data }
+            while true {
+                let chunk = reader.availableData
+                if chunk.isEmpty { break }
+                collected.withLockedValue { $0.append(chunk) }
+            }
             done.signal()
         }
-        if done.wait(timeout: .now() + timeout) == .timedOut {
+        let deadline = DispatchTime.now() + timeout
+        if done.wait(timeout: deadline) == .timedOut || exited.wait(timeout: deadline) == .timedOut {
             process.terminate()
-            _ = done.wait(timeout: .now() + 2)
+            if exited.wait(timeout: .now() + grace) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                _ = exited.wait(timeout: .now() + grace)
+            }
+            _ = done.wait(timeout: .now() + grace)
         }
-        process.waitUntilExit()
         return String(decoding: collected.withLockedValue { $0 }, as: UTF8.self)
     }
 }

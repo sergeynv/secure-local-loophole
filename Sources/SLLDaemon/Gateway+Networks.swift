@@ -180,13 +180,16 @@ extension Gateway {
         return .success(TrustOutcome(rules: added, newCA: plan.newCA, reused: plan.reused, message: message))
     }
 
-    /// A new CA for `record`: its Secure Enclave key, its certificate, cas/<n>/ca.pem. Nothing is left behind if a
-    /// step fails.
+    /// A new CA for `record`: its Secure Enclave key, its certificate (signed off the actor, on a thread of its own,
+    /// within `signTimeout`), cas/<n>/ca.pem. Nothing is left behind if a step fails.
     func makeCA(_ record: CARecord, hostLabel: String) async -> Result<LoadedCA, AdminRefusal> {
         let n = record.number
         do {
             let key = try await createKey(.ca(n))
-            let ca = try ServerCA.create(record: record, hostLabel: hostLabel, key: key, now: env.now())
+            let now = env.now()
+            let ca = try await DedicatedThread.run("making CA \(n)'s certificate", timeout: env.options.signTimeout) {
+                try ServerCA.create(record: record, hostLabel: hostLabel, key: key, now: now)
+            }
             try env.files.writeText(try ca.certificate.pem(), to: env.files.paths.caCertificate(n))
             return .success(LoadedCA(ca: ca))
         } catch {

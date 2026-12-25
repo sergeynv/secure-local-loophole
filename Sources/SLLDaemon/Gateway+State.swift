@@ -48,15 +48,29 @@ extension Gateway: AdminGateway {
         s.setup = setupStatus()
         s.notices = notices()
         s.deviceSigner = signer?.fingerprint
-        // The generation moves only when something changed.
-        var unchanged = lastState
-        unchanged?.generation = 0
-        if unchanged != s {
-            generation += 1
-            lastState = s
+        // The generation moves only when something changed. A last-seen time isn't a change: while a device is in use,
+        // every poll would fetch the whole state again. The state stays the last one, last-seen times included, until
+        // something else changes, so one ETag always names one body.
+        if let last = lastState, Self.ignoringLastSeen(last) == Self.ignoringLastSeen(s) {
+            var same = last
+            same.generation = generation
+            return same
         }
+        generation += 1
         s.generation = generation
-        lastState?.generation = 0
+        lastState = s
+        return s
+    }
+
+    /// The state as the generation compares it: no generation, and no device's last-seen time.
+    static func ignoringLastSeen(_ state: GatewayState) -> GatewayState {
+        var s = state
+        s.generation = 0
+        s.devices = s.devices.map { d in
+            var d = d
+            d.lastSeen = nil
+            return d
+        }
         return s
     }
 
