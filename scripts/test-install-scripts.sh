@@ -108,7 +108,7 @@ exit 1'
 -m) cat "$SLL_TEST_ROOT/.arch" 2>/dev/null || echo arm64; exit 0 ;;
 esac'
     write_stub "$TOOLCHAIN/swift" 'if [[ $* == --version ]]; then
-    printf "swift-driver version: 1.148.6 Swift version %s\nTarget: arm64-apple-macosx26.0\n" \
+    printf "swift-driver version: 1.148.6 Swift version %s\n" \
         "$(cat "$SLL_TEST_ROOT/.swift" 2>/dev/null || echo 6.2.1)"
     exit 0
 fi'
