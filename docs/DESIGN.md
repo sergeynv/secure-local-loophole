@@ -29,8 +29,8 @@ SLL is the successor of smgw (secure-mac-gateway), a working prototype. SLL is a
 
 | Who | Can | Can't |
 |---|---|---|
-| **Anyone on a trusted network** | See ports that ask for a client certificate. See the setup listener's plain-HTTP page during an enrollment (10 minutes at most). See the server certificate, so the Mac's addresses in that CA's subnets | Get past the TLS handshake without an enrolled device certificate. Guess a 128-bit enrollment code |
-| **An on-path attacker** there | Tamper with the plain-HTTP setup page: swap the CA profile, or change its script | Pass the fingerprint comparison on the device. Use a stolen code: the real device then gets "code already used", and the Mac's window shows who redeemed it |
+| **Anyone on a trusted network** | See ports that ask for a client certificate. See the setup listener's plain-HTTP page during an enrollment (10 minutes at most). See the server certificate, so the Mac's addresses in that CA's subnets. Download the CA profile, which the setup window then lists | Get past the TLS handshake without an enrolled device certificate. Guess a 128-bit enrollment code. Tick "CA trusted" in the setup window for an address that didn't download the CA profile |
+| **An on-path attacker** there | Tamper with the plain-HTTP setup page: swap the CA profile, or change its script and read the code | Pass the fingerprint comparison on the device. Get anything for a stolen code without the user's Approve: the setup window names the redeemer and its address, warns when that isn't the one address that downloaded the CA profile, and nothing is issued until the user approves; Reject, or no answer in 5 minutes, issues nothing, and the real device gets "code already used" |
 | **Anyone on an untrusted network** | Nothing: no listener is open there. Pinned listeners drop packets from other interfaces | |
 | **An enrolled device's browser on a hostile site** | Cross-origin top-level GET navigations, which carry the certificate | fetch, POST or WebSocket across origins (Fetch Metadata and `Origin` checks) |
 | **Another account on the Mac** | Reach loopback | Use 9171 at all: every request must come from a process of this user |
@@ -57,7 +57,7 @@ SLL is the successor of smgw (secure-mac-gateway), a working prototype. SLL is a
 │   admin         127.0.0.1:9171, [::1]:9171: the page and its API, this user's processes only│
 │                                                                                            │
 │ Secure Localhost Loophole.app (loophole-setup)   spawned for one enrollment, then gone:    │
-│   Touch ID (LocalAuthentication) ─► the QR window (sharingType = .none); holds no keys     │
+│   Touch ID ─► the QR window (sharingType = .none) ─► Approve or Reject; holds no keys      │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -220,14 +220,19 @@ Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `L
                            ◄───────────────────────────────────────────────── https probe succeeds (every 2 s)
                            ── "CA trusted" ─────────────► tick 2                              ─► https://A:9171/enroll/
                            ◄───────────────────────────────────────────────── POST redeem {code, name}
-                           hash matches, single use; key, certificate (device signer), PKCS#12, profile;
-                           the fingerprint added to the device list
-                           ── "redeemed: My iPad, 10.20.30.40" ► tick 3
+                           hash matches, single use: the code is spent,
+                           the device gets a ticket; nothing issued yet ──────────────────────► "approve on the Mac"
+                           ── "redeemed: My iPad, 10.20.30.40,
+                               CA downloaded by 10.20.30.40" ► tick 3: Approve or Reject?
+                           ◄──────────────────────── approve ─ the user checks the name and the address
+                           key, certificate (device signer), PKCS#12, profile;
+                           the fingerprint added to the device list ───────────────────────────► status: ready
+                                                          tick 4
                            ◄───────────────────────────────────────────────── tap Download: identity (once)
-                                                                                              Settings: install
+                           ── "profile downloaded" ─────► tick 5                              Settings: install
                                                                               other CAs: offered here, over HTTPS
                            ◄────────────────────────────────── first request with the new certificate, on home
-                           ── "enrolled" ───────────────► tick 4, closes after 30 s; A:9171 closes
+                           ── "enrolled" ───────────────► tick 6, closes after 30 s; A:9171 closes
 ```
 
 - **Touch ID is the gate** at the start: `LAContext` `.deviceOwnerAuthentication`, so Touch ID or the password, lid closed included. Reuse duration 0. It's a yes or no in the app, not a signature: nothing on disk is signed any more ([15](#15-dropped-and-why)).
@@ -237,31 +242,35 @@ Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `L
 - **The device's name** is typed on the device, on the enroll page, which proposes "iPad" or "iPhone" (decided, [16](#16-settled-questions)). It's cleaned as every certificate name is, and goes into the device certificate's CN.
 - **Other CAs**, if any, are offered on the enroll page, which is already HTTPS under a trusted CA. One fingerprint comparison per device, ever.
 - **Re-enrolling:** remove the old identity profile first, or Safari shows a picker. The old entry stays until removed.
-- **Moving the setup** to an address under another CA (the window's picker, before redemption) sends the device back to that CA's profile: the setup page follows the setup's address.
-- **The device list first, then the profile:** redemption writes the device to `devices.json` before it hands over the identity; a write that fails refuses the enrollment. A device listed for a setup that closed before taking its profile (cancelled, or past its 120 s to issue) can never get its key, so the daemon removes it.
+- **Moving the setup** to an address under another CA (the window's picker, before redemption) sends the device back to that CA's profile: the setup page follows the setup's address, and the downloads of the other CA's profile no longer count.
+- **The Mac approves every redemption** (decided after the review, so that a code read off the plain-HTTP page gets nothing on its own). Redemption only spends the code and hands the device a ticket. The setup window then shows the name typed on the device, its model and address, and the addresses that downloaded the CA profile during this setup, and warns when the redeemer isn't the one address that did: none did (fine only for a device enrolling again, which already trusts the CA), another did, or several did. It asks **Approve** or **Reject**; neither is the default button. Approve runs the issuer, on the setup's own thread: the device is listed and its identity profile made, and the enroll page, which polls, offers the download. Reject, or no answer within 5 minutes, issues nothing and closes the setup. Only the window approves: the admin page shows the wait and offers Cancel.
+- **The ticks are per address:** "CA downloaded" at the first download of the CA profile, every downloading address noted (the first 8); "CA trusted" only for an HTTPS request from one of them. Anyone on the network can make an HTTPS request, trusting nothing, so an HTTPS request alone proves nothing. A device enrolling again, which already trusts the CA, ticks neither.
+- **The device list first, then the profile:** the approval's issuer writes the device to `devices.json` before it hands over the identity; a write that fails refuses the enrollment. A device listed for a setup that closed before its profile left the Mac (cancelled, past its 120 s to issue, or its profile never downloaded) can never get its key, so the daemon removes it.
+- **One setup at a time:** `POST /api/v1/setup` answers 409 `setup-open` while one is open. Each app's callbacks carry a serial, and only the app whose window shows the open setup is heard: an older window closing late, or a refused app's late event, changes nothing.
 - **The CAs changing** (a new CA, Replace, Remove) closes an open setup: its pages and window would name the old ones.
 
 **The setup app's protocol** (`loophole-setup enroll`, JSON lines both ways, at most 64 KiB, strict: an unknown key, a wrong `type` or a line out of turn ends the session):
 
 | From | Lines |
 |---|---|
-| The daemon, on stdin | `enroll` first: the host label, the QR's address, `expires_in`, and every trusted address with its label and the CA covering it (number, name, ranges, SHA-256). Then events: `ca-downloaded`, `ca-trusted`, `redeemed` (name, model, from), `profile-fetched`, `enrolled` (port), `address` (where the setup listens now), `closed` (why). EOF ends it too |
-| The app, on stdout | After Touch ID, `started` with `code_sha256` and the address, or `error` (`denied`, `cancelled`, `timed-out`, `unavailable`, `bad-request`, `not-installed`, `internal`) and exit. Then the window's events: `cancel`, `address` (the user's pick), and last, once, `closed` |
+| The daemon, on stdin | `enroll` first: the host label, the QR's address, `expires_in`, and every trusted address with its label and the CA covering it (number, name, ranges, SHA-256). Then events: `ca-downloaded`, `ca-trusted`, `redeemed` (name, model, from, and `ca_from`: the addresses that downloaded the CA profile, at most 8), `profile-fetched`, `enrolled` (port), `address` (where the setup listens now), `closed` (why). EOF ends it too |
+| The app, on stdout | After Touch ID, `started` with `code_sha256` and the address, or `error` (`denied`, `cancelled`, `timed-out`, `unavailable`, `bad-request`, `not-installed`, `internal`) and exit. Then the window's events: `cancel`, `address` (the user's pick), `approve` or `reject` (once, and only after `redeemed`: the daemon's client ends the session on one out of turn), and last, once, `closed` |
 
-The daemon spawns the app only from the root-owned install (`TrustedPath`), with the pipes of 37d8c24's approver client, and waits for its answer on a thread of its own: 90 s, the app's own 60 s for Touch ID and some.
+The daemon spawns the app only from the root-owned install (`TrustedPath`), with the pipes of 37d8c24's approver client, and waits for `started` on a thread of its own: 90 s, the app's own 60 s for Touch ID and some, within a 120 s deadline for the whole start (the admin POST's 150 s covers it).
 
 | Setup ends | When |
 |---|---|
 | Done | 30 s after the first request with the new certificate |
 | Cancelled | The window's Cancel, the page's Cancel, or the window closed |
-| Timed out | 10 minutes with no redemption, or 10 minutes after one with no profile fetched |
+| Rejected | The window's Reject, after a redemption: nothing issued |
+| Timed out | 10 minutes with no redemption; 5 minutes after one with no Approve (nothing issued); 120 s after the Approve with no profile made; 10 minutes after the Approve with no profile fetched |
 | Refused | 5 wrong codes, or the QR's network no longer trusted |
 
 ## 7. Revocation
 
 **Devices › Remove**, on the admin page:
 
-1. It needs no Touch ID, and there's no prompt, queue or rate limit to wait on. The page asks the browser's confirm first, against a stray click (decided in step 8); the daemon acts the moment the request arrives.
+1. It needs no Touch ID, and there's no prompt, queue or rate limit to wait on: one click on the page, with no browser confirm (decided after the review; removing a CA or a service still asks, against a stray click). The daemon acts the moment the request arrives.
 2. The fingerprint leaves the in-memory list first, then `devices.json`.
 3. The daemon closes the device's open connections (`ConnectionRegistry.reauthorize`), idle keep-alives, SSE streams and WebSockets included. Only connections that are a device's: a setup connection made with a certificate the list doesn't know (a device re-enrolling with its old identity) stays.
 4. Its next connection fails at the handshake. A request on a connection that slipped through gets 403.
@@ -292,7 +301,7 @@ The daemon spawns the app only from the root-owned install (`TrustedPath`), with
 | `POST /api/v1/networks/<id>/remove` | Remove a rule; its CA stays |
 | `POST /api/v1/cas/replace`, `POST /api/v1/cas/<n>/remove` | The explicit CA actions |
 | `POST /api/v1/services`, `/services/<id>`, `/services/<id>/remove` | Add (`{name, port, id?, enabled?, websocket?}`: on by default, as Expose does; the id made from the name when it isn't given), change, remove |
-| `POST /api/v1/setup`, `/setup/cancel` | Start an enrollment (`{address?}`; the device's name is typed on the device): the Touch ID is the app's. Answers `{started, expires, address}`, never the code |
+| `POST /api/v1/setup`, `/setup/cancel` | Start an enrollment (`{address?}`; the device's name is typed on the device): the Touch ID is the app's. Answers `{started, expires, address}`, never the code; 409 `setup-open` while a setup is open, `busy` while one starts. Approving a redemption is the setup window's alone |
 | `POST /api/v1/devices/<id>/remove`, `/devices/<id>/name` | Revoke; rename (display only) |
 | `GET /api/v1/certificates/<id>`, `…/pem` | One certificate taken apart, for the certificate dialog. The id is its kind and SHA-256, `ca-`, `server-`, `signer-` or `device-` and 64 hex digits, as the state gives each; the daemon finds it among what it holds, never by a path from the request. No list route: the state names every certificate |
 | `GET /api/v1/log?n=200` | The log's tail, which holds no secrets |

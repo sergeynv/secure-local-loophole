@@ -70,7 +70,9 @@ You do this once per device, with both on a trusted network.
 2. Scan it with the device's camera, and install the CA profile from the page that opens.
 3. **Compare the CA's fingerprint on the device with the one on the Mac.** This first download is plain HTTP, and the comparison is what rules out a swapped certificate.
 4. Turn on trust for the CA in Settings.
-5. Back on the page, download and install the device's own certificate. This step is over HTTPS, and so is any other CA's profile it offers.
+5. Back on the page, name the device and ask for its certificate.
+6. **On the Mac, the setup window names the device and its address: choose Approve if it's yours.** It warns when that address isn't the one that downloaded the CA profile. Reject anything you don't recognise: nothing is issued until you approve.
+7. On the device, download and install its own certificate. This step is over HTTPS, and so is any other CA's profile it offers.
 
 The Mac creates the device's key, sends it once and doesn't keep a copy.
 
@@ -89,7 +91,7 @@ Bookmark `https://<the Mac's address>:8443/`. That's the home page: it lists eve
 
 ## Security
 
-SLL is built to keep out **other people on the same network**. Without an enrolled device certificate, they can't get past the connection setup.
+SLL is built to keep out **other people on the same network**. Without an enrolled device certificate, they can't get past the connection setup. Even a setup code read off your device's screen or its plain-HTTP setup page gets nothing without your Approve on the Mac.
 
 It is not built to stop:
 

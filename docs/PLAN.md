@@ -124,7 +124,7 @@ Built on 2026-12-25, with the trust step and enrollment. Decided on the way: a r
 
 ## Step 7. Enrollment: done
 
-The setup app's protocol and the enrollment's edge cases are in [DESIGN.md](DESIGN.md) section 6. Not run yet: the app's window and Touch ID (no test drives AppKit or `LAContext`), and the device pages' scripts in a browser.
+The setup app's protocol and the enrollment's edge cases are in [DESIGN.md](DESIGN.md) section 6. Not run yet: the app's window and Touch ID (no test drives AppKit or `LAContext`), and the device pages' scripts in a browser. Changed after the review (2026-12-25): every redemption waits for the setup window's Approve or Reject, and nothing is issued before it; the trust tick and the window's warning go by the addresses that downloaded the CA profile; one setup at a time.
 
 - **Port:**
   - the setup app `loophole-setup`: `QRCode`, `SetupWindow` (no revoke, no changes panel), an `LAContext` gate (from `SecureEnclaveSigner`: no biometry-only, reuse 0, the error mapping), and a four-message protocol (from `Protocol` and `ApproverClient`);
@@ -204,7 +204,8 @@ The user checks each item on the real iPad and iPhone:
 | A new address in a trusted subnet works without touching the iPad | Renew the DHCP lease, or another desk |
 | A device without an enrolled certificate reaches nothing | A device with no identity |
 | A certificate signed by the device-signing key but not on the list is refused | `selftest`, or a removed device |
-| A removed device is refused at once and its connections drop, with no Touch ID | A page that streams, then Remove |
+| A removed device is refused at once and its connections drop, with no Touch ID and no confirm | A page that streams, then Remove |
+| Enrolling waits for Approve in the setup window, which names the device and its address; Reject issues nothing, and the device says so | Enroll the iPad; then a second setup, rejected |
 | The CA can't vouch for an address outside its subnets or any usable host name, on iOS | spike B9, and the CA's details |
 | The device-signing key can't make a certificate a device accepts for a server | spike A1, case 15 |
 | Leaving the trusted network closes every port | `lsof -nP -iTCP -sTCP:LISTEN` after switching Wi-Fi off |
