@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="sll-csrf" content="{{csrf}}">
+<title>Get this device's certificate · Secure Localhost Loophole</title>
+<style>{{css}}</style>
+<script src="/enroll/enroll.js" defer></script>
+</head>
+<body>
+<main>
+<p class="sub">Secure Localhost Loophole on {{hostLabel}}</p>
+<h1>Get this device's certificate</h1>
+<noscript><p class="card bad">This page needs JavaScript. Turn it on in Settings › Apps › Safari › Advanced.</p></noscript>
+<div id="old" class="card warn"{{oldHidden}}>
+<h2>Remove the old profile first</h2>
+<p>This device already has a certificate from this Mac{{oldAs}}. With two, Safari asks you to pick one on every new address and port.</p>
+<p>Open <span class="path">Settings › General › VPN &amp; Device Management › {{oldProfileName}}</span>, and tap Remove Profile.</p>
+<button id="recheck" class="button" type="button">I removed it: check again</button>
+<button id="anyway" class="button secondary" type="button">Continue anyway</button>
+</div>
+<form id="form" hidden>
+<label for="name">Name this device</label>
+<input id="name" type="text" maxlength="40" autocomplete="off" autocorrect="off" spellcheck="false" value="">
+<p class="note">Letters, digits, spaces and . _ - only. The Mac shows this name in its device list.</p>
+<button class="button" type="submit">Get this device's certificate</button>
+</form>
+<p id="working" class="card" role="status" hidden>Making the certificate…</p>
+<div id="download" hidden>
+<ol>
+<li>Tap <b>Download</b>. Safari asks to allow it: tap Allow.
+<a id="profile" class="button" href="/enroll/">Download</a></li>
+<li>Open <span class="path">Settings › General › VPN &amp; Device Management › <span id="profileName">{{profileName}}</span></span>, and tap Install. No password is asked.</li>
+<li>Come back here.</li>
+</ol>
+<p id="progress" class="card" role="status">Not downloaded yet.</p>
+</div>
+{{otherCAs}}
+<div id="done" hidden>
+<a class="button" href="{{homeURL}}">Open home</a>
+<p>Safari asks to use the certificate: tap Continue. It asks once per address and port.</p>
+</div>
+<div id="err-wrong" class="card bad" hidden><p>That code isn't right. Scan the QR code on the Mac again.</p></div>
+<div id="err-used" class="card bad" hidden><p>This code has already been used. If that wasn't you, remove the device on the Mac: localhost:9171 › Devices › Remove.</p></div>
+<div id="err-expired" class="card bad" hidden><p>This setup has expired. Start a new one on the Mac.</p></div>
+<div id="err-closed" class="card bad" hidden><p>This setup has ended. Start a new one on the Mac.</p></div>
+<div id="err-busy" class="card bad" hidden><p>Too many tries. Wait a minute, then try again.</p></div>
+<div id="err-failed" class="card bad" hidden><p>Something went wrong on the Mac. Start a new setup there.</p></div>
+<div id="err-network" class="card bad" hidden><p>The Mac didn't answer. Check the network, then try again.</p>
+<button id="retry" class="button" type="button">Try again</button></div>
+<div id="nocode" class="card bad" hidden><p>This page needs the link from the QR code. Scan the QR code on the Mac again.</p></div>
+</main>
+</body>
+</html>
