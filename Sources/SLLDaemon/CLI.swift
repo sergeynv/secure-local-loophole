@@ -4,6 +4,7 @@
 //   loophole serve [-v]       the daemon (the LaunchAgent runs it, in the user's Aqua session)
 //   loophole status [--json]  asks the daemon through 127.0.0.1:9171
 //   loophole keys             reads each keychain item once, so the keychain's dialogs after a rebuild come up here
+//   loophole selftest --sockets   the checks that need real sockets: options, pinning, TLS against the engine
 //   loophole version
 
 import Darwin
@@ -39,6 +40,7 @@ public enum CLICommand: Equatable, Sendable {
     case serve(verbose: Bool)
     case status(json: Bool)
     case keys
+    case selftest
     case version
     case help
 }
@@ -55,6 +57,8 @@ public enum CLI {
           serve [-v]        run the daemon (the LaunchAgent does this); -v also writes the log to stderr
           status [--json]   what the daemon says, through 127.0.0.1:9171
           keys              read each keychain item once, so its dialog comes up here rather than later
+          selftest --sockets  the checks that need real sockets: socket options, listeners pinned to the trusted
+                            interfaces, TLS against the engine with openssl s_client; opens test listeners for a moment
           version           the version
 
         """
@@ -73,6 +77,10 @@ public enum CLI {
         case "serve": return flags(["-v"]).map { .serve(verbose: $0.contains("-v")) }
         case "status": return flags(["--json"]).map { .status(json: $0.contains("--json")) }
         case "keys": return flags([]).map { _ in .keys }
+        case "selftest":
+            // The flag says what it does: it opens sockets, which the rest of the commands never do.
+            guard rest == ["--sockets"] else { return .failure(UsageError("selftest takes --sockets: it opens test listeners")) }
+            return .success(.selftest)
         case "version", "--version": return flags([]).map { _ in .version }
         case "help", "-h", "--help": return .success(.help)
         default: return .failure(UsageError("unknown command \(command)"))
@@ -105,6 +113,8 @@ public enum CLI {
             return await StatusCommand(paths: try? StatePaths.forCurrentUser()).run(json: json, io: io)
         case .keys:
             return await KeysCommand.run(io: io)
+        case .selftest:
+            return await Selftest.run(io: io)
         }
     }
 
