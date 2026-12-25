@@ -334,7 +334,7 @@ extension Gateway {
         guard !enrollment.setup.isOpen else {
             return .failure(AdminRefusal(409, "setup-open", "a setup is open already: finish it, or cancel it first"))
         }
-        let places = (plan ?? config.exposurePlan(interfaces: observations)).places.filter { cas[$0.ca]?.tls != nil }
+        var places = (plan ?? config.exposurePlan(interfaces: observations)).places.filter { cas[$0.ca]?.tls != nil }
         let place: Place
         if let address {
             guard let p = places.first(where: { $0.address == address }) else {
@@ -342,7 +342,20 @@ extension Gateway {
             }
             place = p
         } else {
-            guard let p = Self.setupPlace(places, observations: observations, order: env.interfaceOrder()) else {
+            // The system's order runs scutil (up to 10 s): on a thread of its own, never on the actor. Without it, the
+            // order falls back to the interfaces' names.
+            let interfaceOrder = env.interfaceOrder
+            setupStarting = true
+            let order = (try? await DedicatedThread.run("the interface order", timeout: Self.interfaceOrderTimeout) {
+                interfaceOrder()
+            }) ?? []
+            setupStarting = false
+            // The state may have moved on meanwhile.
+            guard case .ready = health, self.enrollment?.setup === enrollment.setup, !enrollment.setup.isOpen else {
+                return .failure(AdminRefusal(409, "changed", "the Mac's state changed meanwhile: try again"))
+            }
+            places = (plan ?? config.exposurePlan(interfaces: observations)).places.filter { cas[$0.ca]?.tls != nil }
+            guard let p = Self.setupPlace(places, observations: observations, order: order) else {
                 return .failure(AdminRefusal(
                     409, "no-trusted-network", "the Mac isn't on a trusted network now: trust a network first"))
             }
@@ -439,6 +452,9 @@ extension Gateway {
         await recompute()
         return .success(SetupCancelled())
     }
+
+    /// How long the system's interface order may take (scutil's own 10 s, and some).
+    static let interfaceOrderTimeout: TimeInterval = 12
 
     // MARK: The window
 

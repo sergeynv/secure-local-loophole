@@ -3,7 +3,7 @@
 // plain http, probes over https, redeems the code; the window approves it; the device list is written; the device
 // downloads its identity once and makes its first request with it, and the setup closes 30 s later. Also: Touch ID
 // declined, the window's Cancel and Reject, the network gone, the CAs changed, a setup closed before its profile was
-// handed over, one setup at a time, an old window's late events.
+// handed over, one setup at a time, an old window's late events, the interface order off the actor.
 
 import Crypto
 import Foundation
@@ -150,9 +150,12 @@ final class EnrollmentTests: XCTestCase {
     static let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent()
 
-    func daemon(app: FakeSetupApp) async throws -> (TestDaemon, Gateway) {
+    func daemon(
+        app: FakeSetupApp, interfaceOrder: @escaping @Sendable () -> [String] = { [] }
+    ) async throws -> (TestDaemon, Gateway) {
         let t = try TestDaemon()
         t.setupApp = app
+        t.interfaceOrder = interfaceOrder
         t.deviceAssets = try WebAssets(directory: Self.repoRoot.appendingPathComponent("web/device"))
         try t.seed(rules: [Net.wifiRule, Net.ethernetRule], cas: [["10.20.30.0/23"], ["10.20.40.0/23"]])
         let g = t.gateway
@@ -459,6 +462,33 @@ final class EnrollmentTests: XCTestCase {
         let state2 = await g2.state()
         XCTAssertEqual(state2.setup?.closed, "no_sign_in")
         XCTAssertNotNil(g2.devices.device(id: kept.id))
+    }
+
+    /// Review N5: the system's interface order (scutil, up to 10 s) is read on a thread of its own, so the actor serves
+    /// meanwhile; a second start meanwhile is busy.
+    func testTheInterfaceOrderIsReadOffTheActor() async throws {
+        final class Gate: @unchecked Sendable {
+            let lock = NSLock()
+            let release = DispatchSemaphore(value: 0)
+            var asked = false
+        }
+        let gate = Gate()
+        let app = FakeSetupApp()
+        let (_, g) = try await daemon(app: app, interfaceOrder: {
+            gate.lock.withLock { gate.asked = true }
+            gate.release.wait()
+            return ["en8", "en0"]
+        })
+        let starting = Task { await g.startSetup(address: nil) }
+        try await until("the order asked") { gate.lock.withLock { gate.asked } }
+        let state = await g.state()
+        XCTAssertNil(state.setup, "the actor answers while scutil runs")
+        guard case .failure(let busy) = await g.startSetup(address: nil) else { return XCTFail("busy") }
+        XCTAssertEqual(busy.code, "busy")
+        gate.release.signal()
+        guard case .success(let started) = await starting.value else { return XCTFail("started") }
+        XCTAssertEqual(started.address, wifi.ipv4, "Wi-Fi first, whatever the order")
+        XCTAssertEqual(app.requests.count, 1)
     }
 
     func testADeviceListedForASetupThatClosedBeforeItsProfileIsRemoved() async throws {

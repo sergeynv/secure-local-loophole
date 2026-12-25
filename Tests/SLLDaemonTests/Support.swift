@@ -172,6 +172,7 @@ final class TestDaemon {
     var options = GatewayOptions()
     var setupApp: (any SetupAppService)?
     var deviceAssets: WebAssets?
+    var interfaceOrder: @Sendable () -> [String] = { [] }
     private let owns: Bool
     private var made: Gateway?
 
@@ -205,7 +206,8 @@ final class TestDaemon {
         let clock = self.clock
         let g = Gateway(env: GatewayEnvironment(
             files: files, keys: keys, computerName: { "Example MacBook Pro" }, localHostName: { "Example-MacBook-Pro" },
-            listenerFactory: { _ in factory }, log: log, now: { clock.now }, scanSockets: { try scanner.scan() },
+            interfaceOrder: interfaceOrder, listenerFactory: { _ in factory }, log: log, now: { clock.now },
+            scanSockets: { try scanner.scan() },
             setupApp: setupApp ?? LaunchedSetupApp(), deviceAssets: deviceAssets, enrollmentOffload: { $0() },
             options: options))
         made = g
