@@ -23,6 +23,9 @@ import SLLCerts
 import SLLCore
 import SLLNet
 import SLLProxy
+import NIOConcurrencyHelpers
+import SLLSetup
+import SLLWeb
 import X509
 
 public struct GatewayOptions: Sendable {
@@ -59,6 +62,14 @@ public struct GatewayEnvironment: Sendable {
     public var scanSockets: @Sendable () async throws -> SocketTable
     /// The home page's responder (docs/PLAN.md step 9). Without one, home's listeners stay shut, and say why.
     public var home: (any LocalResponder)?
+    /// The setup app: Touch ID, then the QR window.
+    public var setupApp: any SetupAppService
+    /// The device pages, from the installed web folder; nil when it can't be loaded, and then no setup can start.
+    public var deviceAssets: WebAssets?
+    /// Why the install can't be trusted (not root-owned, or not where it belongs): then nothing opens.
+    public var installProblem: String?
+    /// Where redemption's blocking work runs (openssl, devices.json): a thread of its own; inline in the tests.
+    public var enrollmentOffload: @Sendable (@escaping @Sendable () -> Void) -> Void
     public var options: GatewayOptions
 
     public init(
@@ -69,7 +80,10 @@ public struct GatewayEnvironment: Sendable {
         upstreamConnector: any UpstreamConnector = LoopbackUpstreamConnector(), log: GatewayLog,
         now: @escaping @Sendable () -> Date = { Date() },
         scanSockets: @escaping @Sendable () async throws -> SocketTable = { try await SocketTable.scan() },
-        home: (any LocalResponder)? = nil, options: GatewayOptions = GatewayOptions()
+        home: (any LocalResponder)? = nil, setupApp: any SetupAppService = LaunchedSetupApp(),
+        deviceAssets: WebAssets? = nil, installProblem: String? = nil,
+        enrollmentOffload: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void = { DedicatedThread.start("enrollment", $0) },
+        options: GatewayOptions = GatewayOptions()
     ) {
         self.files = files
         self.keys = keys
@@ -82,12 +96,17 @@ public struct GatewayEnvironment: Sendable {
         self.now = now
         self.scanSockets = scanSockets
         self.home = home
+        self.setupApp = setupApp
+        self.deviceAssets = deviceAssets
+        self.installProblem = installProblem
+        self.enrollmentOffload = enrollmentOffload
         self.options = options
     }
 }
 
 /// Why nothing is open on the network.
 public enum StartupRefusal: Error, Equatable, CustomStringConvertible {
+    case install(String)
     case state(String)
     case config(String)
     case devices(String)
@@ -95,6 +114,7 @@ public enum StartupRefusal: Error, Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
+        case .install(let why): return "the install can't be trusted: \(why)"
         case .state(let why): return "the state folder: \(why)"
         case .config(let why): return why
         case .devices(let why): return why
@@ -172,20 +192,33 @@ public actor Gateway {
     var editWaiters: [CheckedContinuation<Void, Never>] = []
     var generation: UInt64 = 0
     var lastState: GatewayState?
+    /// The enrollment's setup and its responder, once the device signer is known.
+    var enrollment: Enrollment?
+    /// While the setup app waits on Touch ID: a second setup is refused meanwhile.
+    var setupStarting = false
+    /// The open setup, for event loops: told of every enrolled device's request.
+    nonisolated let setupBox: NIOLockedValueBox<EnrollmentSetup?>
+    nonisolated let setupEvents: SetupEvents
 
     public init(env: GatewayEnvironment) {
         let devices = DeviceStore(files: env.files)
         let directory = ListenerDirectory()
+        let setupBox = NIOLockedValueBox<EnrollmentSetup?>(nil)
+        self.setupBox = setupBox
+        setupEvents = SetupEvents(log: env.log)
         self.env = env
         self.devices = devices
         self.directory = directory
         keys = KeyCache(store: env.keys)
         engine = GatewayEngine(
             authorizer: DeviceListAuthorizer(devices: devices), connector: env.upstreamConnector,
-            log: EngineLogSink(log: env.log, devices: devices), now: env.now)
+            log: EngineLogSink(log: env.log, devices: devices) { fingerprint, port in
+                setupBox.withLockedValue { $0 }?.certificateSeen(fingerprint, port: port)
+            }, now: env.now)
         listeners = ListenerSet(factory: env.listenerFactory { channel, binding in
             directory.initialize(channel, binding)
         })
+        setupEvents.whenClosed { [weak self] _ in Task { await self?.setupClosed() } }
     }
 
     // MARK: Loading
@@ -222,6 +255,7 @@ public actor Gateway {
 
     private func load() async throws {
         let files = env.files
+        if let why = env.installProblem { throw StartupRefusal.install(why) }
         do {
             try files.ensureFolders()
         } catch {
@@ -247,7 +281,10 @@ public actor Gateway {
         }
         let signer = try await loadSigner(hostLabel: config.hostLabel, hasDevices: !list.devices.isEmpty)
         devices.replace(with: list)
-        if self.signer?.fingerprint != signer.fingerprint { built = [:] }
+        if self.signer?.fingerprint != signer.fingerprint || enrollment == nil {
+            built = [:]
+            makeEnrollment(signer: signer)
+        }
         self.signer = signer
         self.config = config
         scannedFree = []
@@ -261,6 +298,7 @@ public actor Gateway {
     private func failClosed(_ reason: String) {
         if health != .refused(reason) { env.log.warning("nothing is open: \(reason)") }
         health = .refused(reason)
+        closeSetup(.cancelled)
         config = nil
         signer = nil
         cas = [:]
@@ -687,6 +725,7 @@ public actor Gateway {
         }
         guard case .ready = health else { return }
         tickSetup(now: now)
+        removeOrphan()
         var again = setupNeedsRecompute()
         if now.timeIntervalSince(lastRetry ?? .distantPast) >= env.options.retryInterval {
             lastRetry = now
@@ -719,7 +758,11 @@ public actor Gateway {
     /// Closes everything, for SIGTERM.
     public func shutdown() async {
         stopped = true
-        closeSetup()
+        closeSetup(.cancelled)
+        if let app = setupEvents.attach(nil) {
+            app.send(.closed(why: "the daemon stopped"))
+            app.close()
+        }
         directory.set([:])
         await recompute()
         engine.registry.closeAll()

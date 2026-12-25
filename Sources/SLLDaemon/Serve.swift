@@ -12,6 +12,8 @@ import NIOCore
 import NIOPosix
 import SLLCore
 import SLLNet
+import SLLSetup
+import SLLWeb
 import SystemConfiguration
 
 enum Serve {
@@ -28,13 +30,24 @@ enum Serve {
         let log = GatewayLog(file: paths.log, echo: verbose)
         log.event("loophole \(DaemonIdentity.version) starting, pid \(getpid())")
 
+        // The install (docs/DESIGN.md 11): this binary, the app and the web folder root-owned, where they belong.
+        let installProblem = Self.installProblem()
+        let assets: WebAssets?
+        do {
+            assets = try WebAssets(directory: URL(fileURLWithPath: InstallPaths.webRoot + "/device", isDirectory: true))
+        } catch {
+            log.warning("the device pages can't be loaded (\(error)): no device can be enrolled")
+            assets = nil
+        }
+
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
         let env = GatewayEnvironment(
             files: files, keys: KeychainKeyStore(),
             computerName: { SCDynamicStoreCopyComputerName(nil, nil) as String? },
             localHostName: { SCDynamicStoreCopyLocalHostName(nil) as String? },
             interfaceOrder: { (try? NetworkInterfaceOrder.system())?.map(\.bsdName) ?? [] },
-            listenerFactory: { NIOListenerFactory(group: group, childInitializer: $0) }, log: log)
+            listenerFactory: { NIOListenerFactory(group: group, childInitializer: $0) }, log: log,
+            deviceAssets: assets, installProblem: installProblem)
         let gateway = Gateway(env: env)
 
         // docs/PLAN.md step 8: the admin page's server, on 127.0.0.1:9171 and [::1]:9171, starts here, before the
@@ -79,6 +92,22 @@ enum Serve {
         try? await group.shutdownGracefully()
         log.flush()
         return .ok
+    }
+
+    /// Why the install can't be trusted, or nil: the daemon serves only as the installed, root-owned binary, beside
+    /// the root-owned app and web folder. Any process running as the user can write every user file.
+    static func installProblem(executable: String? = TrustedPath.ownExecutable()) -> String? {
+        guard let executable, executable == InstallPaths.daemonExecutable else {
+            return "loophole serves only as \(InstallPaths.daemonExecutable) (this is \(executable ?? "unknown")): run scripts/install.sh"
+        }
+        do {
+            try TrustedPath.check(InstallPaths.daemonExecutable)
+            try TrustedPath.check(InstallPaths.appExecutable)
+            try TrustedPath.check(InstallPaths.webRoot, directory: true)
+        } catch {
+            return error.message
+        }
+        return nil
     }
 
     /// SIGTERM, SIGINT and SIGHUP as a stream.

@@ -207,8 +207,8 @@ extension InterfaceState {
 /// A setup's progress for the page (docs/DESIGN.md 6): never the code.
 public struct SetupStatus: Equatable, Sendable {
     public enum Stage: String, Sendable {
-        case open, caDownloaded = "ca-downloaded", caTrusted = "ca-trusted", redeemed
-        case profileFetched = "profile-fetched", closed
+        case open, caDownloaded = "ca_downloaded", caTrusted = "ca_trusted", redeemed
+        case profileFetched = "profile_fetched", closed
     }
 
     public let address: IPv4Address

@@ -14,6 +14,8 @@ import SLLCerts
 @testable import SLLDaemon
 import SLLNet
 @testable import SLLProxy
+import SLLSetup
+import SLLWeb
 import X509
 import XCTest
 
@@ -168,6 +170,8 @@ final class TestDaemon {
     let clock: TestClock
     let log = GatewayLog(file: nil)
     var options = GatewayOptions()
+    var setupApp: (any SetupAppService)?
+    var deviceAssets: WebAssets?
     private let owns: Bool
     private var made: Gateway?
 
@@ -202,6 +206,7 @@ final class TestDaemon {
         let g = Gateway(env: GatewayEnvironment(
             files: files, keys: keys, computerName: { "Example MacBook Pro" }, localHostName: { "Example-MacBook-Pro" },
             listenerFactory: { _ in factory }, log: log, now: { clock.now }, scanSockets: { try scanner.scan() },
+            setupApp: setupApp ?? LaunchedSetupApp(), deviceAssets: deviceAssets, enrollmentOffload: { $0() },
             options: options))
         made = g
         return g
@@ -234,6 +239,7 @@ final class TestDaemon {
 extension Gateway {
     func open() -> Set<Binding> { listenerStatus.open }
     func device() -> DeviceSigner? { signer }
+    func loadedCA(_ n: Int) -> ServerCA? { cas[n]?.ca }
 }
 
 func binding(_ service: ServiceRef, _ o: InterfaceObservation, port: Int, ca: Int) -> Binding {
