@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The LaunchAgent template (docs/DESIGN.md 2, 11). Adapted from smgw's Support/local.secure-mac-gateway.plist.
+     scripts/install.sh copies it into its staging folder, sets StandardOutPath and StandardErrorPath to the user's
+     ~/Library/Logs/secure-local-loophole/launchd.log (with plutil, as the user), and installs it as
+     /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644. The daemon writes its own log,
+     loophole.log, beside it; launchd.log catches only what reaches stdout and stderr (startup failures, crashes), and
+     isn't rotated.
+
+     - Aqua only: Touch ID, the setup app's window and the login keychain need the user's GUI session.
+     - KeepAlive: launchd restarts loophole whenever it exits, at most every ThrottleInterval seconds.
+     - Interactive: no background throttling, for a daemon the devices wait on.
+     - Umask 63 (octal 077): whatever loophole creates is readable by the user only. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.secure-local-loophole</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/libexec/secure-local-loophole/loophole</string>
+		<string>serve</string>
+	</array>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>StandardOutPath</key>
+	<string>@LOG_DIR@/launchd.log</string>
+	<key>StandardErrorPath</key>
+	<string>@LOG_DIR@/launchd.log</string>
+</dict>
+</plist>

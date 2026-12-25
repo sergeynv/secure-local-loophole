@@ -328,26 +328,38 @@ Limits, also kept: 64 KiB of headers, 100 fields; 512 connections, 128 per devic
 **Built as the user, with the normal toolchain, from the checkout. `sudo` only to put files in place.**
 
 ```text
- scripts/install.sh   (in your own terminal, as yourself)
-   as you    checks: macOS 26, arm64, not root, the console user, Swift 6.2
+ scripts/install.sh [--dry-run] [--yes]   (in your own terminal, as yourself)
+   as you    checks: macOS 26, arm64, not root or sudo, the console user, Swift 6.2 or later on PATH
              warns about uncommitted files (doesn't refuse)
-             swift build -c release; assembles Secure Localhost Loophole.app; codesign -s - --options runtime
-   sudo      launchctl bootout the old agent
-             install root:wheel 755/644 into /usr/local/libexec/secure-local-loophole/ (loophole, the app, web/)
-             /Library/LaunchAgents/local.secure-local-loophole.plist, root-owned
+             smgw: a note if it's installed; refused while its agent is loaded, or while anything but SLL's own
+               daemon listens on 9171; then asks, once
+             swift build -c release (Package.resolved pinned); assembles the install in the checkout's .build/install/:
+               loophole, Secure Localhost Loophole.app, web/ (web/device and web/ui); codesign -s - --options runtime;
+               the LaunchAgent with your log folder filled in
+   sudo -v
+   as you    launchctl bootout the old agent (an agent in your GUI domain needs no sudo)
+   sudo      cp -R the assembled tree to /usr/local/libexec/secure-local-loophole.new; chown root:wheel;
+               chmod u=rwX,go=rX (755 folders and executables, 644 the rest); rm the old folder; mv the new one in
+             /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644
              socketfilterfw: remove the old entry, add and unblock the new binary
              sudo -k
-   as you    loophole keys        (the keychain's one-time dialogs after a rebuild, here rather than later)
-             launchctl bootstrap gui/$UID …; wait until loophole status answers
- scripts/uninstall.sh [--purge]
-   boots it out; sudo removes the files, the plist and the firewall entry; deletes the keychain items;
-   --purge also deletes the state folder and the logs; says to remove the profiles on each device
+   as you    the log folder; the installed loophole keys (the keychain's one-time dialogs after a rebuild, here)
+             launchctl enable and bootstrap gui/$UID …; wait (90 s) until loophole status answers
+ scripts/uninstall.sh [--purge] [--dry-run]
+   boots it out (as you); sudo removes the firewall entry, the plist and the folder; sudo -k; deletes the keychain
+   items (as you); --purge also deletes the state folder and the logs; says to remove the profiles on each device
 ```
 
-- **The installed files are root-owned.** It costs nothing once `sudo` copies them. The daemon checks, when it starts, that its binary, the app and the web folder are root-owned (smgw's `TrustedPath`) and refuses otherwise.
-- **The binaries stay signed** (ad hoc, hardened runtime): the keychain items' ACL and the firewall entry depend on it.
-- **The web files** sit in one folder, replaced by each install and read when the daemon starts. An install restarts the daemon.
-- **Before the first install over smgw:** run `/usr/local/bin/smgw-uninstall --purge`, which frees 9171 and removes its agent, keychain items and firewall entry. On each device, remove smgw's two profiles: its CA can vouch for every private range.
+- **The installed files are root-owned.** It costs nothing once `sudo` copies them. The daemon checks, when it starts, that its binary, the app and the web folder are root-owned (smgw's `TrustedPath`) and refuses otherwise. `install.sh` checks the same right after the copy, and refuses before the copy if a folder above the install isn't root's.
+- **The binaries stay signed** (ad hoc, hardened runtime; identifiers `local.secure-local-loophole` and `local.secure-local-loophole.setup`): the keychain items' ACL and the firewall entry depend on it.
+- **One tree, assembled as you, copied by `sudo`.** The build, the app bundle, the signatures, the web files and the rendered plist all happen as you in `.build/install/`. Root's part is a copy into `secure-local-loophole.new`, owned by root from the start (`cp` without `-p`), then the swap: the old folder goes only once the new one is whole, so a failure leaves the old install as it was.
+- **The web files** sit in one folder, `web/`, holding exactly the checkout's `web/device/` and `web/ui/`: plain files only (a symlink refuses the install), dotfiles left out, nothing else of `web/` (tests, tools, fixtures, `api/`, `node_modules`). Replaced by each install and read when the daemon starts. An install restarts the daemon.
+- **Port 9171:** SLL's own daemon is the pid launchd reports for the agent; any other listener refuses the install, a `loophole serve` started by hand included. `lsof` as the user sees only the user's processes, which is where smgw ran.
+- **`loophole keys` failing** (a dialog denied) is a warning: the daemon starts anyway, and its own reads ask again.
+- **The keychain items are found by their service alone:** `uninstall.sh` repeats `security delete-generic-password -s local.secure-local-loophole` on the login keychain until none is left (at most 64), so an item `config.json` no longer names goes too.
+- **Paths come from the password database,** as the daemon finds them (`StatePaths`), never from `$HOME`.
+- **Tested by dry runs:** `scripts/test-install-scripts.sh` runs both scripts in fake roots (`SLL_TEST_ROOT`, honoured only with `--dry-run`), where every tool that changes something is a stub that records its call and fails.
+- **Before the first install over smgw:** run `/usr/local/bin/smgw-uninstall --purge`, which frees 9171 and removes its agent, keychain items and firewall entry. On each device, remove smgw's two profiles: its CA can vouch for every private range. `install.sh` says so when it finds any of smgw's files, and refuses while its agent is loaded.
 
 ## 12. State on disk
 
@@ -413,7 +425,7 @@ K: copied nearly verbatim. A: copied and changed. N: new.
 | | `SetupWindow` (no revoke, no changes panel), `Commands.setup`, `ApproverClient` and `Protocol` (an `enroll` session only), `SecureEnclaveSigner` → an `LAContext` gate, `TrustedPath`, `LoginKeychain` (into the daemon) | A |
 | `web/` | `ui/` lib, `iface.js`, `sockets-tree.js`, `cert-dialog.js`, `log.js`, `ui.css`; `device/` pages; `tools/shot` | K |
 | | `app.js`, `api.js`, `store.js`, `index.html`; `expose-dialog`, `options` → networks and CAs, `devices`, `sockets-tree` view in a pop-up; `api/v1/` schema and routes, much smaller | A |
-| `scripts/` | `install.sh`, `uninstall.sh`, a few parts of `lib/install-common.sh` (output, ownership checks, sudo, the web files), `test-install-scripts.sh` | A |
+| `scripts/` | `install.sh`, `uninstall.sh`, `lib/common.sh` (a few parts of `lib/install-common.sh`: output, the commands as shown and run, ownership checks, sudo), `test-install-scripts.sh` | A |
 | `Support/` | The LaunchAgent plist, the app's `Info.plist` | A |
 | `spikes/` | `sll-spike` | N |
 

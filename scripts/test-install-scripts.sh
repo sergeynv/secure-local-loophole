@@ -1,0 +1,870 @@
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+# The tests of install.sh and uninstall.sh (docs/PLAN.md step 10), which run anywhere. Adapted from smgw's
+# scripts/test-install-scripts.sh (37d8c24). Only dry runs, each in a world of its own: a fake home, a throwaway git
+# checkout of the package, and a fake root (SLL_TEST_ROOT) whose system tools are stubs that record any call and fail
+# (sudo -k alone succeeds, recorded). Nothing real runs: no sudo, launchctl bootstrap or bootout, socketfilterfw,
+# codesign, security, swift build or loophole, and nothing touches the keychain, /usr/local or /Library. The read-only
+# probes a dry run makes are stubs that answer from the world's files (launchctl print, lsof, sw_vers, uname,
+# swift --version), logged apart, or the real tools behind wrappers (git, stat, find, id; id -P names the fake home).
+# A few functions also run as on a real install, sourced, against stubs in the fake root: the keychain loop, the
+# status wait, launchctl bootstrap's retries, the check of the installed tree.
+#
+#   scripts/test-install-scripts.sh     one line per check; exit 1 if any fails
+#
+# Then the two plist templates, the names the Swift code compiles in, bash -n, and shellcheck if it's installed.
+
+set -euo pipefail
+shopt -s nullglob
+
+src=${BASH_SOURCE[0]}
+[[ $src == */* ]] || src=./$src
+PACKAGE=$(cd "${src%/*}/.." && pwd -P)
+unset src
+T=$(mktemp -d "${TMPDIR:-/tmp}/sll-install-tests.XXXXXX")
+T=$(cd "$T" && pwd -P)
+cleanup() { case $T in */sll-install-tests.*) /bin/rm -rf -- "$T" ;; esac; }
+trap cleanup EXIT
+
+gitx() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git "$@"; }
+ME_UID=$(/usr/bin/id -u)
+IDIR=/usr/local/libexec/secure-local-loophole
+STAGE='<repo>/.build/install'
+TREE=$STAGE/secure-local-loophole
+LABEL=local.secure-local-loophole
+FW=/usr/libexec/ApplicationFirewall/socketfilterfw
+
+PASS=0
+FAIL=0
+ok() {
+    PASS=$((PASS + 1))
+    printf 'ok    %s\n' "$1"
+}
+not_ok() {
+    FAIL=$((FAIL + 1))
+    printf 'FAIL  %s\n' "$1"
+    if [[ -n ${2:-} ]]; then printf '%s\n' "$2" | /usr/bin/sed 's/^/      | /'; fi
+}
+
+# -------------------------------------------------------------------------------------------------------- the worlds
+
+STUB_TOOLS="usr/bin/install bin/cp bin/rm bin/mv bin/mkdir bin/chmod usr/sbin/chown usr/bin/plutil usr/bin/codesign
+usr/libexec/ApplicationFirewall/socketfilterfw usr/bin/security bin/sleep"
+
+# shellcheck disable=SC2016 # the stubs' own code, expanded when they run
+write_stub() { # PATH [PRELUDE]: a tool that runs PRELUDE (which may answer and exit), then records its call and fails
+    /bin/mkdir -p "${1%/*}"
+    {
+        printf '#!/bin/bash\n'
+        printf '%s\n' "${2:-}"
+        printf 'printf "%%s" "${0#"$SLL_TEST_ROOT"}" >>"$SLL_TEST_CALLS"\n'
+        printf 'printf " %%q" "$@" >>"$SLL_TEST_CALLS"\n'
+        printf 'printf "\\n" >>"$SLL_TEST_CALLS"\n'
+        printf 'exit 97\n'
+    } >"$1"
+    /bin/chmod 755 "$1"
+}
+
+write_script() { # PATH LINE...: a script of those lines
+    local path=$1
+    shift
+    /bin/mkdir -p "${path%/*}"
+    { printf '#!/bin/bash\n'; printf '%s\n' "$@"; } >"$path"
+    /bin/chmod 755 "$path"
+}
+
+# shellcheck disable=SC2016 # the stubs' own code, expanded when they run
+world() { # NAME: a fresh world; sets W, R (the fake root), H (the fake home), REPO (the checkout), SCRIPTS, CALLS,
+    # PROBES (the read-only probes' log), TOOLCHAIN (a swift on PATH) and TEST_PATH
+    local t
+    W=$T/$1
+    R=$W/root
+    H=$W/home
+    REPO=$W/repo
+    CALLS=$W/calls.log
+    PROBES=$W/probes.log
+    TOOLCHAIN=$W/toolchain/bin
+    TEST_PATH=$TOOLCHAIN:/usr/bin:/bin
+    /bin/mkdir -p "$W" "$R" "$W/tmp"
+    /bin/chmod 755 "$W" "$R"
+    : >"$CALLS"
+    : >"$PROBES"
+    for t in $STUB_TOOLS; do write_stub "$R/$t"; done
+    write_stub "$R/usr/bin/sudo" 'if [[ $* == -k ]]; then printf "/usr/bin/sudo -k\n" >>"$SLL_TEST_CALLS"; exit 0; fi'
+    # The probes: each answers from a file in the fake root (absent: the default), and logs itself.
+    write_stub "$R/bin/launchctl" 'if [[ $1 == print ]]; then
+    printf "launchctl %s\n" "$*" >>"$SLL_TEST_PROBES"
+    f=$SLL_TEST_ROOT/.launchd/${2//\//_}
+    if [[ -f $f ]]; then cat "$f"; exit 0; fi
+    printf "Could not find service \"%s\" in domain\n" "$2" >&2
+    exit 113
+fi'
+    write_stub "$R/usr/sbin/lsof" 'printf "lsof %s\n" "$*" >>"$SLL_TEST_PROBES"
+if [[ -f $SLL_TEST_ROOT/.lsof ]]; then cat "$SLL_TEST_ROOT/.lsof"; exit 0; fi
+exit 1'
+    write_stub "$R/usr/bin/sw_vers" \
+        'if [[ $* == -productVersion ]]; then cat "$SLL_TEST_ROOT/.macos" 2>/dev/null || echo 26.2; exit 0; fi'
+    write_stub "$R/usr/bin/uname" 'case $* in
+-s) echo Darwin; exit 0 ;;
+-m) cat "$SLL_TEST_ROOT/.arch" 2>/dev/null || echo arm64; exit 0 ;;
+esac'
+    write_stub "$TOOLCHAIN/swift" 'if [[ $* == --version ]]; then
+    printf "swift-driver version: 1.148.6 Swift version %s\n" \
+        "$(cat "$SLL_TEST_ROOT/.swift" 2>/dev/null || echo 6.2.1)"
+    exit 0
+fi'
+    # The real tools, behind wrappers: id -P (your password-database entry) names the fake home, and the console's
+    # owner and id -u can be faked by a file.
+    write_script "$R/usr/bin/id" \
+        "if [[ \$* == -P ]]; then printf 'alice:********:%s:20::0:0:Alice:%s:/bin/zsh\n' \"\$(/usr/bin/id -u)\" $(printf %q "$H"); exit 0; fi" \
+        'if [[ $* == -u && -f $SLL_TEST_ROOT/.uid ]]; then cat "$SLL_TEST_ROOT/.uid"; exit 0; fi' \
+        'exec /usr/bin/id "$@"'
+    write_script "$R/usr/bin/stat" \
+        'if [[ $* == *"/dev/console" && -f $SLL_TEST_ROOT/.console ]]; then cat "$SLL_TEST_ROOT/.console"; exit 0; fi' \
+        'exec /usr/bin/stat "$@"'
+    write_script "$R/usr/bin/find" 'exec /usr/bin/find "$@"'
+    write_script "$R/usr/bin/git" 'GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 exec /usr/bin/git "$@"'
+    /bin/mkdir -p "$R/usr/local/libexec" "$R/Library/LaunchAgents" "$R/dev" "$R/.launchd"
+    : >"$R/dev/console"
+    /bin/chmod -R go-w "$R"
+    /bin/mkdir -p "$H/Library/Application Support" "$H/Library/Logs" "$H/Library/Keychains"
+
+    # The checkout: the package's scripts and templates, its device pages, an admin page of its own, and what web/
+    # holds besides (tests, tools, fixtures, api, node_modules), which no install takes.
+    /bin/mkdir -p "$REPO/web/ui/lib" "$REPO/web/ui/model" "$REPO/web/ui/views"
+    /bin/cp -R "$PACKAGE/scripts" "$PACKAGE/Support" "$PACKAGE/Package.swift" "$PACKAGE/Package.resolved" "$REPO/"
+    /bin/cp -R "$PACKAGE/web/device" "$REPO/web/"
+    for t in ui/index.html ui/ui.css ui/app.js ui/lib/dom.js ui/model/store.js ui/views/devices.js \
+        ui/.DS_Store test/page.test.js tools/shot fixtures/v1/state.json api/v1/schema.json package.json \
+        node_modules/happy-dom/index.js; do
+        t=$REPO/web/$t
+        /bin/mkdir -p "${t%/*}"
+        printf '// %s\n' "${t#"$REPO"/}" >"$t"
+    done
+    gitx -C "$REPO" init -q
+    gitx -C "$REPO" add -A
+    gitx -C "$REPO" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false \
+        commit -qm "the package"
+    SCRIPTS=$REPO/scripts
+}
+
+installed() { # this world has an install: the files in place, the plist, and the daemon loaded and running (pid 4242)
+    local lib=$R/usr/local/libexec/secure-local-loophole
+    /bin/mkdir -p "$lib/Secure Localhost Loophole.app/Contents/MacOS" "$lib/web/device" "$lib/web/ui"
+    write_stub "$lib/loophole"
+    write_stub "$lib/Secure Localhost Loophole.app/Contents/MacOS/loophole-setup"
+    printf '<plist/>\n' >"$lib/Secure Localhost Loophole.app/Contents/Info.plist"
+    printf '<plist/>\n' >"$R/Library/LaunchAgents/$LABEL.plist"
+    loaded "$LABEL" 4242
+    /bin/chmod -R go-w "$R"
+}
+
+loaded() { # LABEL [PID]: launchctl print finds LABEL in your GUI domain, running as PID if given
+    printf 'gui/%s/%s = {\n\tactive count = 1\n%s}\n' "$ME_UID" "$1" "${2:+	pid = $2
+}" >"$R/.launchd/gui_${ME_UID}_$1"
+}
+
+# SCRIPT [--real] ARGS...: run it with this world's HOME, TMPDIR, PATH and root, with no terminal; sets OUT, PLAN (its
+# "+" lines) and RCODE. OUT has the root taken out of every path, the home as ~, the checkout as <repo> and the
+# toolchain as <toolchain>, so it reads like the real plan.
+invoke() {
+    local script=$1 dry=--dry-run raw rc=0
+    shift
+    if [[ ${1:-} == --real ]]; then
+        dry=""
+        shift
+    fi
+    raw=$(cd "$W" && /usr/bin/env -u SUDO_USER HOME="${TEST_HOME:-$H}" TMPDIR="$W/tmp" PATH="$TEST_PATH" \
+        SLL_TEST_ROOT="$R" SLL_TEST_CALLS="$CALLS" SLL_TEST_PROBES="$PROBES" ${TEST_ENV:+"$TEST_ENV"} \
+        /bin/bash "$SCRIPTS/$script" ${dry:+"$dry"} "$@" 2>&1 </dev/null) || rc=$?
+    OUT=$(printf '%s\n' "$raw" | R="$R" H="$H" REPO="$REPO" TC="$TOOLCHAIN" \
+        /usr/bin/perl -pe 's/\Q$ENV{R}\E//g; s/\Q$ENV{H}\E/~/g; s/\Q$ENV{REPO}\E/<repo>/g; s/\Q$ENV{TC}\E/<toolchain>/g')
+    PLAN=$(printf '%s\n' "$OUT" | /usr/bin/grep '^+ ' || true)
+    RCODE=$rc
+}
+
+# ------------------------------------------------------------------------------------------------------ expectations
+
+expect() { # NAME CMD...
+    if "${@:2}"; then ok "$1"; else not_ok "$1"; fi
+}
+
+expect_rc() { # NAME CODE
+    if [[ $RCODE == "$2" ]]; then ok "$1"; else not_ok "$1: exit $RCODE, expected $2" "$OUT"; fi
+}
+
+expect_has() { # NAME FRAGMENT...: every fragment appears in OUT
+    local f missing=""
+    for f in "${@:2}"; do [[ $OUT == *"$f"* ]] || missing+="missing: $f"$'\n'; done
+    if [[ -z $missing ]]; then ok "$1"; else not_ok "$1" "$missing--- output:"$'\n'"$OUT"; fi
+}
+
+expect_lacks() { # NAME FRAGMENT...: none appears in OUT
+    local f found=""
+    for f in "${@:2}"; do [[ $OUT != *"$f"* ]] || found+="present: $f"$'\n'; done
+    if [[ -z $found ]]; then ok "$1"; else not_ok "$1" "$found--- output:"$'\n'"$OUT"; fi
+}
+
+expect_plan_lacks() { # NAME FRAGMENT...: no command in the plan has any of them
+    local f found=""
+    for f in "${@:2}"; do [[ $PLAN != *"$f"* ]] || found+="present: $f"$'\n'; done
+    if [[ -z $found ]]; then ok "$1"; else not_ok "$1" "$found--- plan:"$'\n'"$PLAN"; fi
+}
+
+expect_order() { # NAME FRAGMENT...: each fragment is on a line after the one where the fragment before it was found
+    local lines=() line i from=0 f found prev_f="the start"
+    while IFS= read -r line; do lines+=("$line"); done <<<"$OUT"
+    for f in "${@:2}"; do
+        found=-1
+        for ((i = from; i < ${#lines[@]}; i++)); do
+            if [[ ${lines[i]} == *"$f"* ]]; then
+                found=$i
+                break
+            fi
+        done
+        if ((found < 0)); then
+            not_ok "$1" "not found after \"$prev_f\": $f"$'\n'"--- output:"$'\n'"$OUT"
+            return 0
+        fi
+        from=$((found + 1))
+        prev_f=$f
+    done
+    ok "$1"
+}
+
+expect_no_calls() { # NAME: no stub ran, but sudo -k
+    local others
+    others=$(/usr/bin/grep -v '^/usr/bin/sudo -k$' "$CALLS" || true)
+    if [[ -z $others ]]; then ok "$1"; else not_ok "$1" "$others"; fi
+}
+
+expect_no_plan() { # NAME: it stopped before printing any command but the first sudo -k
+    local plan
+    plan=$(printf '%s\n' "$PLAN" | /usr/bin/grep -v '^+ /usr/bin/sudo -k ' || true)
+    if [[ -z $plan ]]; then ok "$1"; else not_ok "$1" "$OUT"; fi
+}
+
+expect_probed() { # NAME FRAGMENT...: each was asked of a read-only probe
+    local f missing="" probes
+    probes=$(<"$PROBES")
+    for f in "${@:2}"; do [[ $probes == *"$f"* ]] || missing+="not probed: $f"$'\n'; done
+    if [[ -z $missing ]]; then ok "$1"; else not_ok "$1" "$missing--- probes:"$'\n'"$probes"; fi
+}
+
+expect_sudo_k_around() { # NAME: sudo -k ran first and last (the calls), and the plan's first command is sudo -k
+    local first last plan_first
+    first=$(/usr/bin/head -n 1 "$CALLS")
+    last=$(/usr/bin/tail -n 1 "$CALLS")
+    plan_first=$(printf '%s\n' "$PLAN" | /usr/bin/head -n 1)
+    if [[ $first == "/usr/bin/sudo -k" && $last == "/usr/bin/sudo -k" && $plan_first == "+ /usr/bin/sudo -k"* ]]; then
+        ok "$1"
+    else
+        not_ok "$1" "calls: first $first, last $last"$'\n'"plan: first $plan_first"
+    fi
+}
+
+expect_sudo_lines() { # NAME LINE...: the plan's sudo commands are exactly these, in this order
+    local got want
+    got=$(printf '%s\n' "$PLAN" | /usr/bin/grep '^+ /usr/bin/sudo' | /usr/bin/sed 's/   # .*//' || true)
+    want=$(printf '%s\n' "${@:2}")
+    if [[ $got == "$want" ]]; then ok "$1"; else not_ok "$1" "want:"$'\n'"$want"$'\n'"got:"$'\n'"$got"; fi
+}
+
+# Every command that changes a system path runs under sudo, sudo runs only the tools that put files in place and the
+# firewall, only on SLL's own paths, and nothing that is yours (the build, loophole, the keychain, launchd) runs as root.
+expect_privilege_split() { # NAME
+    local line cmd rest w bad="" words
+    while IFS= read -r line; do
+        [[ $line == "+ "* ]] || continue
+        line=${line#+ }
+        line=${line%%   \#*}
+        cmd=${line%% *}
+        rest=${line#"$cmd"}
+        if [[ $cmd == /usr/bin/sudo ]]; then
+            rest=${rest# }
+            case ${rest%% *} in
+            -k | -v | /bin/cp | /usr/sbin/chown | /bin/chmod | /bin/rm | /bin/mv | /usr/bin/install | "$FW") ;;
+            *) bad+="sudo for something else: $line"$'\n' ;;
+            esac
+            read -r -a words <<<"${rest#* }"
+            for w in "${words[@]}"; do
+                w=${w#\'}
+                case $w in
+                "$IDIR" | "$IDIR/"* | "$IDIR.new" | "/Library/LaunchAgents/$LABEL.plist") ;;
+                /usr/local | /usr/local/libexec | /Library/LaunchAgents) ;;
+                "$STAGE/"*) ;;
+                /* | '~'* | '<'*) bad+="sudo on a path that isn't SLL's: $line"$'\n' ;;
+                esac
+            done
+        else
+            case $cmd in
+            /usr/bin/install | /bin/cp | /bin/rm | /bin/mv | /bin/mkdir | /bin/chmod | /usr/sbin/chown | "$FW")
+                if [[ $rest == *" /usr/local"* || $rest == *" /Library/"* ]]; then
+                    bad+="changes a system path without sudo: $line"$'\n'
+                fi
+                ;;
+            /usr/bin/codesign | /usr/bin/plutil)
+                if [[ ($rest == *" --force "* || $rest == *" -replace "*) &&
+                    ($rest == *" /usr/local"* || $rest == *" /Library/"*) ]]; then
+                    bad+="changes a system path without sudo: $line"$'\n'
+                fi
+                ;;
+            esac
+        fi
+    done <<<"$PLAN"
+    if [[ -z $bad ]]; then ok "$1"; else not_ok "$1" "$bad"; fi
+}
+
+# ------------------------------------------------------------------------------------------------- install: the plan
+
+world control
+rc=0
+SLL_TEST_ROOT=$R SLL_TEST_CALLS=$CALLS "$R/usr/bin/sudo" -v 2>/dev/null || rc=$?
+if [[ $rc == 97 && $(<"$CALLS") == "/usr/bin/sudo -v" ]]; then
+    ok "control: a stub records its call and fails, so \"nothing ran\" means something"
+else
+    not_ok "control: a stub records its call and fails" "exit $rc, calls: $(<"$CALLS")"
+fi
+
+world first
+invoke install.sh
+expect_rc "first install: the dry run succeeds" 0
+expect_no_calls "first install: nothing ran"
+expect_sudo_k_around "first install: sudo -k runs first and last, dry run or not"
+expect_privilege_split "first install: root steps under sudo, on SLL's paths only; the rest as you"
+expect_sudo_lines "first install: sudo only to copy into place, for the plist and the firewall, and -k/-v" \
+    "+ /usr/bin/sudo -k" \
+    "+ /usr/bin/sudo -v" \
+    "+ /usr/bin/sudo /bin/rm -rf $IDIR.new" \
+    "+ /usr/bin/sudo /bin/cp -R $TREE $IDIR.new" \
+    "+ /usr/bin/sudo /usr/sbin/chown -R root:wheel $IDIR.new" \
+    "+ /usr/bin/sudo /bin/chmod -R u=rwX,go=rX $IDIR.new" \
+    "+ /usr/bin/sudo /bin/rm -rf $IDIR" \
+    "+ /usr/bin/sudo /bin/mv $IDIR.new $IDIR" \
+    "+ /usr/bin/sudo /usr/bin/install -o root -g wheel -m 644 $STAGE/$LABEL.plist /Library/LaunchAgents/$LABEL.plist" \
+    "+ /usr/bin/sudo $FW --add $IDIR/loophole" \
+    "+ /usr/bin/sudo $FW --unblockapp $IDIR/loophole" \
+    "+ /usr/bin/sudo -k"
+expect_has "first install: the checks" "macOS      26.2, arm64" "you        " ", at this Mac's screen; home ~" \
+    "toolchain  <toolchain>/swift, Swift 6.2" "checkout   <repo>" "git        nothing uncommitted" \
+    "smgw       not installed" "port 9171  free" "install    $IDIR, a first install"
+expect_has "first install: builds as you, from the checkout, with the pinned dependencies" \
+    "+ <toolchain>/swift build -c release --package-path <repo> --force-resolved-versions --product loophole"$'\n' \
+    "+ <toolchain>/swift build -c release --package-path <repo> --force-resolved-versions --product loophole-setup" \
+    "+ <toolchain>/swift build -c release --package-path <repo> --force-resolved-versions --show-bin-path"
+expect_plan_lacks "first install: the build never runs under sudo, nor as root" "sudo <toolchain>" "sudo /usr/bin/swift" \
+    "sudo /usr/bin/env" "HOME=/var/root"
+expect_has "first install: assembles the app and the daemon as you, in a staging folder you own" \
+    "+ /bin/rm -rf $STAGE"$'\n' \
+    "+ /usr/bin/install -d -m 755 $TREE '$TREE/Secure Localhost Loophole.app' '$TREE/Secure Localhost Loophole.app/Contents' '$TREE/Secure Localhost Loophole.app/Contents/MacOS' $TREE/web $TREE/web/device $TREE/web/ui $TREE/web/ui/lib $TREE/web/ui/model $TREE/web/ui/views" \
+    "+ /usr/bin/install -m 755 <repo>/.build/release/loophole $TREE/loophole" \
+    "+ /usr/bin/install -m 755 <repo>/.build/release/loophole-setup '$TREE/Secure Localhost Loophole.app/Contents/MacOS/loophole-setup'" \
+    "+ /usr/bin/install -m 644 <repo>/Support/loophole-setup-Info.plist '$TREE/Secure Localhost Loophole.app/Contents/Info.plist'"
+expect_has "first install: signs both ad hoc, with the hardened runtime and their identifiers, then verifies" \
+    "+ /usr/bin/codesign --force --sign - --options runtime --identifier local.secure-local-loophole $TREE/loophole" \
+    "+ /usr/bin/codesign --force --sign - --options runtime --identifier local.secure-local-loophole.setup '$TREE/Secure Localhost Loophole.app'" \
+    "+ /usr/bin/codesign --verify --strict --verbose=2 $TREE/loophole" \
+    "+ /usr/bin/codesign --verify --strict --verbose=2 $IDIR/loophole" \
+    "+ /usr/bin/codesign --verify --strict --verbose=2 '$IDIR/Secure Localhost Loophole.app'"
+expect_has "first install: web/ holds web/device and web/ui, each file 644" \
+    "+ /usr/bin/install -m 644 <repo>/web/device/setup.html $TREE/web/device/setup.html" \
+    "+ /usr/bin/install -m 644 <repo>/web/device/enroll.js $TREE/web/device/enroll.js" \
+    "+ /usr/bin/install -m 644 <repo>/web/ui/index.html $TREE/web/ui/index.html" \
+    "+ /usr/bin/install -m 644 <repo>/web/ui/ui.css $TREE/web/ui/ui.css" \
+    "+ /usr/bin/install -m 644 <repo>/web/ui/lib/dom.js $TREE/web/ui/lib/dom.js" \
+    "+ /usr/bin/install -m 644 <repo>/web/ui/model/store.js $TREE/web/ui/model/store.js" \
+    "+ /usr/bin/install -m 644 <repo>/web/ui/views/devices.js $TREE/web/ui/views/devices.js" \
+    "left out: ui/.DS_Store"
+web_count=$(printf '%s\n' "$PLAN" | /usr/bin/grep -c "^+ /usr/bin/install -m 644 <repo>/web/" || true)
+want_count=$( (cd "$REPO/web" && /usr/bin/find device ui -type f ! -name '.*') | /usr/bin/grep -c '')
+if [[ $web_count == "$want_count" ]]; then
+    ok "first install: every file of web/device and web/ui, and nothing else ($web_count)"
+else
+    not_ok "first install: every file of web/device and web/ui, and nothing else" "$web_count staged, $want_count wanted"
+fi
+expect_plan_lacks "first install: no tests, tools, fixtures, api, node_modules or dotfiles of web/" "web/test" \
+    "web/tools" "web/fixtures" "web/api" "node_modules" "package.json" ".DS_Store"
+expect_has "first install: replaces the installed folder whole: a new one, root-owned, then a rename" \
+    "a new folder beside the old one, then swapped in"
+expect_has "first install: the LaunchAgent, your log folder filled in as you, then root-owned into place" \
+    "+ /usr/bin/install -m 644 <repo>/Support/$LABEL.plist $STAGE/$LABEL.plist" \
+    "+ /usr/bin/plutil -replace StandardOutPath -string ~/Library/Logs/secure-local-loophole/launchd.log $STAGE/$LABEL.plist" \
+    "+ /usr/bin/plutil -replace StandardErrorPath -string ~/Library/Logs/secure-local-loophole/launchd.log $STAGE/$LABEL.plist" \
+    "+ /usr/bin/plutil -lint $STAGE/$LABEL.plist"
+expect_lacks "first install: no firewall entry to remove yet, no daemon to stop" "socketfilterfw --remove" \
+    "launchctl bootout"
+expect_has "first install: nothing loaded, so nothing to stop" "not loaded: nothing to stop"
+expect_has "first install: your log folder, then loophole keys, as you, from the installed path" \
+    "+ /bin/mkdir -p -m 700 ~/Library/Logs/secure-local-loophole" "+ $IDIR/loophole keys"$'\n'
+expect_has "first install: starts in your GUI session and waits for loophole status" \
+    "+ /bin/launchctl enable gui/$ME_UID/$LABEL" \
+    "+ /bin/launchctl bootstrap gui/$ME_UID /Library/LaunchAgents/$LABEL.plist" \
+    "+ $IDIR/loophole status   # every 2 s until it answers, up to 90 s" "Open http://localhost:9171/ on this Mac"
+expect_order "first install: the order (docs/DESIGN.md 11)" "+ /usr/bin/sudo -k" "== Checks" \
+    "(a real run asks here" "--product loophole" "--product loophole-setup" "codesign --force" "plutil -lint" \
+    "+ /usr/bin/sudo -v" "not loaded: nothing to stop" "/bin/cp -R" "/bin/mv $IDIR.new $IDIR" \
+    "/Library/LaunchAgents/$LABEL.plist" "socketfilterfw --add" "socketfilterfw --unblockapp" "+ /usr/bin/sudo -k" \
+    "mkdir -p -m 700" "loophole keys" "launchctl enable" "launchctl bootstrap" "loophole status" "== Done"
+expect_plan_lacks "first install: none of smgw's root build, launchers, web manifests, CA or host label" \
+    "/usr/local/bin" "/usr/local/src" "--bare" "archive" "manifest" "CURRENT" "init-ca" "--permit-ipv4" \
+    "--host-label" "presence-key" "DEVELOPER_DIR"
+expect_probed "first install: asks launchd about smgw and SLL, and lsof about port 9171 (read-only)" \
+    "launchctl print gui/$ME_UID/local.secure-mac-gateway" "launchctl print gui/$ME_UID/$LABEL" \
+    "lsof -nP -iTCP:9171 -sTCP:LISTEN -Fpc"
+TEST_HOME=/nonexistent
+invoke install.sh
+TEST_HOME=""
+expect_rc "\$HOME elsewhere: the dry run succeeds" 0
+expect_has "\$HOME elsewhere: your folders still come from the password database" \
+    "home ~" "-string ~/Library/Logs/secure-local-loophole/launchd.log"
+invoke install.sh --yes
+expect_has "--yes: doesn't ask" "--yes: not asking"
+expect_lacks "--yes: no question" "(a real run asks here"
+
+world libexec
+/bin/rm -rf "$R/usr/local/libexec"
+invoke install.sh
+expect_rc "no /usr/local/libexec yet: the dry run succeeds" 0
+expect_order "no /usr/local/libexec yet: made root-owned first" "+ /usr/bin/sudo -v" \
+    "+ /usr/bin/sudo /usr/bin/install -d -o root -g wheel -m 755 /usr/local/libexec" "/bin/cp -R"
+
+world reinstall
+installed
+printf 'p4242\ncloophole\nf7\nf8\n' >"$R/.lsof"
+invoke install.sh
+expect_rc "reinstall: the dry run succeeds" 0
+expect_no_calls "reinstall: nothing ran"
+expect_privilege_split "reinstall: root steps under sudo, the rest as you"
+expect_has "reinstall: the running daemon on 9171 is SLL's own, and the install replaces the installed copy" \
+    "port 9171  SLL's own daemon (pid 4242)" "install    $IDIR, replacing the installed copy"
+expect_has "reinstall: boots the daemon out as you, and drops the old firewall entry before adding the new one" \
+    "+ /bin/launchctl bootout gui/$ME_UID/$LABEL"$'\n' "+ /usr/bin/sudo $FW --remove $IDIR/loophole"
+expect_plan_lacks "reinstall: launchctl never under sudo" "sudo /bin/launchctl"
+expect_order "reinstall: sudo -v, the bootout, then the files; the firewall's old entry, then the new" \
+    "+ /usr/bin/sudo -v" "launchctl bootout" "/bin/cp -R" "socketfilterfw --remove" "socketfilterfw --add" \
+    "+ /usr/bin/sudo -k" "loophole keys" "launchctl bootstrap"
+
+# ------------------------------------------------------------------------------------------- install: what it warns
+
+world dirty
+printf '// edited\n' >>"$REPO/Package.swift"
+printf '// new\n' >"$REPO/web/ui/views/new.js"
+invoke install.sh
+expect_rc "uncommitted files: the install goes ahead" 0
+expect_has "uncommitted files: warned about, each named" "warning: the checkout has uncommitted files" \
+    " M Package.swift" "?? web/ui/views/new.js"
+expect_has "uncommitted files: built and installed as they are on disk" \
+    "--product loophole-setup" "+ /usr/bin/install -m 644 <repo>/web/ui/views/new.js $TREE/web/ui/views/new.js"
+expect_no_calls "uncommitted files: nothing ran"
+/bin/rm -rf "$REPO/.git"
+invoke install.sh
+expect_rc "not a git checkout: the install goes ahead" 0
+expect_has "not a git checkout: says it can't tell" "can't tell whether anything is uncommitted"
+
+for variant in plist folder uninstaller; do
+    world "smgw-$variant"
+    case $variant in
+    plist) printf '<plist/>\n' >"$R/Library/LaunchAgents/local.secure-mac-gateway.plist" && p=/Library/LaunchAgents/local.secure-mac-gateway.plist ;;
+    folder) /bin/mkdir "$R/usr/local/libexec/secure-mac-gateway" && p=/usr/local/libexec/secure-mac-gateway ;;
+    uninstaller) /bin/mkdir -p "$R/usr/local/bin" && printf '#!/bin/bash\n' >"$R/usr/local/bin/smgw-uninstall" && p=/usr/local/bin/smgw-uninstall ;;
+    esac
+    invoke install.sh
+    expect_rc "smgw installed ($variant), not running: the install goes ahead" 0
+    expect_has "smgw installed ($variant): the note, before the question" \
+        "smgw       installed, not running" "== Before the first install: remove smgw, the predecessor" \
+        "Found: $p" "Run /usr/local/bin/smgw-uninstall --purge" "remove both of its profiles" \
+        "Settings › General › VPN & Device Management"
+    expect_order "smgw installed ($variant): the note comes before the question and the build" \
+        "== Before the first install" "(a real run asks here" "--product loophole"
+done
+
+# ------------------------------------------------------------------------------------------- install: refusals
+
+world smgw-running
+loaded local.secure-mac-gateway 999
+invoke install.sh
+expect_rc "smgw's LaunchAgent loaded: refused" 1
+expect_has "smgw's LaunchAgent loaded: says what to do" "smgw, the predecessor, is running" \
+    "Run /usr/local/bin/smgw-uninstall --purge first" "Nothing was done."
+expect_no_plan "smgw's LaunchAgent loaded: no command printed"
+expect_no_calls "smgw's LaunchAgent loaded: nothing ran"
+
+world port-taken
+printf 'p777\ncpython3\nf5\n' >"$R/.lsof"
+invoke install.sh
+expect_rc "another process on 9171: refused" 1
+expect_has "another process on 9171: names it" "port 9171, the admin page's, is taken: python3 (pid 777)" \
+    "Nothing was done."
+expect_no_plan "another process on 9171: no command printed"
+printf 'p888\ncloophole\nf5\n' >"$R/.lsof"
+invoke install.sh
+expect_rc "a loophole on 9171 that the LaunchAgent didn't start: refused" 1
+expect_has "a loophole on 9171 that the LaunchAgent didn't start: names it" "loophole (pid 888) listens on it"
+loaded "$LABEL" 4242
+invoke install.sh
+expect_rc "a loophole on 9171 beside the LaunchAgent's own: still refused" 1
+expect_no_calls "port refusals: nothing ran"
+
+world checks
+printf '0\n' >"$R/.uid"
+invoke install.sh
+expect_rc "as root: refused" 1
+expect_has "as root: says why" "run install.sh as yourself, not as root or with sudo"
+expect_no_plan "as root: no command printed"
+/bin/rm -f "$R/.uid"
+TEST_ENV=SUDO_USER=alice
+invoke install.sh
+TEST_ENV=""
+expect_rc "under sudo: refused" 1
+printf '15.5\n' >"$R/.macos"
+invoke install.sh
+expect_rc "macOS 15: refused" 1
+expect_has "macOS 15: says so" "macOS 26 or later is needed (Package.swift); this is 15.5"
+/bin/rm -f "$R/.macos"
+printf 'x86_64\n' >"$R/.arch"
+invoke install.sh
+expect_rc "an Intel Mac: refused" 1
+expect_has "an Intel Mac: says so" "arm64 Macs only; this one is x86_64"
+/bin/rm -f "$R/.arch"
+printf 'bob\n' >"$R/.console"
+invoke install.sh
+expect_rc "not the user at the Mac's screen: refused" 1
+expect_has "not the user at the Mac's screen: says so" "aren't the user at this Mac's screen (bob)"
+/bin/rm -f "$R/.console"
+printf '6.1.2\n' >"$R/.swift"
+invoke install.sh
+expect_rc "Swift 6.1: refused" 1
+expect_has "Swift 6.1: says so" "is Swift 6.1; 6.2 or later is needed"
+/bin/rm -f "$R/.swift"
+/bin/mkdir -p "$W/empty"
+TEST_PATH=$W/empty
+invoke install.sh
+TEST_PATH=$TOOLCHAIN:/usr/bin:/bin
+expect_rc "no swift on PATH: refused" 1
+expect_has "no swift on PATH: says what to install" "no swift on PATH: install Xcode or the Command Line Tools"
+/bin/chmod g+w "$R/usr/local"
+invoke install.sh
+expect_rc "a group-writable /usr/local: refused" 1
+expect_has "a group-writable /usr/local: names it and the fix" "/usr/local is writable by its group or by others" \
+    "sudo chmod go-w"
+/bin/chmod g-w "$R/usr/local"
+/bin/mkdir -p "$W/elsewhere"
+/bin/ln -s "$W/elsewhere" "$R/usr/local/libexec/secure-local-loophole"
+invoke install.sh
+expect_rc "a symlinked install folder: refused" 1
+expect_has "a symlinked install folder: names it" "/usr/local/libexec/secure-local-loophole is a symlink"
+/bin/rm -f "$R/usr/local/libexec/secure-local-loophole"
+/bin/mv "$REPO/web/ui" "$W/ui.aside"
+invoke install.sh
+expect_rc "no web/ui: refused" 1
+expect_has "no web/ui: says the daemon needs it" "<repo>/web/ui isn't a folder, and the daemon needs it"
+/bin/mv "$W/ui.aside" "$REPO/web/ui"
+/bin/ln -s /etc/hosts "$REPO/web/ui/lib/hosts.js"
+invoke install.sh
+expect_rc "a symlink in web/ui: refused" 1
+expect_has "a symlink in web/ui: names it" "<repo>/web/ui/lib/hosts.js is a symlink"
+/bin/rm -f "$REPO/web/ui/lib/hosts.js"
+expect_no_calls "refusals: nothing ran"
+invoke install.sh
+expect_rc "the checks world, put back: the dry run succeeds" 0
+
+world testroot
+invoke install.sh --real
+expect_rc "SLL_TEST_ROOT without --dry-run: refused" 1
+expect_has "SLL_TEST_ROOT without --dry-run: says it's for the tests" "it is for the tests, with --dry-run only"
+invoke uninstall.sh --real
+expect_rc "uninstall, SLL_TEST_ROOT without --dry-run: refused" 1
+if [[ ! -s $CALLS ]]; then
+    ok "SLL_TEST_ROOT without --dry-run: nothing ran, not even sudo -k"
+else
+    not_ok "SLL_TEST_ROOT without --dry-run: nothing ran, not even sudo -k" "$(<"$CALLS")"
+fi
+
+world usage
+invoke install.sh --frobnicate
+expect_rc "install, an unknown argument: usage" 2
+expect_has "install, an unknown argument: says which, and the usage" "unknown argument: --frobnicate" \
+    "usage: scripts/install.sh [--dry-run] [--yes]"
+invoke install.sh --help
+expect_rc "install --help: exits 0" 0
+expect_has "install --help: prints the usage" "usage: scripts/install.sh"
+invoke uninstall.sh --nope
+expect_rc "uninstall, an unknown argument: usage" 2
+invoke uninstall.sh -h
+expect_rc "uninstall -h: exits 0" 0
+expect_has "uninstall -h: prints the usage" "usage: scripts/uninstall.sh [--purge] [--dry-run]"
+expect_no_calls "usage: nothing ran"
+
+# --------------------------------------------------------------------------------------------------------- uninstall
+
+world uninstall
+installed
+invoke uninstall.sh
+expect_rc "uninstall: the dry run succeeds" 0
+expect_no_calls "uninstall: nothing ran"
+expect_sudo_k_around "uninstall: sudo -k runs first and last"
+expect_privilege_split "uninstall: root steps under sudo, the keychain and launchd yours"
+expect_sudo_lines "uninstall: sudo only for the firewall entry, the plist and the folder, and -k/-v" \
+    "+ /usr/bin/sudo -k" "+ /usr/bin/sudo -v" "+ /usr/bin/sudo $FW --remove $IDIR/loophole" \
+    "+ /usr/bin/sudo /bin/rm -f /Library/LaunchAgents/$LABEL.plist" "+ /usr/bin/sudo /bin/rm -rf $IDIR $IDIR.new" \
+    "+ /usr/bin/sudo -k"
+expect_has "uninstall: boots the daemon out as you" "+ /bin/launchctl bootout gui/$ME_UID/$LABEL"$'\n'
+expect_has "uninstall: deletes the keychain items by their service, as you, until none is left" \
+    "+ /usr/bin/security delete-generic-password -s local.secure-local-loophole ~/Library/Keychains/login.keychain-db   # until none is left"
+expect_has "uninstall: says what's left on the devices, and on the Mac" "Settings › General › VPN &" \
+    "Device Management" "\"<host label>, SLL CA <n>\"" "SLL device (<name>)" "uninstall.sh --purge deletes both"
+expect_plan_lacks "uninstall without --purge: keeps the state and the logs" "Application Support" "Library/Logs"
+expect_order "uninstall: the order" "+ /usr/bin/sudo -k" "launchctl bootout" "+ /usr/bin/sudo -v" \
+    "socketfilterfw --remove" "rm -f /Library/LaunchAgents" "rm -rf $IDIR" "+ /usr/bin/sudo -k" \
+    "security delete-generic-password" "== Left"
+invoke uninstall.sh --purge
+expect_rc "uninstall --purge: succeeds" 0
+expect_has "uninstall --purge: the state and the logs, as you" \
+    "+ /bin/rm -rf '~/Library/Application Support/secure-local-loophole'" \
+    "+ /bin/rm -rf ~/Library/Logs/secure-local-loophole"
+expect_plan_lacks "uninstall --purge: nothing of yours under sudo" "sudo /bin/rm -rf '~" "sudo /bin/rm -rf ~" \
+    "sudo /usr/bin/security"
+expect_lacks "uninstall --purge: no word about kept folders" "On this Mac, kept"
+expect_no_calls "uninstall --purge: nothing ran"
+printf 'bob\n' >"$R/.console"
+invoke uninstall.sh
+expect_rc "uninstall, not the user at the Mac's screen: a warning only" 0
+expect_has "uninstall, not the user at the Mac's screen: warns" "warning: you (" "(bob)"
+
+world uninstall-nothing
+invoke uninstall.sh
+expect_rc "uninstall, nothing installed: the dry run succeeds" 0
+expect_has "uninstall, nothing installed: no daemon, no firewall entry by its path; the rest as ever" "not loaded" \
+    "no $IDIR/loophole, so no firewall entry by that path" "+ /usr/bin/sudo /bin/rm -rf $IDIR $IDIR.new" \
+    "+ /usr/bin/security delete-generic-password"
+expect_plan_lacks "uninstall, nothing installed: no bootout, no socketfilterfw" "launchctl bootout" "socketfilterfw"
+
+# --------------------------------------------------------------------- sourced: the steps a dry run only prints
+
+# Each runs in a subshell, with the fake root's paths and DRY_RUN=0, against stubs written into this world. The
+# counts go to a file, since the subshells can't change PASS and FAIL.
+world sourced
+printf '%d %d\n' "$PASS" "$FAIL" >"$T/counts"
+sourced_install() {
+    set +e
+    read -r PASS FAIL <"$T/counts"
+    # shellcheck source=install.sh
+    source "$SCRIPTS/install.sh"
+    set_paths "$R"
+    ROOT_UID=$ME_UID MY_UID=$ME_UID DRY_RUN=0 FAILED=0 LOG_DIR=$H/Library/Logs/secure-local-loophole
+
+    counter_stub() { # PATH OK_AFTER LINE: fails until its OK_AFTER-th call (0: never), then prints LINE and succeeds
+        write_script "$1" "n=\$((\$(cat $(printf %q "$1.n") 2>/dev/null || echo 0) + 1))" \
+            "printf '%s\n' \"\$n\" >$(printf %q "$1.n")" \
+            "if (($2 > 0 && n >= $2)); then printf '%s\n' $(printf %q "$3"); exit 0; fi" \
+            "echo 'loophole 0.1.0: not answering on 127.0.0.1:9171'; exit 1"
+    }
+    calls_of() { cat "$1.n" 2>/dev/null || echo 0; }
+    write_script "$W/nap" '/bin/sleep 0.05'
+
+    # wait_for_status: polls until loophole status answers, then shows what it said; gives up at the deadline.
+    counter_stub "$W/status3" 3 "loophole 0.1.0, on 127.0.0.1:9171: running"
+    out=$(LOOPHOLE=$W/status3 SLEEP=$W/nap wait_for_status 2>&1) && rc=0 || rc=$?
+    if ((rc == 0)) && [[ $out == *"running"* && $(calls_of "$W/status3") == 3 ]]; then
+        ok "wait_for_status: polls loophole status until it answers, then shows it"
+    else
+        not_ok "wait_for_status: polls until it answers" "exit $rc, calls $(calls_of "$W/status3"): $out"
+    fi
+    counter_stub "$W/status0" 0 ""
+    out=$(LOOPHOLE=$W/status0 SLEEP=$W/nap STATUS_WAIT_SECONDS=1 wait_for_status 2>&1) && rc=0 || rc=$?
+    if ((rc == 1)) && [[ $out == *"didn't answer within 1 s"* && $out == *"not answering"* ]]; then
+        ok "wait_for_status: gives up at the deadline, with what status said and where to look"
+    else
+        not_ok "wait_for_status: gives up at the deadline" "exit $rc: $out"
+    fi
+
+    # bootstrap: launchd can refuse just after a bootout; it tries again, five times in all.
+    counter_stub "$W/launchctl3" 3 ""
+    out=$(LAUNCHCTL=$W/launchctl3 SLEEP=$W/nap PLIST=/nonexistent.plist bootstrap 2>&1) && rc=0 || rc=$?
+    if ((rc == 0)) && [[ $(calls_of "$W/launchctl3") == 3 ]]; then
+        ok "bootstrap: tries again when launchd refuses at first"
+    else
+        not_ok "bootstrap: tries again" "exit $rc, calls $(calls_of "$W/launchctl3"): $out"
+    fi
+    counter_stub "$W/launchctl0" 0 ""
+    out=$(LAUNCHCTL=$W/launchctl0 SLEEP=$W/nap PLIST=/nonexistent.plist bootstrap 2>&1) && rc=0 || rc=$?
+    if ((rc == 1)) && [[ $(calls_of "$W/launchctl0") == 5 && $out == *"launchctl bootstrap failed"* ]]; then
+        ok "bootstrap: stops after five refusals, and says where to look"
+    else
+        not_ok "bootstrap: stops after five refusals" "exit $rc, calls $(calls_of "$W/launchctl0"): $out"
+    fi
+
+    # verify_installed: what the daemon checks at start, on a tree "root" (this user, in the fake root) owns.
+    lib=$R/usr/local/libexec/secure-local-loophole
+    /bin/mkdir -p "$lib/Secure Localhost Loophole.app/Contents/MacOS" "$lib/web/device"
+    printf 'x\n' >"$lib/loophole"
+    printf 'x\n' >"$lib/Secure Localhost Loophole.app/Contents/MacOS/loophole-setup"
+    printf '<plist/>\n' >"$lib/Secure Localhost Loophole.app/Contents/Info.plist"
+    printf 'x\n' >"$lib/web/device/setup.html"
+    /bin/chmod -R u=rwX,go=rX "$lib"
+    verified() { out=$(verify_installed 2>&1) && rc=0 || rc=$?; }
+    verified
+    if ((rc == 0)); then ok "verify_installed: a root-owned tree, closed to others, passes"; else
+        not_ok "verify_installed: a root-owned tree passes" "$out"; fi
+    /bin/chmod g+w "$lib/web/device/setup.html"
+    verified
+    if ((rc == 1)) && [[ $out == *"web/device/setup.html isn't root-owned and closed to others"* ]]; then
+        ok "verify_installed: a group-writable web file is refused"
+    else
+        not_ok "verify_installed: a group-writable web file is refused" "exit $rc: $out"
+    fi
+    /bin/chmod g-w "$lib/web/device/setup.html"
+    /bin/ln -s /etc/hosts "$lib/web/device/hosts"
+    verified
+    if ((rc == 1)) && [[ $out == *"is a symlink"* ]]; then ok "verify_installed: a symlink is refused"; else
+        not_ok "verify_installed: a symlink is refused" "exit $rc: $out"; fi
+    /bin/rm -f "$lib/web/device/hosts" "$lib/Secure Localhost Loophole.app/Contents/Info.plist"
+    verified
+    if ((rc == 1)) && [[ $out == *"Info.plist"* ]]; then ok "verify_installed: the app's Info.plist must be there"; else
+        not_ok "verify_installed: the app's Info.plist must be there" "exit $rc: $out"; fi
+    printf '%d %d\n' "$PASS" "$FAIL" >"$T/counts"
+}
+sourced_uninstall() {
+    set +e
+    read -r PASS FAIL <"$T/counts"
+    # shellcheck source=uninstall.sh
+    source "$SCRIPTS/uninstall.sh"
+    set_paths "$R"
+    MY_UID=$ME_UID DRY_RUN=0 KEYCHAIN=$H/Library/Keychains/login.keychain-db
+
+    # delete_keychain_items: security deletes one item a call, then says 44 (none found).
+    keychain_stub() { # ITEMS LAST_EXIT: a security that deletes ITEMS items (device-signing, ca-1, ...), then exits LAST_EXIT
+        write_script "$W/security" "n=\$((\$(cat $(printf %q "$W/security.n") 2>/dev/null || echo 0) + 1))" \
+            "printf '%s\n' \"\$n\" >$(printf %q "$W/security.n")" \
+            "printf '%s\n' \"\$*\" >>$(printf %q "$W/security.args")" \
+            "if ((n == 1 && $1 > 0)); then printf '    \"acct\"<blob>=\"device-signing\"\n'; exit 0; fi" \
+            "if ((n <= $1)); then printf '    \"acct\"<blob>=\"ca-%s\"\n' \$((n - 1)); exit 0; fi" \
+            "exit $2"
+        /bin/rm -f "$W/security.n" "$W/security.args"
+    }
+    deleted() { out=$(FAILED=0 && SECURITY=$W/security delete_keychain_items 2>&1 && echo "FAILED=$FAILED") && rc=0 || rc=$?; }
+    keychain_stub 3 44
+    deleted
+    if [[ $out == *"deleted 3: device-signing ca-1 ca-2"* && $out == *"FAILED=0"* ]] &&
+        [[ $(/usr/bin/sort -u "$W/security.args") == "delete-generic-password -s local.secure-local-loophole $KEYCHAIN" ]]; then
+        ok "delete_keychain_items: every item of the service, from the login keychain, until none is left"
+    else
+        not_ok "delete_keychain_items: every item, until none is left" "$out"$'\n'"$(cat "$W/security.args")"
+    fi
+    keychain_stub 0 44
+    deleted
+    if [[ $out == *"   none"* && $out == *"FAILED=0"* ]]; then ok "delete_keychain_items: none there is no error"; else
+        not_ok "delete_keychain_items: none there is no error" "$out"; fi
+    keychain_stub 1 51
+    deleted
+    if [[ $out == *"couldn't delete a local.secure-local-loophole item (security exit 51)"* && $out == *"FAILED=1"* ]]; then
+        ok "delete_keychain_items: another failure is a warning, and fails the uninstall at the end"
+    else
+        not_ok "delete_keychain_items: another failure is a warning" "$out"
+    fi
+    keychain_stub 1000 0
+    deleted
+    if [[ $out == *"deleted 64 items and stopped"* && $out == *"FAILED=1"* ]]; then
+        ok "delete_keychain_items: stops at 64, and says so"
+    else
+        not_ok "delete_keychain_items: stops at 64" "$out"
+    fi
+    printf '%d %d\n' "$PASS" "$FAIL" >"$T/counts"
+}
+( sourced_install ) || true
+( sourced_uninstall ) || true
+read -r PASS FAIL <"$T/counts"
+
+# ------------------------------------------------------------------------------------------- the plist templates
+
+AGENT=$PACKAGE/Support/$LABEL.plist
+INFO=$PACKAGE/Support/loophole-setup-Info.plist
+pl() { /usr/bin/plutil -extract "$1" raw -o - "$2" 2>/dev/null || echo "<missing>"; }
+for f in "$AGENT" "$INFO"; do
+    if /usr/bin/plutil -lint "$f" >/dev/null; then ok "plutil -lint ${f##*/}"; else not_ok "plutil -lint ${f##*/}"; fi
+done
+got="$(pl Label "$AGENT") $(pl ProgramArguments.0 "$AGENT") $(pl ProgramArguments.1 "$AGENT")"
+got+=" $(pl LimitLoadToSessionType "$AGENT") $(pl RunAtLoad "$AGENT") $(pl KeepAlive "$AGENT")"
+got+=" $(pl ThrottleInterval "$AGENT") $(pl ProcessType "$AGENT") $(pl Umask "$AGENT")"
+want="$LABEL $IDIR/loophole serve Aqua true true 10 Interactive 63"
+if [[ $got == "$want" ]]; then
+    ok "the LaunchAgent: label, program, Aqua only, run at load, kept alive, throttled, interactive, umask 077"
+else
+    not_ok "the LaunchAgent: label, program, Aqua only, ..." "want: $want"$'\n'"got:  $got"
+fi
+/bin/cp "$AGENT" "$T/agent.plist"
+/usr/bin/plutil -replace StandardOutPath -string "/Users/alice/Library/Logs/secure-local-loophole/launchd.log" "$T/agent.plist"
+/usr/bin/plutil -replace StandardErrorPath -string "/Users/alice/Library/Logs/secure-local-loophole/launchd.log" "$T/agent.plist"
+if [[ $(pl StandardOutPath "$AGENT") == @LOG_DIR@/launchd.log ]] && /usr/bin/plutil -lint "$T/agent.plist" >/dev/null &&
+    ! /usr/bin/grep -q '@LOG_DIR@' "$T/agent.plist" &&
+    [[ $(pl StandardErrorPath "$T/agent.plist") == /Users/alice/Library/Logs/secure-local-loophole/launchd.log ]]; then
+    ok "the LaunchAgent: rendered as install.sh does, no placeholder is left"
+else
+    not_ok "the LaunchAgent: rendered as install.sh does, no placeholder is left" "$(<"$T/agent.plist")"
+fi
+got="$(pl CFBundleIdentifier "$INFO")|$(pl CFBundleName "$INFO")|$(pl CFBundleDisplayName "$INFO")"
+got+="|$(pl CFBundleExecutable "$INFO")|$(pl CFBundlePackageType "$INFO")|$(pl LSUIElement "$INFO")"
+got+="|$(pl LSMinimumSystemVersion "$INFO")"
+want="local.secure-local-loophole.setup|Secure Localhost Loophole|Secure Localhost Loophole|loophole-setup|APPL|true|26.0"
+if [[ $got == "$want" ]]; then
+    ok "the app's Info.plist: identifier, the name the Touch ID sheet shows, executable, no Dock icon, macOS 26"
+else
+    not_ok "the app's Info.plist" "want: $want"$'\n'"got:  $got"
+fi
+
+# --------------------------------------------------------------------- the names the Swift code compiles in
+
+swift_string() { # FILE NAME: the string literal `static let NAME = "..."` holds, with a leading `root + ` resolved
+    local line value
+    line=$(/usr/bin/grep -E "static let $2 = " "$PACKAGE/$1" | /usr/bin/head -n 1)
+    value=${line#*= }
+    if [[ $value =~ ^([A-Za-z]+)\ \+\ (.*)$ ]]; then value=$(swift_string "$1" "${BASH_REMATCH[1]}")${BASH_REMATCH[2]}; fi
+    value=${value//\"/}
+    printf '%s' "$value"
+}
+if (
+    SCRIPT_NAME=test-install-scripts.sh
+    # shellcheck source=lib/common.sh
+    source "$PACKAGE/scripts/lib/common.sh"
+    set_paths ""
+    got="$LIB|$LOOPHOLE|$APP|$APP/Contents/MacOS/loophole-setup|$LIB/web|$AGENT_LABEL|$PLIST|$KEYCHAIN_SERVICE"
+    want="$(swift_string Sources/SLLSetup/TrustedPath.swift root)|$(swift_string Sources/SLLSetup/TrustedPath.swift daemonExecutable)"
+    want+="|$(swift_string Sources/SLLSetup/TrustedPath.swift appBundle)|$(swift_string Sources/SLLSetup/TrustedPath.swift appExecutable)"
+    want+="|$(swift_string Sources/SLLSetup/TrustedPath.swift webRoot)|$(swift_string Sources/SLLDaemon/Paths.swift launchAgentLabel)"
+    want+="|$(swift_string Sources/SLLDaemon/Paths.swift launchAgentPlist)|$(swift_string Sources/SLLDaemon/Paths.swift keychainService)"
+    if [[ $got == "$want" ]]; then exit 0; fi
+    printf 'want: %s\ngot:  %s\n' "$want" "$got" >"$T/names"
+    exit 1
+); then
+    ok "the scripts' paths, label and keychain service are the ones the Swift code compiles in"
+else
+    not_ok "the scripts' paths, label and keychain service are the ones the Swift code compiles in" "$(cat "$T/names")"
+fi
+version=$(swift_string Sources/SLLDaemon/Paths.swift version)
+if [[ $(pl CFBundleShortVersionString "$INFO") == "$version" ]]; then
+    ok "the app's version is loophole's ($version)"
+else
+    not_ok "the app's version is loophole's" "Info.plist: $(pl CFBundleShortVersionString "$INFO"), loophole: $version"
+fi
+
+# ------------------------------------------------------------------------------------------------- syntax and lint
+
+SCRIPT_FILES="install.sh uninstall.sh test-install-scripts.sh lib/common.sh"
+for f in $SCRIPT_FILES; do
+    if /bin/bash -n "$PACKAGE/scripts/$f" 2>"$T/syntax"; then ok "bash -n $f"; else not_ok "bash -n $f" "$(<"$T/syntax")"; fi
+done
+SHELLCHECK=$(command -v shellcheck || true)
+[[ -n $SHELLCHECK || ! -x /opt/homebrew/bin/shellcheck ]] || SHELLCHECK=/opt/homebrew/bin/shellcheck
+if [[ -n $SHELLCHECK ]]; then
+    # shellcheck disable=SC2086 # the list of files
+    if (cd "$PACKAGE/scripts" && "$SHELLCHECK" -x -s bash $SCRIPT_FILES) >"$T/lint" 2>&1; then
+        ok "shellcheck $("$SHELLCHECK" --version | /usr/bin/sed -n 's/^version: //p'): all four scripts"
+    else
+        not_ok "shellcheck" "$(<"$T/lint")"
+    fi
+else
+    printf 'skip  shellcheck: not installed\n'
+fi
+
+printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+((FAIL == 0))

@@ -166,7 +166,9 @@ The setup app's protocol and the enrollment's edge cases are in [DESIGN.md](DESI
 - **Tests:** the page in memory: links, the device's expiry warning, the CA downloads.
 - **Done when** they pass, and `selftest --sockets` passes on the user's Mac.
 
-## Step 10. Install and uninstall
+## Step 10. Install and uninstall: done
+
+Built on 2026-12-25: `scripts/install.sh`, `uninstall.sh` and `lib/common.sh`, the `Support/` plists, and `scripts/test-install-scripts.sh` (142 checks, shellcheck clean). Decided on the way ([DESIGN.md](DESIGN.md) section 11): everything is assembled as the user in `.build/install/`, and root only copies that tree into a new folder and swaps it in; the agent is booted out and in without sudo; port 9171 counts as SLL's own only for the agent's pid; the keychain items are deleted by their service until none is left. Not run yet: a real install. `loophole status` answers only once step 8's admin server is in.
 
 - **Port, cut down:** `scripts/install.sh` and `uninstall.sh`, with DESIGN.md section 11's steps; parts of `lib/install-common.sh`; `test-install-scripts.sh`; the LaunchAgent plist and the app's `Info.plist`.
 - **Tests:** dry runs in fake roots:
