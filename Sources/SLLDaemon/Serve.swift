@@ -2,14 +2,16 @@
 // Adapted from smgw's SMGDaemon/Serve.swift: no socket loop (sockets are scanned only before something opens, or when
 // the page's pop-up asks), no developer mode, no signed state to reload.
 //
-//   the state (Gateway.start) ─► netwatch (SCDynamicStore, 200 ms coalescing, a 60 s poll; can't subscribe: nothing
-//   opens) ─► every 5 s: retries, the setup's deadlines, last-seen times ─► SIGHUP reloads; SIGTERM and SIGINT stop
-//   cleanly, every listener and connection closed.
+//   the admin page on 127.0.0.1:9171 and [::1]:9171 (first, so a refusal shows on the page; a port another app holds
+//   is tried again every 30 s) ─► the state (Gateway.start) ─► netwatch (SCDynamicStore, 200 ms coalescing, a 60 s
+//   poll; can't subscribe: nothing opens) ─► every 5 s: retries, the setup's deadlines, last-seen times, the home page's
+//   responder ─► SIGHUP reloads; SIGTERM and SIGINT stop cleanly, every listener and connection closed.
 
 import Foundation
 import NIOConcurrencyHelpers
 import NIOCore
 import NIOPosix
+import SLLAdmin
 import SLLCore
 import SLLNet
 import SLLSetup
@@ -50,8 +52,30 @@ enum Serve {
             deviceAssets: assets, installProblem: installProblem)
         let gateway = Gateway(env: env)
 
-        // docs/PLAN.md step 8: the admin page's server, on 127.0.0.1:9171 and [::1]:9171, starts here, before the
-        // state loads, so a refusal shows on the page.
+        // The admin page, before the state loads, so a refusal shows on the page. Its files are read once: an install
+        // restarts the daemon.
+        let page: [String: Data]?
+        var pageProblem: String?
+        do {
+            page = try AdminPage.load(URL(fileURLWithPath: InstallPaths.webRoot + "/ui", isDirectory: true))
+        } catch {
+            pageProblem = "\(error)"
+            log.warning("the admin page's files can't be loaded (\(error)): it says so instead")
+            page = nil
+        }
+        let api = AdminAPI(gateway: gateway, version: DaemonIdentity.version, files: page, problem: pageProblem)
+        let admin = AdminServer(router: api, group: group, warn: { log.warning("the admin page: \($0)") })
+        let adminUp = NIOLockedValueBox(false)
+        @Sendable func startAdmin() async {
+            do {
+                try await admin.start()
+                adminUp.withLockedValue { $0 = true }
+                log.event("the admin page is on http://localhost:\(AdminAPI.port)/")
+            } catch {
+                log.warning("the admin page can't listen (\(error)): tried again every 30 s")
+            }
+        }
+        await startAdmin()
 
         await gateway.start()
 
@@ -71,9 +95,14 @@ enum Serve {
         }
 
         let ticks = Task {
+            var lastAdminTry = Date()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 await gateway.tick()
+                if !adminUp.withLockedValue({ $0 }), Date().timeIntervalSince(lastAdminTry) >= 30 {
+                    lastAdminTry = Date()
+                    await startAdmin()
+                }
             }
         }
 
@@ -89,6 +118,7 @@ enum Serve {
         ticks.cancel()
         watcher.stop()
         await gateway.shutdown()
+        await admin.stop()
         try? await group.shutdownGracefully()
         log.flush()
         return .ok
@@ -103,9 +133,25 @@ enum Serve {
         do {
             try TrustedPath.check(InstallPaths.daemonExecutable)
             try TrustedPath.check(InstallPaths.appExecutable)
+            try TrustedPath.check(InstallPaths.appInfoPlist)
             try TrustedPath.check(InstallPaths.webRoot, directory: true)
         } catch {
             return error.message
+        }
+        return rootOnlyTree(InstallPaths.webRoot)
+    }
+
+    /// Why a folder's tree isn't root's alone, or nil: everything in it a plain file or folder (no symlink), owned by
+    /// root, writable by nobody else. The web files are read from it; any process running as the user could change
+    /// them otherwise.
+    static func rootOnlyTree(_ root: String, facts: (String) -> FileFacts? = TrustedPath.lstatFacts) -> String? {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root) else { return "\(root) can't be read" }
+        for name in names.sorted() {
+            let path = root + "/" + name
+            guard let f = facts(path) else { return "\(path) can't be read" }
+            guard f.kind == .regular || f.kind == .directory else { return "\(path) isn't a plain file or folder" }
+            guard f.isRootOnly else { return "\(path) isn't root-owned and closed to others: run scripts/install.sh" }
+            if f.kind == .directory, let why = rootOnlyTree(path, facts: facts) { return why }
         }
         return nil
     }
