@@ -1,0 +1,11 @@
+{
+  "certificate" : "device-3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e",
+  "enrolled" : "2026-12-04T08:00:00Z",
+  "id" : "4f1c2a9be07d43a18c5e6b2d90a7f3c1",
+  "last_seen" : "2026-12-24T07:45:36Z",
+  "model" : "iPad",
+  "name" : "My iPad",
+  "not_after" : "2029-03-08T08:00:00Z",
+  "serial" : "5d2a7e40b1c9f3a8",
+  "sha256" : "3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e"
+}

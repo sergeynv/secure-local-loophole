@@ -1,0 +1,22 @@
+{
+  "about": "Which schema definition (web/api/v1/schema.json) each fixture is, by the longest prefix of its path here. Both sides check every fixture against its definition: SLLAdminTests' ContractTests and web/test/contract.test.js. The state, proposal, sockets, answers and errors are written by SLLAdminTests' FixtureTests from the Swift encoders (SLL_WRITE_FIXTURES=1 swift test --filter FixtureTests), and compared on every run; labels.json is written by hand.",
+  "definitions": {
+    "actions/": "Action",
+    "certificates/": "Certificate",
+    "devices/": "Device",
+    "errors/": "Error",
+    "log.json": "Log",
+    "proposal/": "Proposal",
+    "requests/add-service": "AddServiceRequest",
+    "requests/change-service": "ChangeServiceRequest",
+    "requests/empty": "EmptyRequest",
+    "requests/name": "NameRequest",
+    "requests/replace": "ReplaceRequest",
+    "requests/setup": "SetupRequest",
+    "requests/trust": "TrustRequest",
+    "services/": "ServiceRecord",
+    "setup/": "SetupAnswer",
+    "sockets/": "Sockets",
+    "state/": "State"
+  }
+}

@@ -1,0 +1,546 @@
+{
+  "exposure" : {
+    "claimed" : [
+      {
+        "by" : "the home page",
+        "port" : 8443
+      },
+      {
+        "by" : "service notes (Notes)",
+        "port" : 4280,
+        "service" : "notes"
+      },
+      {
+        "by" : "service build-logs (Build Logs)",
+        "port" : 4290,
+        "service" : "build-logs"
+      },
+      {
+        "by" : "service dashboard (Dashboard)",
+        "port" : 5173,
+        "service" : "dashboard"
+      }
+    ],
+    "port_range" : [
+      1024,
+      65535
+    ],
+    "reserved" : [
+      9171,
+      8443
+    ],
+    "targets" : [
+      {
+        "address" : "10.20.30.15",
+        "bsd" : "en0",
+        "interface" : {
+          "address" : "10.20.30.15",
+          "bsd" : "en0",
+          "kind" : "wifi",
+          "label" : "Wi-Fi",
+          "name" : "Wi-Fi",
+          "network" : "office-wifi",
+          "reason" : "on Office Wi-Fi (WPA2_8021X)",
+          "router" : "10.20.30.1",
+          "security" : "WPA2_8021X",
+          "ssid" : "Office Wi-Fi",
+          "subnet" : "10.20.30.0/23",
+          "trusted" : true
+        },
+        "taken" : [
+          {
+            "by" : "Secure Localhost Loophole: Notes",
+            "port" : 4280,
+            "service" : "notes"
+          },
+          {
+            "by" : "Secure Localhost Loophole: Build Logs",
+            "port" : 4290,
+            "service" : "build-logs"
+          },
+          {
+            "by" : "Secure Localhost Loophole: home",
+            "port" : 8443
+          }
+        ]
+      },
+      {
+        "address" : "10.20.40.15",
+        "bsd" : "en8",
+        "interface" : {
+          "address" : "10.20.40.15",
+          "bsd" : "en8",
+          "kind" : "ethernet",
+          "label" : "USB 10/100/1000 LAN",
+          "name" : "USB 10/100/1000 LAN",
+          "network" : "office-ethernet",
+          "reason" : "on Ethernet (router 10.20.40.1)",
+          "router" : "10.20.40.1",
+          "subnet" : "10.20.40.0/23",
+          "trusted" : true
+        },
+        "taken" : [
+          {
+            "by" : "Secure Localhost Loophole: Notes",
+            "port" : 4280,
+            "service" : "notes"
+          },
+          {
+            "by" : "Secure Localhost Loophole: Build Logs",
+            "port" : 4290,
+            "service" : "build-logs"
+          },
+          {
+            "by" : "Secure Localhost Loophole: home",
+            "port" : 8443
+          }
+        ]
+      }
+    ],
+    "wildcard_ports" : [
+      {
+        "by" : "launchd (on demand)",
+        "port" : 22
+      },
+      {
+        "by" : "com.docker.backend",
+        "port" : 3000
+      },
+      {
+        "by" : "ControlCenter",
+        "port" : 5000
+      }
+    ]
+  },
+  "groups" : [
+    {
+      "count" : 6,
+      "key" : "wildcard",
+      "kind" : "wildcard",
+      "own" : 0,
+      "subgroups" : [
+        {
+          "address" : "0.0.0.0",
+          "count" : 4,
+          "key" : "any4",
+          "kind" : "any4",
+          "own" : 0,
+          "sockets" : [
+            {
+              "address" : "*",
+              "binding" : "wildcard",
+              "count" : 1,
+              "family" : "4",
+              "own" : false,
+              "pid" : 1,
+              "pinned" : false,
+              "port" : 22,
+              "process" : "launchd (on demand)",
+              "proto" : "tcp"
+            },
+            {
+              "address" : "*",
+              "binding" : "wildcard",
+              "count" : 1,
+              "family" : "4",
+              "own" : false,
+              "pid" : 1520,
+              "port" : 3000,
+              "process" : "com.docker.backend",
+              "proto" : "tcp"
+            },
+            {
+              "address" : "*",
+              "binding" : "wildcard",
+              "count" : 2,
+              "family" : "4",
+              "own" : false,
+              "pid" : 402,
+              "pinned" : false,
+              "port" : 5353,
+              "process" : "mDNSResponder",
+              "proto" : "udp"
+            }
+          ]
+        },
+        {
+          "address" : "::",
+          "count" : 2,
+          "key" : "any46",
+          "kind" : "any46",
+          "own" : 0,
+          "sockets" : [
+            {
+              "address" : "*",
+              "binding" : "wildcard",
+              "count" : 1,
+              "family" : "46",
+              "own" : false,
+              "pid" : 611,
+              "pinned" : false,
+              "port" : 5000,
+              "process" : "ControlCenter",
+              "proto" : "tcp"
+            },
+            {
+              "address" : "*",
+              "binding" : "wildcard",
+              "count" : 1,
+              "family" : "46",
+              "own" : false,
+              "pid" : 3120,
+              "pinned" : false,
+              "port" : 5353,
+              "process" : "Chrome",
+              "proto" : "udp"
+            }
+          ]
+        }
+      ],
+      "unreadable" : 1
+    },
+    {
+      "count" : 0,
+      "key" : "wildcard_pinned_unknown",
+      "kind" : "wildcard_pinned_unknown",
+      "own" : 0,
+      "subgroups" : [
+
+      ]
+    },
+    {
+      "count" : 4,
+      "interface" : {
+        "address" : "10.20.30.15",
+        "bsd" : "en0",
+        "kind" : "wifi",
+        "label" : "Wi-Fi",
+        "name" : "Wi-Fi",
+        "network" : "office-wifi",
+        "reason" : "on Office Wi-Fi (WPA2_8021X)",
+        "router" : "10.20.30.1",
+        "security" : "WPA2_8021X",
+        "ssid" : "Office Wi-Fi",
+        "subnet" : "10.20.30.0/23",
+        "trusted" : true
+      },
+      "key" : "if:en0",
+      "kind" : "interface",
+      "listed" : true,
+      "own" : 3,
+      "reach" : {
+        "any" : 5,
+        "families" : [
+          "4",
+          "6"
+        ],
+        "pinned" : 0,
+        "unknown" : 1
+      },
+      "subgroups" : [
+        {
+          "address" : "10.20.30.15",
+          "count" : 3,
+          "key" : "10.20.30.15",
+          "kind" : "address",
+          "own" : 3,
+          "sockets" : [
+            {
+              "address" : "10.20.30.15",
+              "binding" : "pinned",
+              "count" : 1,
+              "family" : "4",
+              "interface" : "en0",
+              "own" : true,
+              "pid" : 812,
+              "pinned" : true,
+              "pinned_to" : "en0",
+              "port" : 4280,
+              "process" : "loophole",
+              "proto" : "tcp",
+              "service" : "Notes"
+            },
+            {
+              "address" : "10.20.30.15",
+              "binding" : "pinned",
+              "count" : 1,
+              "family" : "4",
+              "interface" : "en0",
+              "own" : true,
+              "pid" : 812,
+              "pinned" : true,
+              "pinned_to" : "en0",
+              "port" : 4290,
+              "process" : "loophole",
+              "proto" : "tcp",
+              "service" : "Build Logs"
+            },
+            {
+              "address" : "10.20.30.15",
+              "binding" : "pinned",
+              "count" : 1,
+              "family" : "4",
+              "interface" : "en0",
+              "own" : true,
+              "pid" : 812,
+              "pinned" : true,
+              "pinned_to" : "en0",
+              "port" : 8443,
+              "process" : "loophole",
+              "proto" : "tcp",
+              "service" : "home"
+            }
+          ]
+        },
+        {
+          "address" : "fe80::1c2b:3a4d:5e6f:7081%en0",
+          "count" : 1,
+          "key" : "fe80::1c2b:3a4d:5e6f:7081%en0",
+          "kind" : "address",
+          "own" : 0,
+          "sockets" : [
+            {
+              "address" : "fe80::1c2b:3a4d:5e6f:7081%en0",
+              "binding" : "address",
+              "count" : 1,
+              "family" : "6",
+              "interface" : "en0",
+              "own" : false,
+              "pid" : 530,
+              "pinned" : false,
+              "port" : 49152,
+              "process" : "rapportd",
+              "proto" : "tcp"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count" : 3,
+      "interface" : {
+        "address" : "10.20.40.15",
+        "bsd" : "en8",
+        "kind" : "ethernet",
+        "label" : "USB 10/100/1000 LAN",
+        "name" : "USB 10/100/1000 LAN",
+        "network" : "office-ethernet",
+        "reason" : "on Ethernet (router 10.20.40.1)",
+        "router" : "10.20.40.1",
+        "subnet" : "10.20.40.0/23",
+        "trusted" : true
+      },
+      "key" : "if:en8",
+      "kind" : "interface",
+      "listed" : true,
+      "own" : 3,
+      "reach" : {
+        "any" : 5,
+        "families" : [
+          "4"
+        ],
+        "pinned" : 0,
+        "unknown" : 1
+      },
+      "subgroups" : [
+        {
+          "address" : "10.20.40.15",
+          "count" : 3,
+          "key" : "10.20.40.15",
+          "kind" : "address",
+          "own" : 3,
+          "sockets" : [
+            {
+              "address" : "10.20.40.15",
+              "binding" : "pinned",
+              "count" : 1,
+              "family" : "4",
+              "interface" : "en8",
+              "own" : true,
+              "pid" : 812,
+              "pinned" : true,
+              "pinned_to" : "en8",
+              "port" : 4280,
+              "process" : "loophole",
+              "proto" : "tcp",
+              "service" : "Notes"
+            },
+            {
+              "address" : "10.20.40.15",
+              "binding" : "pinned",
+              "count" : 1,
+              "family" : "4",
+              "interface" : "en8",
+              "own" : true,
+              "pid" : 812,
+              "pinned" : true,
+              "pinned_to" : "en8",
+              "port" : 4290,
+              "process" : "loophole",
+              "proto" : "tcp",
+              "service" : "Build Logs"
+            },
+            {
+              "address" : "10.20.40.15",
+              "binding" : "pinned",
+              "count" : 1,
+              "family" : "4",
+              "interface" : "en8",
+              "own" : true,
+              "pid" : 812,
+              "pinned" : true,
+              "pinned_to" : "en8",
+              "port" : 8443,
+              "process" : "loophole",
+              "proto" : "tcp",
+              "service" : "home"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count" : 6,
+      "interface" : {
+        "address" : "127.0.0.1",
+        "bsd" : "lo0",
+        "kind" : "loopback",
+        "label" : "Loopback",
+        "name" : "Loopback",
+        "reason" : "only this Mac reaches it",
+        "subnet" : "127.0.0.0/8",
+        "trusted" : false
+      },
+      "key" : "if:lo0",
+      "kind" : "interface",
+      "listed" : false,
+      "own" : 2,
+      "reach" : {
+        "any" : 5,
+        "families" : [
+          "4",
+          "6"
+        ],
+        "pinned" : 0,
+        "unknown" : 1
+      },
+      "subgroups" : [
+        {
+          "address" : "127.0.0.1",
+          "count" : 4,
+          "key" : "127.0.0.1",
+          "kind" : "address",
+          "own" : 1,
+          "sockets" : [
+            {
+              "address" : "127.0.0.1",
+              "binding" : "loopback",
+              "count" : 1,
+              "family" : "4",
+              "own" : true,
+              "pid" : 812,
+              "pinned" : false,
+              "port" : 9171,
+              "process" : "loophole",
+              "proto" : "tcp",
+              "service" : "this page"
+            },
+            {
+              "address" : "127.0.0.1",
+              "binding" : "loopback",
+              "count" : 1,
+              "expose" : {
+                "action" : "edit",
+                "service" : "notes"
+              },
+              "family" : "4",
+              "own" : false,
+              "pid" : 2301,
+              "pinned" : false,
+              "port" : 4280,
+              "process" : "node",
+              "proto" : "tcp",
+              "upstream_of" : "Notes"
+            },
+            {
+              "address" : "127.0.0.1",
+              "binding" : "loopback",
+              "count" : 1,
+              "expose" : {
+                "action" : "edit",
+                "service" : "build-logs"
+              },
+              "family" : "4",
+              "own" : false,
+              "pid" : 2417,
+              "pinned" : false,
+              "port" : 4290,
+              "process" : "python3",
+              "proto" : "tcp",
+              "upstream_of" : "Build Logs"
+            },
+            {
+              "address" : "127.0.0.1",
+              "binding" : "loopback",
+              "count" : 1,
+              "expose" : {
+                "action" : "edit",
+                "service" : "dashboard"
+              },
+              "family" : "4",
+              "own" : false,
+              "pid" : 2588,
+              "pinned" : false,
+              "port" : 5173,
+              "process" : "node",
+              "proto" : "tcp",
+              "upstream_of" : "Dashboard"
+            }
+          ]
+        },
+        {
+          "address" : "::1",
+          "count" : 2,
+          "key" : "::1",
+          "kind" : "address",
+          "own" : 1,
+          "sockets" : [
+            {
+              "address" : "::1",
+              "binding" : "loopback",
+              "count" : 1,
+              "family" : "6",
+              "own" : true,
+              "pid" : 812,
+              "pinned" : false,
+              "port" : 9171,
+              "process" : "loophole",
+              "proto" : "tcp",
+              "service" : "this page"
+            },
+            {
+              "address" : "::1",
+              "binding" : "loopback",
+              "count" : 1,
+              "expose" : {
+                "action" : "none",
+                "reason" : "Secure Localhost Loophole forwards to 127.0.0.1 only, and this app listens on ::1 alone"
+              },
+              "family" : "6",
+              "own" : false,
+              "pid" : 2610,
+              "pinned" : false,
+              "port" : 6006,
+              "process" : "storybook",
+              "proto" : "tcp"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pinned_readable" : true,
+  "problems" : [
+
+  ]
+}

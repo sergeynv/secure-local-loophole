@@ -1,0 +1,47 @@
+{
+  "candidates" : [
+    {
+      "interface" : "en0",
+      "kind" : "wifi",
+      "label" : "Office Guest (en0 · Wi-Fi)",
+      "rule" : {
+        "id" : "office-guest",
+        "kind" : "wifi",
+        "security" : "PSK|SAE",
+        "ssid" : "Office Guest",
+        "subnet" : "10.20.30.0/23"
+      },
+      "subnet" : "10.20.30.0/23"
+    }
+  ],
+  "chosen" : [
+    "en0"
+  ],
+  "covers" : [
+    {
+      "ca" : 1,
+      "is_new" : false,
+      "subnet" : "10.20.30.0/23"
+    }
+  ],
+  "notes" : [
+    "10.20.30.0/23 is inside CA 1: no new CA.",
+    "Services that are on will answer here: Notes (4280); and the home page, on 8443."
+  ],
+  "replace_offered" : false,
+  "reused" : [
+    1
+  ],
+  "services" : [
+    {
+      "enabled" : true,
+      "id" : "notes",
+      "name" : "Notes",
+      "port" : 4280,
+      "websocket" : false
+    }
+  ],
+  "subnets" : [
+    "10.20.30.0/23"
+  ]
+}

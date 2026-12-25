@@ -1,0 +1,34 @@
+{
+  "cas" : [
+
+  ],
+  "devices" : [
+
+  ],
+  "generation" : 1,
+  "health" : {
+    "state" : "starting"
+  },
+  "home" : {
+    "port" : 8443,
+    "state" : {
+      "state" : "off"
+    }
+  },
+  "interfaces" : [
+
+  ],
+  "listeners" : [
+
+  ],
+  "notices" : [
+
+  ],
+  "rules" : [
+
+  ],
+  "services" : [
+
+  ],
+  "version" : "0.1.0"
+}

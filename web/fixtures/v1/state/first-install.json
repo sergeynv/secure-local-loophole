@@ -1,0 +1,68 @@
+{
+  "cas" : [
+
+  ],
+  "device_signer" : {
+    "certificate" : "signer-9e639e639e639e639e639e639e639e639e639e639e639e639e639e639e639e63",
+    "sha256" : "9e639e639e639e639e639e639e639e639e639e639e639e639e639e639e639e63"
+  },
+  "devices" : [
+
+  ],
+  "generation" : 1,
+  "health" : {
+    "state" : "ready"
+  },
+  "home" : {
+    "port" : 8443,
+    "state" : {
+      "reason" : "no network is trusted yet",
+      "state" : "waiting"
+    }
+  },
+  "host_label" : "Example MacBook Pro",
+  "interfaces" : [
+    {
+      "bsd" : "bridge0",
+      "kind" : "other",
+      "label" : "Thunderbolt Bridge",
+      "name" : "Thunderbolt Bridge",
+      "reason" : "it's a bridge between this Mac's Thunderbolt ports",
+      "trusted" : false
+    },
+    {
+      "address" : "192.168.1.20",
+      "bsd" : "en0",
+      "kind" : "wifi",
+      "label" : "Wi-Fi",
+      "name" : "Wi-Fi",
+      "reason" : "no rule trusts wifi interfaces",
+      "router" : "192.168.1.1",
+      "security" : "WPA2_PSK",
+      "ssid" : "Home Wi-Fi",
+      "subnet" : "192.168.1.0/24",
+      "trusted" : false
+    },
+    {
+      "bsd" : "en8",
+      "kind" : "ethernet",
+      "label" : "USB 10/100/1000 LAN",
+      "name" : "USB 10/100/1000 LAN",
+      "reason" : "it has no IPv4 address",
+      "trusted" : false
+    }
+  ],
+  "listeners" : [
+
+  ],
+  "notices" : [
+    "Trust a network to start: no network is trusted yet."
+  ],
+  "rules" : [
+
+  ],
+  "services" : [
+
+  ],
+  "version" : "0.1.0"
+}

@@ -1,0 +1,11 @@
+{
+  "message" : "office-ethernet is no longer trusted: its listeners close. CA 1 stays, so trusting it again needs nothing on the devices.",
+  "rule" : {
+    "dhcp_domain" : "office.example",
+    "id" : "office-ethernet",
+    "kind" : "ethernet",
+    "router_in" : "10.20.40.1/32",
+    "server_in" : "10.20.40.2/32",
+    "subnet" : "10.20.40.0/23"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "lines" : [
+    "2026-12-24T08:00:00.012Z loophole 0.1.0 starting, pid 812",
+    "2026-12-24T08:00:00.140Z loading the state (start)",
+    "2026-12-24T08:00:01.310Z trust changed: office-wifi (en0 · Wi-Fi) 10.20.30.15: trusted, network office-wifi, on Office Wi-Fi (WPA2_8021X)",
+    "2026-12-24T08:00:01.402Z listener opened: home on 10.20.30.15:8443 · office-wifi (en0 · Wi-Fi)",
+    "2026-12-24T08:03:12.551Z 10.20.30.15:8443 device 4f1c2a9be07d43a18c5e6b2d90a7f3c1 (My iPad) 10.20.31.77:52110 GET / 200 2048 B 3 ms",
+    "2026-12-24T08:05:40.003Z WARNING listener held: service build-logs on 10.20.30.15:4290 · office-wifi (en0 · Wi-Fi): another app listens on every address at port 4290: node (pid 4242)"
+  ]
+}

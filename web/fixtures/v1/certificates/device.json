@@ -1,0 +1,129 @@
+{
+  "certificate" : {
+    "common_name" : "Example MacBook Pro, SLL device (My iPad)",
+    "extensions" : [
+      {
+        "critical" : true,
+        "name" : "Basic constraints",
+        "oid" : "2.5.29.19",
+        "value" : {
+          "ca" : false,
+          "kind" : "basic-constraints"
+        }
+      },
+      {
+        "critical" : true,
+        "name" : "Key usage",
+        "oid" : "2.5.29.15",
+        "value" : {
+          "kind" : "key-usage",
+          "usages" : [
+            "Digital Signature"
+          ]
+        }
+      },
+      {
+        "critical" : false,
+        "name" : "Extended key usage",
+        "oid" : "2.5.29.37",
+        "value" : {
+          "kind" : "extended-key-usage",
+          "usages" : [
+            {
+              "name" : "TLS client authentication",
+              "oid" : "1.3.6.1.5.5.7.3.2"
+            }
+          ]
+        }
+      },
+      {
+        "critical" : false,
+        "name" : "Subject key identifier",
+        "oid" : "2.5.29.14",
+        "value" : {
+          "key_identifier" : "916f58467f234a7cf83751987001eb0b261eabe6",
+          "kind" : "key-identifier"
+        }
+      },
+      {
+        "critical" : false,
+        "name" : "Authority key identifier",
+        "oid" : "2.5.29.35",
+        "value" : {
+          "key_identifier" : "a2e46c5ca12d8d17805e6f3b50180bdc99b408a4",
+          "kind" : "authority-key-identifier"
+        }
+      }
+    ],
+    "fingerprints" : {
+      "sha1" : "2b6fd1c26fd80ceb2284f8d23be64963b1b887f4",
+      "sha256" : "e3f89e382d8024f06ecf5a28686aa234cb9b0931c6e2df69cc090ae2a5c42b2e"
+    },
+    "issuer" : [
+      [
+        {
+          "name" : "Common name",
+          "oid" : "2.5.4.3",
+          "short" : "CN",
+          "value" : "Example MacBook Pro, SLL device signing"
+        }
+      ],
+      [
+        {
+          "name" : "Organization",
+          "oid" : "2.5.4.10",
+          "short" : "O",
+          "value" : "Secure Localhost Loophole"
+        }
+      ]
+    ],
+    "pem" : "-----BEGIN CERTIFICATE-----\nMIICITCCAcegAwIBAgIQUPUcWoqniedI6S1ofQU/VDAKBggqhkjOPQQDAjBWMTAw\nLgYDVQQDDCdFeGFtcGxlIE1hY0Jvb2sgUHJvLCBTTEwgZGV2aWNlIHNpZ25pbmcx\nIjAgBgNVBAoMGVNlY3VyZSBMb2NhbGhvc3QgTG9vcGhvbGUwHhcNMjYxMjI0MDc1\nNTAwWhcNMjkwMzI4MDgwMDAwWjBYMTIwMAYDVQQDDClFeGFtcGxlIE1hY0Jvb2sg\nUHJvLCBTTEwgZGV2aWNlIChNeSBpUGFkKTEiMCAGA1UECgwZU2VjdXJlIExvY2Fs\naG9zdCBMb29waG9sZTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABH6IAAYzDV3d\nF5wYL0ktA1zGQVhc8Qvc86qI9iZvgrxgaiDSFDxWcjWJqJ/HDNnQTsLPL/+9rzu4\n+KIfA8GScwWjdTBzMAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1Ud\nJQQMMAoGCCsGAQUFBwMCMB0GA1UdDgQWBBSRb1hGfyNKfPg3UZhwAesLJh6r5jAf\nBgNVHSMEGDAWgBSi5GxcoS2NF4BebztQGAvcmbQIpDAKBggqhkjOPQQDAgNIADBF\nAiEAmbVpdN11QUxjXR9dc36kAKvQP4d6OSlZQSR7vyoxD+gCIE1cSs48qgiNoorT\nMrXuNiqI9wuUWyZG+0hjKtHLjyOW\n-----END CERTIFICATE-----",
+    "public_key" : {
+      "algorithm" : {
+        "name" : "EC public key",
+        "oid" : "1.2.840.10045.2.1"
+      },
+      "bytes" : "047e880006330d5ddd179c182f492d035cc641585cf10bdcf3aa88f6266f82bc606a20d2143c56723589a89fc70cd9d04ec2cf2fffbdaf3bb8f8a21f03c1927305",
+      "curve" : {
+        "name" : "P-256",
+        "oid" : "1.2.840.10045.3.1.7"
+      },
+      "key_size" : 256,
+      "spki_sha256" : "966011d53220434555edf810ecda36391a262cceb24fff25b9ceaca4a4d48cdd"
+    },
+    "serial" : "50f51c5a8aa789e748e92d687d053f54",
+    "signature" : "304502210099b56974dd75414c635d1f5d737ea400abd03f877a39295941247bbf2a310fe802204d5c4ace3caa088da28ad332b5ee362a88f70b945b2646fb48632ad1cb8f2396",
+    "signature_algorithm" : {
+      "name" : "ECDSA with SHA-256",
+      "oid" : "1.2.840.10045.4.3.2"
+    },
+    "subject" : [
+      [
+        {
+          "name" : "Common name",
+          "oid" : "2.5.4.3",
+          "short" : "CN",
+          "value" : "Example MacBook Pro, SLL device (My iPad)"
+        }
+      ],
+      [
+        {
+          "name" : "Organization",
+          "oid" : "2.5.4.10",
+          "short" : "O",
+          "value" : "Secure Localhost Loophole"
+        }
+      ]
+    ],
+    "validity" : {
+      "days_left" : 825,
+      "not_after" : "2029-03-28T08:00:00Z",
+      "not_before" : "2026-12-24T07:55:00Z",
+      "state" : "valid"
+    },
+    "version" : 3
+  },
+  "id" : "device-e3f89e382d8024f06ecf5a28686aa234cb9b0931c6e2df69cc090ae2a5c42b2e",
+  "kind" : "device",
+  "label" : "My iPad"
+}

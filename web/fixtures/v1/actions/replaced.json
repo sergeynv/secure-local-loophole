@@ -1,0 +1,15 @@
+{
+  "message" : "CA 4 now names 10.20.30.0/23, 10.20.40.0/23 and 10.20.60.0/23, in place of CA 1 and CA 2. Every device must install its profile before those addresses work again: until then Safari shows a certificate warning there.",
+  "new_ca" : {
+    "number" : 4,
+    "ranges" : [
+      "10.20.30.0/23",
+      "10.20.40.0/23",
+      "10.20.60.0/23"
+    ]
+  },
+  "retired" : [
+    1,
+    2
+  ]
+}

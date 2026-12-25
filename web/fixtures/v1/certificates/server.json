@@ -1,0 +1,147 @@
+{
+  "certificate" : {
+    "common_name" : "Example MacBook Pro, SLL server",
+    "extensions" : [
+      {
+        "critical" : true,
+        "name" : "Basic constraints",
+        "oid" : "2.5.29.19",
+        "value" : {
+          "ca" : false,
+          "kind" : "basic-constraints"
+        }
+      },
+      {
+        "critical" : true,
+        "name" : "Key usage",
+        "oid" : "2.5.29.15",
+        "value" : {
+          "kind" : "key-usage",
+          "usages" : [
+            "Digital Signature"
+          ]
+        }
+      },
+      {
+        "critical" : false,
+        "name" : "Extended key usage",
+        "oid" : "2.5.29.37",
+        "value" : {
+          "kind" : "extended-key-usage",
+          "usages" : [
+            {
+              "name" : "TLS server authentication",
+              "oid" : "1.3.6.1.5.5.7.3.1"
+            }
+          ]
+        }
+      },
+      {
+        "critical" : false,
+        "name" : "Subject key identifier",
+        "oid" : "2.5.29.14",
+        "value" : {
+          "key_identifier" : "4783c19cbc5f438841171e3223aaef6ade17dc5b",
+          "kind" : "key-identifier"
+        }
+      },
+      {
+        "critical" : false,
+        "name" : "Authority key identifier",
+        "oid" : "2.5.29.35",
+        "value" : {
+          "key_identifier" : "db2974eeaf9a90625274b5004dab88506a12b580",
+          "kind" : "authority-key-identifier"
+        }
+      },
+      {
+        "critical" : false,
+        "name" : "Subject alternative name",
+        "oid" : "2.5.29.17",
+        "value" : {
+          "kind" : "subject-alternative-names",
+          "names" : [
+            {
+              "type" : "ip",
+              "value" : "10.20.30.15"
+            },
+            {
+              "type" : "ip",
+              "value" : "10.20.40.15"
+            }
+          ]
+        }
+      }
+    ],
+    "fingerprints" : {
+      "sha1" : "58b0c42e216223a76fde58e2f0587c25759788c1",
+      "sha256" : "85e14ed6561e75ee378e39905422d08b3e3caf5fe3866ead5abc6eaacaa25612"
+    },
+    "issuer" : [
+      [
+        {
+          "name" : "Common name",
+          "oid" : "2.5.4.3",
+          "short" : "CN",
+          "value" : "Example MacBook Pro, SLL CA 1"
+        }
+      ],
+      [
+        {
+          "name" : "Organization",
+          "oid" : "2.5.4.10",
+          "short" : "O",
+          "value" : "Secure Localhost Loophole"
+        }
+      ]
+    ],
+    "pem" : "-----BEGIN CERTIFICATE-----\nMIICJjCCAcygAwIBAgIQZGsbmtDLBP5/8owlROU5zjAKBggqhkjOPQQDAjBMMSYw\nJAYDVQQDDB1FeGFtcGxlIE1hY0Jvb2sgUHJvLCBTTEwgQ0EgMTEiMCAGA1UECgwZ\nU2VjdXJlIExvY2FsaG9zdCBMb29waG9sZTAeFw0yNjEyMjQwNzU1MDBaFw0yODAx\nMjUwODAwMDBaME4xKDAmBgNVBAMMH0V4YW1wbGUgTWFjQm9vayBQcm8sIFNMTCBz\nZXJ2ZXIxIjAgBgNVBAoMGVNlY3VyZSBMb2NhbGhvc3QgTG9vcGhvbGUwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQjsQXdC+bxkIcZQnzJbtFumT8E8kn4Ogs4Uam/\nLZab0WhnrM/DqkovBjizH6Scc5tzja7rn5iZOIPqDlgEo+tao4GNMIGKMAwGA1Ud\nEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMB0G\nA1UdDgQWBBRHg8GcvF9DiEEXHjIjqu9q3hfcWzAfBgNVHSMEGDAWgBTbKXTur5qQ\nYlJ0tQBNq4hQahK1gDAVBgNVHREEDjAMhwQKFB4PhwQKFCgPMAoGCCqGSM49BAMC\nA0gAMEUCIEwoH2a7Akne+o3UScdwR654uQcpJhYotm4UmUdXIyUZAiEA3YPzemAz\n7wLFuLJOAFddYoQ/P5A1ieY0VPOHs58ovLQ=\n-----END CERTIFICATE-----",
+    "public_key" : {
+      "algorithm" : {
+        "name" : "EC public key",
+        "oid" : "1.2.840.10045.2.1"
+      },
+      "bytes" : "0423b105dd0be6f1908719427cc96ed16e993f04f249f83a0b3851a9bf2d969bd16867accfc3aa4a2f0638b31fa49c739b738daeeb9f98993883ea0e5804a3eb5a",
+      "curve" : {
+        "name" : "P-256",
+        "oid" : "1.2.840.10045.3.1.7"
+      },
+      "key_size" : 256,
+      "spki_sha256" : "1113cbf0eed306ee1107f68d9e10a49557ab25b03aedc1ed9ea04756da83b05b"
+    },
+    "serial" : "646b1b9ad0cb04fe7ff28c2544e539ce",
+    "signature" : "304502204c281f66bb0249defa8dd449c77047ae78b90729261628b66e14994757232519022100dd83f37a6033ef02c5b8b24e00575d62843f3f903589e63454f387b39f28bcb4",
+    "signature_algorithm" : {
+      "name" : "ECDSA with SHA-256",
+      "oid" : "1.2.840.10045.4.3.2"
+    },
+    "subject" : [
+      [
+        {
+          "name" : "Common name",
+          "oid" : "2.5.4.3",
+          "short" : "CN",
+          "value" : "Example MacBook Pro, SLL server"
+        }
+      ],
+      [
+        {
+          "name" : "Organization",
+          "oid" : "2.5.4.10",
+          "short" : "O",
+          "value" : "Secure Localhost Loophole"
+        }
+      ]
+    ],
+    "validity" : {
+      "days_left" : 397,
+      "not_after" : "2028-01-25T08:00:00Z",
+      "not_before" : "2026-12-24T07:55:00Z",
+      "state" : "valid"
+    },
+    "version" : 3
+  },
+  "id" : "server-85e14ed6561e75ee378e39905422d08b3e3caf5fe3866ead5abc6eaacaa25612",
+  "kind" : "server",
+  "label" : "CA 1's server certificate"
+}

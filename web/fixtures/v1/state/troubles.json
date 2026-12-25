@@ -1,0 +1,238 @@
+{
+  "cas" : [
+    {
+      "certificate" : "ca-b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2",
+      "name" : "Example MacBook Pro, SLL CA 1",
+      "number" : 1,
+      "ranges" : [
+        "10.20.30.0/23",
+        "10.20.40.0/23"
+      ],
+      "retired" : false,
+      "rules" : [
+        "office-wifi",
+        "office-ethernet"
+      ],
+      "server" : {
+        "addresses" : [
+          "10.20.30.15",
+          "10.20.40.15"
+        ],
+        "certificate" : "server-41f741f741f741f741f741f741f741f741f741f741f741f741f741f741f741f7",
+        "not_after" : "2028-01-18T08:00:00Z",
+        "sha256" : "41f741f741f741f741f741f741f741f741f741f741f741f741f741f741f741f7"
+      },
+      "sha256" : "b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2"
+    },
+    {
+      "number" : 2,
+      "problem" : "its key isn't in the keychain (account ca-2)",
+      "ranges" : [
+        "10.20.60.0/23"
+      ],
+      "retired" : false,
+      "rules" : [
+        "lab-wifi"
+      ]
+    },
+    {
+      "certificate" : "ca-c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0",
+      "name" : "Example MacBook Pro, SLL CA 3",
+      "number" : 3,
+      "ranges" : [
+        "10.20.70.0/23"
+      ],
+      "retired" : true,
+      "rules" : [
+
+      ],
+      "sha256" : "c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0c1d0"
+    }
+  ],
+  "device_signer" : {
+    "certificate" : "signer-9e639e639e639e639e639e639e639e639e639e639e639e639e639e639e639e63",
+    "sha256" : "9e639e639e639e639e639e639e639e639e639e639e639e639e639e639e639e63"
+  },
+  "devices" : [
+    {
+      "certificate" : "device-3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e",
+      "enrolled" : "2026-12-04T08:00:00Z",
+      "id" : "4f1c2a9be07d43a18c5e6b2d90a7f3c1",
+      "last_seen" : "2026-12-24T07:45:36Z",
+      "model" : "iPad",
+      "name" : "My iPad",
+      "not_after" : "2029-03-08T08:00:00Z",
+      "serial" : "5d2a7e40b1c9f3a8",
+      "sha256" : "3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e"
+    },
+    {
+      "certificate" : "device-e05be05be05be05be05be05be05be05be05be05be05be05be05be05be05be05b",
+      "enrolled" : "2024-09-15T08:00:00Z",
+      "id" : "0b6f2e8d4a1c47b39e5d7a2c8f0b1e63",
+      "last_seen" : "2026-11-14T08:00:00Z",
+      "model" : "iPhone",
+      "name" : "Old iPhone",
+      "not_after" : "2026-12-19T08:00:00Z",
+      "serial" : "77c3a1e9d2b05f84",
+      "sha256" : "e05be05be05be05be05be05be05be05be05be05be05be05be05be05be05be05b"
+    }
+  ],
+  "generation" : 7,
+  "health" : {
+    "state" : "ready"
+  },
+  "home" : {
+    "port" : 8443,
+    "state" : {
+      "addresses" : [
+        "10.20.30.15"
+      ],
+      "state" : "live"
+    }
+  },
+  "host_label" : "Example MacBook Pro",
+  "interfaces" : [
+    {
+      "address" : "10.20.30.15",
+      "bsd" : "en0",
+      "kind" : "wifi",
+      "label" : "Wi-Fi",
+      "name" : "Wi-Fi",
+      "network" : "office-wifi",
+      "reason" : "on Office Wi-Fi (WPA2_8021X)",
+      "router" : "10.20.30.1",
+      "security" : "WPA2_8021X",
+      "ssid" : "Office Wi-Fi",
+      "subnet" : "10.20.30.0/23",
+      "trusted" : true
+    },
+    {
+      "address" : "10.20.80.15",
+      "bsd" : "en8",
+      "kind" : "ethernet",
+      "label" : "USB 10/100/1000 LAN",
+      "name" : "USB 10/100/1000 LAN",
+      "network" : "annex-ethernet",
+      "reason" : "on Ethernet (router 10.20.40.1)",
+      "router" : "10.20.40.1",
+      "subnet" : "10.20.80.0/23",
+      "trusted" : true,
+      "unusable" : "no CA names 10.20.80.15: trust its network again, or replace the CAs"
+    }
+  ],
+  "listeners" : [
+    {
+      "address" : "10.20.30.15",
+      "ca" : 1,
+      "interface" : "en0",
+      "kind" : "service",
+      "port" : 4280,
+      "reason" : "the address is in use",
+      "service" : "notes",
+      "status" : "failed"
+    },
+    {
+      "address" : "10.20.30.15",
+      "ca" : 1,
+      "interface" : "en0",
+      "kind" : "service",
+      "port" : 4290,
+      "reason" : "another app listens on every address at port 4290: node (pid 4242)",
+      "service" : "build-logs",
+      "status" : "held"
+    },
+    {
+      "address" : "10.20.30.15",
+      "ca" : 1,
+      "interface" : "en0",
+      "kind" : "home",
+      "port" : 8443,
+      "service" : "home",
+      "status" : "open"
+    }
+  ],
+  "notices" : [
+    "devices.json can't be written (the disk is full): a removed device is refused now, but would be back after a restart; the write is tried again every 30 s.",
+    "CA 2 can't be used: its key isn't in the keychain (account ca-2)"
+  ],
+  "rules" : [
+    {
+      "ca" : 1,
+      "id" : "office-wifi",
+      "kind" : "wifi",
+      "security" : "8021X",
+      "ssid" : "Office Wi-Fi",
+      "subnet" : "10.20.30.0/23"
+    },
+    {
+      "ca" : 1,
+      "dhcp_domain" : "office.example",
+      "id" : "office-ethernet",
+      "kind" : "ethernet",
+      "router_in" : "10.20.40.1/32",
+      "server_in" : "10.20.40.2/32",
+      "subnet" : "10.20.40.0/23"
+    },
+    {
+      "ca" : 2,
+      "id" : "lab-wifi",
+      "kind" : "wifi",
+      "security" : "PSK|SAE",
+      "ssid" : "Lab Wi-Fi",
+      "subnet" : "10.20.60.0/23"
+    },
+    {
+      "id" : "annex-ethernet",
+      "kind" : "ethernet",
+      "router_in" : "10.20.40.1/32",
+      "subnet" : "10.20.80.0/23"
+    }
+  ],
+  "services" : [
+    {
+      "enabled" : true,
+      "id" : "notes",
+      "name" : "Notes",
+      "port" : 4280,
+      "state" : {
+        "addresses" : [
+          "10.20.30.15"
+        ],
+        "state" : "live"
+      },
+      "websocket" : false
+    },
+    {
+      "enabled" : true,
+      "id" : "build-logs",
+      "name" : "Build Logs",
+      "port" : 4290,
+      "state" : {
+        "addresses" : [
+          "10.20.30.15"
+        ],
+        "state" : "live"
+      },
+      "websocket" : true
+    },
+    {
+      "enabled" : false,
+      "id" : "dashboard",
+      "name" : "Dashboard",
+      "port" : 5173,
+      "state" : {
+        "state" : "off"
+      },
+      "websocket" : false
+    }
+  ],
+  "setup" : {
+    "address" : "10.20.30.15",
+    "closed" : "too_many_wrong_codes",
+    "enrolled" : false,
+    "expires" : "2026-12-24T07:59:00Z",
+    "stage" : "closed",
+    "wrong_codes" : 5
+  },
+  "version" : "0.1.0"
+}

@@ -1,0 +1,50 @@
+{
+  "candidates" : [
+    {
+      "interface" : "en0",
+      "kind" : "wifi",
+      "label" : "Office Wi-Fi (en0 · Wi-Fi)",
+      "rule" : {
+        "id" : "office-wifi-2",
+        "kind" : "wifi",
+        "security" : "8021X",
+        "ssid" : "Office Wi-Fi",
+        "subnet" : "10.20.28.0/22"
+      },
+      "subnet" : "10.20.28.0/22"
+    },
+    {
+      "interface" : "en0",
+      "kind" : "wifi",
+      "label" : "Home Wi-Fi (en0 · Wi-Fi)",
+      "problem" : "“Home Wi-Fi” is trusted already",
+      "subnet" : "192.168.1.0/24"
+    }
+  ],
+  "chosen" : [
+    "en0"
+  ],
+  "covers" : [
+
+  ],
+  "notes" : [
+    "Only replacing the CAs can name it: every device then installs the new CA's profile."
+  ],
+  "refusal" : "10.20.28.0/22 holds CA 1's range 10.20.30.0/23: no address may be covered by two CAs",
+  "replace_offered" : true,
+  "reused" : [
+
+  ],
+  "services" : [
+    {
+      "enabled" : true,
+      "id" : "notes",
+      "name" : "Notes",
+      "port" : 4280,
+      "websocket" : false
+    }
+  ],
+  "subnets" : [
+    "10.20.28.0/22"
+  ]
+}

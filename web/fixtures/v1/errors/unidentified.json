@@ -1,0 +1,4 @@
+{
+  "error" : "unidentified-peer",
+  "message" : "only this user's processes may use this page, and the process that asked can't be identified as one"
+}

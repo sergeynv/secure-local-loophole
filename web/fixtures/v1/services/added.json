@@ -1,0 +1,7 @@
+{
+  "enabled" : true,
+  "id" : "dashboard",
+  "name" : "Dashboard",
+  "port" : 5173,
+  "websocket" : false
+}

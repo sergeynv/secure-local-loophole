@@ -1,0 +1,4 @@
+{
+  "error" : "timeout",
+  "message" : "the daemon didn't answer within 150 s: something on this Mac is holding it up. Its log says more; reload the page to see what's in force"
+}

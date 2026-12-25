@@ -1,0 +1,428 @@
+{
+  "description": "Schema, instance and verdict triples that both validators run: SLLAdminTests' SchemaCheck and web/test/lib/schema-check.js agree on the profile of JSON Schema that schema.json may use.",
+  "tests": [
+    {
+      "schema": {
+        "type": "integer"
+      },
+      "instance": 3,
+      "valid": true,
+      "why": "an integer"
+    },
+    {
+      "schema": {
+        "type": "integer"
+      },
+      "instance": 3.5,
+      "valid": false,
+      "why": "not an integer"
+    },
+    {
+      "schema": {
+        "type": "number"
+      },
+      "instance": 3,
+      "valid": true,
+      "why": "an integer is a number"
+    },
+    {
+      "schema": {
+        "type": "boolean"
+      },
+      "instance": 0,
+      "valid": false,
+      "why": "0 isn't a boolean"
+    },
+    {
+      "schema": {
+        "type": "integer"
+      },
+      "instance": true,
+      "valid": false,
+      "why": "true isn't an integer"
+    },
+    {
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "instance": null,
+      "valid": true,
+      "why": "nullable"
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "integer"
+          },
+          "b": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "a"
+        ],
+        "additionalProperties": false
+      },
+      "instance": {
+        "a": 1
+      },
+      "valid": true,
+      "why": "required present"
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "integer"
+          },
+          "b": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "a"
+        ],
+        "additionalProperties": false
+      },
+      "instance": {
+        "b": "x"
+      },
+      "valid": false,
+      "why": "required missing"
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "integer"
+          },
+          "b": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "a"
+        ],
+        "additionalProperties": false
+      },
+      "instance": {
+        "a": 1,
+        "c": 2
+      },
+      "valid": false,
+      "why": "closed: an extra key"
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "integer"
+          },
+          "b": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "a"
+        ],
+        "additionalProperties": false
+      },
+      "instance": {
+        "a": 1,
+        "b": null
+      },
+      "valid": true,
+      "why": "a nullable property"
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 2
+      },
+      "instance": [
+        "x"
+      ],
+      "valid": true,
+      "why": "items"
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1
+      },
+      "instance": [],
+      "valid": false,
+      "why": "minItems"
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 1
+      },
+      "instance": [
+        "x",
+        "y"
+      ],
+      "valid": false,
+      "why": "maxItems"
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "instance": [
+        "x",
+        1
+      ],
+      "valid": false,
+      "why": "an item of the wrong type"
+    },
+    {
+      "schema": {
+        "enum": [
+          "a",
+          "b"
+        ]
+      },
+      "instance": "b",
+      "valid": true,
+      "why": "enum"
+    },
+    {
+      "schema": {
+        "enum": [
+          "a",
+          "b"
+        ]
+      },
+      "instance": "c",
+      "valid": false,
+      "why": "not in enum"
+    },
+    {
+      "schema": {
+        "const": "cell"
+      },
+      "instance": "cell",
+      "valid": true,
+      "why": "const"
+    },
+    {
+      "schema": {
+        "const": "cell"
+      },
+      "instance": "cells",
+      "valid": false,
+      "why": "not the const"
+    },
+    {
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 65535
+      },
+      "instance": 80,
+      "valid": false,
+      "why": "minimum"
+    },
+    {
+      "schema": {
+        "type": "integer",
+        "maximum": 65535
+      },
+      "instance": 65536,
+      "valid": false,
+      "why": "maximum"
+    },
+    {
+      "schema": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 3
+      },
+      "instance": "ab",
+      "valid": true,
+      "why": "lengths"
+    },
+    {
+      "schema": {
+        "type": "string",
+        "maxLength": 3
+      },
+      "instance": "abcd",
+      "valid": false,
+      "why": "maxLength"
+    },
+    {
+      "schema": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+      },
+      "instance": "notes",
+      "valid": true,
+      "why": "pattern"
+    },
+    {
+      "schema": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+      },
+      "instance": "Box!",
+      "valid": false,
+      "why": "pattern fails"
+    },
+    {
+      "schema": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "instance": "2026-12-23T14:02:05Z",
+      "valid": true,
+      "why": "RFC 3339"
+    },
+    {
+      "schema": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "instance": "23 Dec 2026",
+      "valid": false,
+      "why": "not RFC 3339"
+    },
+    {
+      "schema": {
+        "$defs": {
+          "P": {
+            "type": "integer"
+          }
+        },
+        "$ref": "#/$defs/P"
+      },
+      "instance": 4,
+      "valid": true,
+      "why": "a local ref"
+    },
+    {
+      "schema": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "a"
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "b"
+              },
+              "x": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "op",
+              "x"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "instance": {
+        "op": "b",
+        "x": 1
+      },
+      "valid": true,
+      "why": "oneOf, discriminated"
+    },
+    {
+      "schema": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "a"
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "const": "b"
+              },
+              "x": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "op",
+              "x"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "instance": {
+        "op": "b"
+      },
+      "valid": false,
+      "why": "oneOf: no branch matches"
+    },
+    {
+      "schema": {
+        "description": "annotations are ignored",
+        "title": "t",
+        "type": "string"
+      },
+      "instance": "x",
+      "valid": true,
+      "why": "annotations"
+    }
+  ]
+}

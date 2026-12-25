@@ -1,0 +1,7 @@
+{
+  "error" : "invalid",
+  "issues" : [
+    "services[dashboard].port: 8443 is the home page's port: a service can't use 9171, 8443 or 47100 to 47400"
+  ],
+  "message" : "that would make config.json invalid"
+}

@@ -1,0 +1,4 @@
+{
+  "error" : "no-sockets",
+  "message" : "the listening sockets can't be read: the socket scan didn't finish within 10 s"
+}

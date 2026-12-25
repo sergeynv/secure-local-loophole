@@ -1,0 +1,17 @@
+{
+  "message" : "CA 1 names 10.20.30.0/23 and 10.20.40.0/23: each device installs its profile once, from the home page or during an enrollment.",
+  "new_ca" : {
+    "number" : 1,
+    "ranges" : [
+      "10.20.30.0/23",
+      "10.20.40.0/23"
+    ]
+  },
+  "reused" : [
+
+  ],
+  "rules" : [
+    "office-wifi",
+    "office-ethernet"
+  ]
+}

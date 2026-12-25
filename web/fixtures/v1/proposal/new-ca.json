@@ -1,0 +1,83 @@
+{
+  "candidates" : [
+    {
+      "interface" : "en0",
+      "kind" : "wifi",
+      "label" : "Office Wi-Fi (en0 · Wi-Fi)",
+      "rule" : {
+        "id" : "office-wifi",
+        "kind" : "wifi",
+        "security" : "8021X",
+        "ssid" : "Office Wi-Fi",
+        "subnet" : "10.20.30.0/23"
+      },
+      "subnet" : "10.20.30.0/23"
+    },
+    {
+      "interface" : "en8",
+      "kind" : "ethernet",
+      "label" : "Ethernet (en8 · USB 10/100/1000 LAN)",
+      "rule" : {
+        "dhcp_domain" : "office.example",
+        "id" : "office-ethernet",
+        "kind" : "ethernet",
+        "router_in" : "10.20.40.1/32",
+        "server_in" : "10.20.40.2/32",
+        "subnet" : "10.20.40.0/23"
+      },
+      "subnet" : "10.20.40.0/23",
+      "warning" : "An Ethernet rule can't tell this network from another wired one with the same addresses: the subnet, the router's and the DHCP server's addresses and the domain are all anyone needs to copy it. The device certificate still guards every port."
+    }
+  ],
+  "chosen" : [
+    "en0",
+    "en8"
+  ],
+  "covers" : [
+    {
+      "ca" : 1,
+      "is_new" : true,
+      "subnet" : "10.20.30.0/23"
+    },
+    {
+      "ca" : 1,
+      "is_new" : true,
+      "subnet" : "10.20.40.0/23"
+    }
+  ],
+  "new_ca" : {
+    "number" : 1,
+    "ranges" : [
+      "10.20.30.0/23",
+      "10.20.40.0/23"
+    ]
+  },
+  "notes" : [
+    "A new CA will name 10.20.30.0/23 and 10.20.40.0/23. Each device installs its profile once.",
+    "Services that are on will answer here: Notes (4280), Build Logs (4290); and the home page, on 8443."
+  ],
+  "replace_offered" : false,
+  "reused" : [
+
+  ],
+  "services" : [
+    {
+      "enabled" : true,
+      "id" : "notes",
+      "name" : "Notes",
+      "port" : 4280,
+      "websocket" : false
+    },
+    {
+      "enabled" : true,
+      "id" : "build-logs",
+      "name" : "Build Logs",
+      "port" : 4290,
+      "websocket" : true
+    }
+  ],
+  "subnets" : [
+    "10.20.30.0/23",
+    "10.20.40.0/23"
+  ]
+}

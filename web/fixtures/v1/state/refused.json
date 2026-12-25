@@ -1,0 +1,35 @@
+{
+  "cas" : [
+
+  ],
+  "devices" : [
+
+  ],
+  "generation" : 3,
+  "health" : {
+    "reason" : "config.json can't be read: rules[0].subnet is invalid: 10.20.30.0/33 isn't a subnet",
+    "state" : "refused"
+  },
+  "home" : {
+    "port" : 8443,
+    "state" : {
+      "state" : "off"
+    }
+  },
+  "interfaces" : [
+
+  ],
+  "listeners" : [
+
+  ],
+  "notices" : [
+
+  ],
+  "rules" : [
+
+  ],
+  "services" : [
+
+  ],
+  "version" : "0.1.0"
+}

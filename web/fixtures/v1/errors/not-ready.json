@@ -1,0 +1,4 @@
+{
+  "error" : "not-ready",
+  "message" : "nothing is open: config.json can't be read"
+}

@@ -1,0 +1,1794 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sll/api/v1",
+  "description": "The admin API on 127.0.0.1:9171, v1 (docs/DESIGN.md 8): every body, requests and answers, with routes.json. Every object is closed (additionalProperties false), so a field Swift adds without this schema fails its tests; the fixtures in web/fixtures/v1 are checked against it by both sides.",
+  "$defs": {
+    "Action": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "rule": {
+          "$ref": "#/$defs/Rule"
+        },
+        "new_ca": {
+          "$ref": "#/$defs/NewCA"
+        },
+        "reused": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "retired": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "message"
+      ],
+      "description": "What a network or CA action did."
+    },
+    "AddServiceRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "port": {
+          "$ref": "#/$defs/Port"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "websocket": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "port"
+      ],
+      "description": "POST /api/v1/services: on unless enabled is false; the id is made from the name when absent."
+    },
+    "Algorithm": {
+      "type": "object",
+      "properties": {
+        "oid": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "oid"
+      ]
+    },
+    "Attribute": {
+      "type": "object",
+      "properties": {
+        "oid": {
+          "type": "string"
+        },
+        "short": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "oid",
+        "value"
+      ]
+    },
+    "CA": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Subnet"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "sha256": {
+          "$ref": "#/$defs/SHA256"
+        },
+        "certificate": {
+          "$ref": "#/$defs/CertificateID"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "description": "The rules whose subnets it covers: it can't be removed while there are any."
+        },
+        "server": {
+          "$ref": "#/$defs/Server"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "ranges",
+        "retired",
+        "rules"
+      ]
+    },
+    "Candidate": {
+      "type": "object",
+      "properties": {
+        "interface": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "wifi",
+            "ethernet"
+          ]
+        },
+        "subnet": {
+          "$ref": "#/$defs/Subnet"
+        },
+        "rule": {
+          "$ref": "#/$defs/Rule"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "warning": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "interface",
+        "kind",
+        "label",
+        "subnet"
+      ]
+    },
+    "Certificate": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/CertificateID"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "ca",
+            "server",
+            "signer",
+            "device"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "certificate": {
+          "$ref": "#/$defs/CertificateDetails"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "certificate",
+        "id",
+        "kind",
+        "label"
+      ],
+      "description": "GET /api/v1/certificates/<id>: the certificate taken apart."
+    },
+    "CertificateDetails": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "serial": {
+          "type": "string"
+        },
+        "signature_algorithm": {
+          "$ref": "#/$defs/Algorithm"
+        },
+        "issuer": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Attribute"
+            }
+          }
+        },
+        "subject": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Attribute"
+            }
+          }
+        },
+        "common_name": {
+          "type": "string"
+        },
+        "validity": {
+          "$ref": "#/$defs/Validity"
+        },
+        "public_key": {
+          "$ref": "#/$defs/PublicKey"
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Extension"
+          }
+        },
+        "signature": {
+          "type": "string"
+        },
+        "fingerprints": {
+          "$ref": "#/$defs/Fingerprints"
+        },
+        "pem": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "extensions",
+        "fingerprints",
+        "issuer",
+        "pem",
+        "public_key",
+        "serial",
+        "signature",
+        "signature_algorithm",
+        "subject",
+        "validity",
+        "version"
+      ]
+    },
+    "CertificateID": {
+      "type": "string",
+      "pattern": "^(ca|server|signer|device)-[0-9a-f]{64}$",
+      "description": "A certificate's kind and its SHA-256: GET /api/v1/certificates/<id>."
+    },
+    "ChangeServiceRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "port": {
+          "$ref": "#/$defs/Port"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "websocket": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [],
+      "description": "POST /api/v1/services/<id>: only the fields given; at least one."
+    },
+    "Cover": {
+      "type": "object",
+      "properties": {
+        "subnet": {
+          "$ref": "#/$defs/Subnet"
+        },
+        "ca": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "is_new": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ca",
+        "is_new",
+        "subnet"
+      ]
+    },
+    "Date": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601, in whole seconds, UTC."
+    },
+    "Device": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/DeviceID"
+        },
+        "name": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "iPad",
+            "iPhone"
+          ]
+        },
+        "sha256": {
+          "$ref": "#/$defs/SHA256"
+        },
+        "certificate": {
+          "$ref": "#/$defs/CertificateID"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "enrolled": {
+          "$ref": "#/$defs/Date"
+        },
+        "not_after": {
+          "$ref": "#/$defs/Date"
+        },
+        "last_seen": {
+          "$ref": "#/$defs/Date"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "certificate",
+        "enrolled",
+        "id",
+        "model",
+        "name",
+        "not_after",
+        "serial",
+        "sha256"
+      ]
+    },
+    "DeviceID": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "EmptyRequest": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "required": [],
+      "description": "The removals and cancel: {} or no body."
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "message": {
+          "type": "string"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "error",
+        "message"
+      ]
+    },
+    "Expose": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "add",
+            "edit",
+            "none"
+          ]
+        },
+        "service": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ]
+    },
+    "Exposure": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Target"
+          }
+        },
+        "wildcard_ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Holder"
+          }
+        },
+        "claimed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Holder"
+          }
+        },
+        "port_range": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Port"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "reserved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Port"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "claimed",
+        "port_range",
+        "reserved",
+        "targets",
+        "wildcard_ports"
+      ]
+    },
+    "Extension": {
+      "type": "object",
+      "properties": {
+        "oid": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "critical": {
+          "type": "boolean"
+        },
+        "value": {
+          "$ref": "#/$defs/ExtensionValue"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "critical",
+        "name",
+        "oid",
+        "value"
+      ]
+    },
+    "ExtensionValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "basic-constraints"
+            },
+            "ca": {
+              "type": "boolean"
+            },
+            "path_length": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ca",
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "key-usage"
+            },
+            "usages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "usages"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "extended-key-usage"
+            },
+            "usages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Usage"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "usages"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "subject-alternative-names"
+            },
+            "names": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GeneralName"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "names"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "name-constraints"
+            },
+            "permitted": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GeneralName"
+              }
+            },
+            "excluded": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GeneralName"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "excluded",
+            "kind",
+            "permitted"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "key-identifier"
+            },
+            "key_identifier": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "key_identifier",
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "authority-key-identifier"
+            },
+            "key_identifier": {
+              "type": "string"
+            },
+            "issuer": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GeneralName"
+              }
+            },
+            "serial": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "unknown"
+            },
+            "hex": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "hex",
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "malformed"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "hex": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "hex",
+            "kind",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Fingerprints": {
+      "type": "object",
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/SHA256"
+        },
+        "sha1": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sha1",
+        "sha256"
+      ]
+    },
+    "GeneralName": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "dns",
+            "ip",
+            "ip-range",
+            "email",
+            "uri",
+            "directory",
+            "registered-id",
+            "other"
+          ]
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "value"
+      ]
+    },
+    "Health": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "ready",
+            "refused"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why nothing is open, when refused."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ]
+    },
+    "Holder": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "$ref": "#/$defs/Port"
+        },
+        "by": {
+          "type": "string"
+        },
+        "service": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "by",
+        "port"
+      ]
+    },
+    "Home": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "$ref": "#/$defs/Port"
+        },
+        "state": {
+          "$ref": "#/$defs/ServiceStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "port",
+        "state"
+      ]
+    },
+    "IPv4": {
+      "type": "string",
+      "pattern": "^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$"
+    },
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+      "description": "A rule's or a service's id."
+    },
+    "Interface": {
+      "type": "object",
+      "properties": {
+        "bsd": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "wifi",
+            "ethernet",
+            "other",
+            "loopback"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "description": "The hardware port's name as macOS gives it; empty for none."
+        },
+        "name": {
+          "type": "string",
+          "description": "label without a trailing (<bsd>), or SLL's own word."
+        },
+        "address": {
+          "$ref": "#/$defs/IPv4"
+        },
+        "subnet": {
+          "$ref": "#/$defs/Subnet"
+        },
+        "ssid": {
+          "type": "string"
+        },
+        "security": {
+          "type": "string"
+        },
+        "router": {
+          "$ref": "#/$defs/IPv4"
+        },
+        "network": {
+          "$ref": "#/$defs/Identifier",
+          "description": "The rule that trusts it now."
+        },
+        "trusted": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "unusable": {
+          "type": "string",
+          "description": "Trusted, but nothing can open on it, and why."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bsd",
+        "kind",
+        "label",
+        "reason",
+        "trusted"
+      ],
+      "description": "An interface, with the facts its label is made of (web/fixtures/v1/labels.json)."
+    },
+    "Listener": {
+      "type": "object",
+      "properties": {
+        "service": {
+          "type": "string",
+          "description": "home, setup, or the service's id."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "service",
+            "home",
+            "setup"
+          ]
+        },
+        "address": {
+          "$ref": "#/$defs/IPv4"
+        },
+        "port": {
+          "$ref": "#/$defs/Port"
+        },
+        "interface": {
+          "type": "string"
+        },
+        "ca": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "held",
+            "failed"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "ca",
+        "interface",
+        "kind",
+        "port",
+        "service",
+        "status"
+      ]
+    },
+    "Log": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lines"
+      ]
+    },
+    "NameRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "description": "POST /api/v1/devices/<id>/name."
+    },
+    "NewCA": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Subnet"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "ranges"
+      ]
+    },
+    "Port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "Proposal": {
+      "type": "object",
+      "properties": {
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Candidate"
+          }
+        },
+        "chosen": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subnets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Subnet"
+          }
+        },
+        "covers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Cover"
+          }
+        },
+        "new_ca": {
+          "$ref": "#/$defs/NewCA"
+        },
+        "reused": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "refusal": {
+          "type": "string"
+        },
+        "replace_offered": {
+          "type": "boolean"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServiceRecord"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "candidates",
+        "chosen",
+        "covers",
+        "notes",
+        "replace_offered",
+        "reused",
+        "services",
+        "subnets"
+      ],
+      "description": "GET /api/v1/networks/proposal: what Trust networks would do now."
+    },
+    "PublicKey": {
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "$ref": "#/$defs/Algorithm"
+        },
+        "curve": {
+          "$ref": "#/$defs/Algorithm"
+        },
+        "key_size": {
+          "type": "integer"
+        },
+        "spki_sha256": {
+          "$ref": "#/$defs/SHA256"
+        },
+        "bytes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "bytes",
+        "spki_sha256"
+      ]
+    },
+    "Reach": {
+      "type": "object",
+      "properties": {
+        "families": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "4",
+              "6"
+            ]
+          }
+        },
+        "any": {
+          "type": "integer"
+        },
+        "pinned": {
+          "type": "integer"
+        },
+        "unknown": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "any",
+        "families",
+        "pinned",
+        "unknown"
+      ]
+    },
+    "ReplaceRequest": {
+      "type": "object",
+      "properties": {
+        "subnets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Subnet"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "subnets"
+      ],
+      "description": "POST /api/v1/cas/replace."
+    },
+    "Rule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "wifi",
+            "ethernet"
+          ]
+        },
+        "subnet": {
+          "$ref": "#/$defs/Subnet"
+        },
+        "ssid": {
+          "type": "string"
+        },
+        "security": {
+          "type": "string",
+          "description": "What the reported security must contain; alternatives separated by |."
+        },
+        "router_in": {
+          "$ref": "#/$defs/Subnet"
+        },
+        "server_in": {
+          "$ref": "#/$defs/Subnet"
+        },
+        "dhcp_domain": {
+          "type": "string"
+        },
+        "ca": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The active CA whose ranges hold its subnet."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "subnet"
+      ]
+    },
+    "SHA256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Server": {
+      "type": "object",
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/SHA256"
+        },
+        "certificate": {
+          "$ref": "#/$defs/CertificateID"
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IPv4"
+          }
+        },
+        "not_after": {
+          "$ref": "#/$defs/Date"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "addresses",
+        "certificate",
+        "not_after",
+        "sha256"
+      ]
+    },
+    "Service": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "$ref": "#/$defs/Port"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "websocket": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/ServiceStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "id",
+        "name",
+        "port",
+        "state",
+        "websocket"
+      ]
+    },
+    "ServiceRecord": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "$ref": "#/$defs/Port"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "websocket": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "id",
+        "name",
+        "port",
+        "websocket"
+      ]
+    },
+    "ServiceStatus": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "off",
+            "live",
+            "waiting"
+          ]
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IPv4"
+          }
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ]
+    },
+    "Setup": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/IPv4"
+        },
+        "expires": {
+          "$ref": "#/$defs/Date"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "open",
+            "ca_downloaded",
+            "ca_trusted",
+            "redeemed",
+            "profile_fetched",
+            "closed"
+          ]
+        },
+        "wrong_codes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "redeemed_by": {
+          "type": "string"
+        },
+        "enrolled": {
+          "type": "boolean"
+        },
+        "closed": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "enrolled",
+        "expires",
+        "stage",
+        "wrong_codes"
+      ],
+      "description": "The open setup's progress: never the code."
+    },
+    "SetupAnswer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "started": {
+              "const": true
+            },
+            "address": {
+              "$ref": "#/$defs/IPv4"
+            },
+            "expires": {
+              "$ref": "#/$defs/Date"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "address",
+            "expires",
+            "started"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cancelled": {
+              "const": true
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "cancelled"
+          ]
+        }
+      ],
+      "description": "POST /api/v1/setup and /setup/cancel: never the code."
+    },
+    "SetupRequest": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/IPv4"
+        }
+      },
+      "additionalProperties": false,
+      "required": [],
+      "description": "POST /api/v1/setup: without an address, the daemon picks."
+    },
+    "Signer": {
+      "type": "object",
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/SHA256"
+        },
+        "certificate": {
+          "$ref": "#/$defs/CertificateID"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "certificate",
+        "sha256"
+      ]
+    },
+    "Socket": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "$ref": "#/$defs/Port"
+        },
+        "proto": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "family": {
+          "type": "string",
+          "enum": [
+            "4",
+            "6",
+            "46"
+          ]
+        },
+        "binding": {
+          "type": "string",
+          "enum": [
+            "loopback",
+            "pinned",
+            "wildcard",
+            "address"
+          ]
+        },
+        "address": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "pinned_to": {
+          "type": "string"
+        },
+        "interface": {
+          "type": "string"
+        },
+        "process": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer"
+        },
+        "own": {
+          "type": "boolean"
+        },
+        "service": {
+          "type": "string"
+        },
+        "upstream_of": {
+          "type": "string"
+        },
+        "expose": {
+          "$ref": "#/$defs/Expose"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "binding",
+        "count",
+        "family",
+        "own",
+        "pid",
+        "port",
+        "process",
+        "proto"
+      ]
+    },
+    "SocketGroup": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "wildcard",
+            "wildcard_pinned_unknown",
+            "interface",
+            "no_interface"
+          ]
+        },
+        "key": {
+          "type": "string"
+        },
+        "interface": {
+          "$ref": "#/$defs/Interface"
+        },
+        "listed": {
+          "type": "boolean"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "own": {
+          "type": "integer"
+        },
+        "reach": {
+          "$ref": "#/$defs/Reach"
+        },
+        "unreadable": {
+          "type": "integer"
+        },
+        "subgroups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SocketSubgroup"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "key",
+        "kind",
+        "own",
+        "subgroups"
+      ]
+    },
+    "SocketSubgroup": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "any4",
+            "any46",
+            "any6",
+            "address"
+          ]
+        },
+        "key": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "own": {
+          "type": "integer"
+        },
+        "sockets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Socket"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "count",
+        "key",
+        "kind",
+        "own",
+        "sockets"
+      ]
+    },
+    "Sockets": {
+      "type": "object",
+      "properties": {
+        "pinned_readable": {
+          "type": "boolean"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SocketGroup"
+          }
+        },
+        "exposure": {
+          "$ref": "#/$defs/Exposure"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "exposure",
+        "groups",
+        "pinned_readable",
+        "problems"
+      ],
+      "description": "GET /api/v1/sockets: scanned when asked; only the pop-up asks."
+    },
+    "State": {
+      "type": "object",
+      "properties": {
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Moves whenever anything here changes; the ETag is made from it."
+        },
+        "version": {
+          "type": "string"
+        },
+        "health": {
+          "$ref": "#/$defs/Health"
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the page says above everything."
+        },
+        "host_label": {
+          "type": "string",
+          "description": "In every certificate's name."
+        },
+        "home": {
+          "$ref": "#/$defs/Home"
+        },
+        "interfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Interface"
+          }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rule"
+          }
+        },
+        "cas": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CA"
+          }
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Service"
+          }
+        },
+        "listeners": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Listener"
+          }
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Device"
+          }
+        },
+        "setup": {
+          "$ref": "#/$defs/Setup"
+        },
+        "device_signer": {
+          "$ref": "#/$defs/Signer"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cas",
+        "devices",
+        "generation",
+        "health",
+        "home",
+        "interfaces",
+        "listeners",
+        "notices",
+        "rules",
+        "services",
+        "version"
+      ],
+      "description": "GET /api/v1/state: a pure function of the daemon's state, never of the clock."
+    },
+    "Subnet": {
+      "type": "string",
+      "pattern": "^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}/([0-9]|[12][0-9]|3[0-2])$"
+    },
+    "Target": {
+      "type": "object",
+      "properties": {
+        "bsd": {
+          "type": "string"
+        },
+        "address": {
+          "$ref": "#/$defs/IPv4"
+        },
+        "interface": {
+          "$ref": "#/$defs/Interface"
+        },
+        "taken": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Holder"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "bsd",
+        "taken"
+      ]
+    },
+    "TrustRequest": {
+      "type": "object",
+      "properties": {
+        "interfaces": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]+[0-9]+$"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "subnets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Subnet"
+          },
+          "maxItems": 16
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "interfaces",
+        "subnets"
+      ],
+      "description": "POST /api/v1/networks/trust: the interfaces ticked and the subnets the proposal showed for them."
+    },
+    "Usage": {
+      "type": "object",
+      "properties": {
+        "oid": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "oid"
+      ]
+    },
+    "Validity": {
+      "type": "object",
+      "properties": {
+        "not_before": {
+          "$ref": "#/$defs/Date"
+        },
+        "not_after": {
+          "$ref": "#/$defs/Date"
+        },
+        "days_left": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "valid",
+            "expired",
+            "not-yet-valid"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "days_left",
+        "not_after",
+        "not_before",
+        "state"
+      ]
+    }
+  }
+}

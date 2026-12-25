@@ -1,0 +1,356 @@
+{
+  "about": "An interface's label, the page's rule and the daemon's: one table of cases that both web/test/iface-label.test.js (ui/model/iface.js) and SLLAdminTests' ContractTests (SLLCore's InterfaceLabel) check, so neither can drift alone. Each case is an interface as /api/v1/state's interfaces[] has it (both sides check each against the schema), the kind of the label's badge, and its plain text. Written by hand: change the rule, then these, then both sides.",
+  "words": {
+    "wifi": "Wi-Fi",
+    "ethernet": "Ethernet",
+    "loopback": "loopback",
+    "device": "device link",
+    "tunnel": "tunnel",
+    "awdl": "AWDL",
+    "llw": "low-latency WLAN",
+    "bridge": "bridge",
+    "other": "other",
+    "absent": "not present"
+  },
+  "interfaces": [
+    {
+      "case": "trusted Wi-Fi: its SSID, then the port's name",
+      "interface": {
+        "address": "192.168.1.20",
+        "bsd": "en0",
+        "kind": "wifi",
+        "label": "Wi-Fi",
+        "name": "Wi-Fi",
+        "network": "home-wifi",
+        "reason": "on Home Wi-Fi (WPA2_PSK)",
+        "security": "WPA2_PSK",
+        "ssid": "Home Wi-Fi",
+        "subnet": "192.168.1.0/24",
+        "trusted": true
+      },
+      "kind": "wifi",
+      "text": "Home Wi-Fi (en0 · Wi-Fi)"
+    },
+    {
+      "case": "untrusted Wi-Fi: still its SSID",
+      "interface": {
+        "address": "192.168.1.20",
+        "bsd": "en0",
+        "kind": "wifi",
+        "label": "Wi-Fi",
+        "name": "Wi-Fi",
+        "reason": "SSID \"Guest Wi-Fi\" isn't trusted",
+        "security": "WPA2_PSK",
+        "ssid": "Guest Wi-Fi",
+        "subnet": "192.168.1.0/24",
+        "trusted": false
+      },
+      "kind": "wifi",
+      "text": "Guest Wi-Fi (en0 · Wi-Fi)"
+    },
+    {
+      "case": "Wi-Fi with no SSID read: the word, and the port's name left out, since it repeats it",
+      "interface": {
+        "address": "10.0.0.5",
+        "bsd": "en0",
+        "kind": "wifi",
+        "label": "Wi-Fi",
+        "name": "Wi-Fi",
+        "reason": "no SSID is reported",
+        "trusted": false
+      },
+      "kind": "wifi",
+      "text": "Wi-Fi (en0)"
+    },
+    {
+      "case": "a name that repeats the title in another case is left out too",
+      "interface": {
+        "address": "10.0.0.5",
+        "bsd": "en0",
+        "kind": "wifi",
+        "label": "WI-FI",
+        "name": "WI-FI",
+        "reason": "no SSID is reported",
+        "trusted": false
+      },
+      "kind": "wifi",
+      "text": "Wi-Fi (en0)"
+    },
+    {
+      "case": "trusted Ethernet: the network that trusts it",
+      "interface": {
+        "address": "192.168.2.20",
+        "bsd": "en8",
+        "kind": "ethernet",
+        "label": "USB 10/100/1000 LAN",
+        "name": "USB 10/100/1000 LAN",
+        "network": "home-ethernet",
+        "reason": "on Ethernet (router 192.168.2.1)",
+        "subnet": "192.168.2.0/24",
+        "trusted": true
+      },
+      "kind": "ethernet",
+      "text": "home-ethernet (en8 · USB 10/100/1000 LAN)"
+    },
+    {
+      "case": "untrusted Ethernet: the word",
+      "interface": {
+        "address": "192.168.2.20",
+        "bsd": "en8",
+        "kind": "ethernet",
+        "label": "USB 10/100/1000 LAN",
+        "name": "USB 10/100/1000 LAN",
+        "reason": "the DHCP domain example.com isn't home.arpa",
+        "trusted": false
+      },
+      "kind": "ethernet",
+      "text": "Ethernet (en8 · USB 10/100/1000 LAN)"
+    },
+    {
+      "case": "a port with no IPv4 address, its name's own (en3) dropped",
+      "interface": {
+        "bsd": "en3",
+        "kind": "other",
+        "label": "Ethernet Adapter (en3)",
+        "name": "Ethernet Adapter",
+        "reason": "it has no IPv4 address",
+        "trusted": false
+      },
+      "kind": "other",
+      "text": "no IPv4 address (en3 · Ethernet Adapter)"
+    },
+    {
+      "case": "a port of no known kind, with an address",
+      "interface": {
+        "address": "10.1.1.2",
+        "bsd": "en6",
+        "kind": "other",
+        "label": "Bluetooth PAN",
+        "name": "Bluetooth PAN",
+        "reason": "no rule trusts other interfaces",
+        "trusted": false
+      },
+      "kind": "other",
+      "text": "other (en6 · Bluetooth PAN)"
+    },
+    {
+      "case": "a VPN's tunnel, named by its service: SLL has no VPN rules, so it's a tunnel",
+      "interface": {
+        "address": "192.168.12.3",
+        "bsd": "utun5",
+        "kind": "other",
+        "label": "Office",
+        "name": "Office",
+        "reason": "utun interfaces are never trusted",
+        "trusted": false
+      },
+      "kind": "tunnel",
+      "text": "tunnel (utun5 · Office)"
+    },
+    {
+      "case": "loopback: SLL's own word Loopback is no port's name",
+      "interface": {
+        "address": "127.0.0.1",
+        "bsd": "lo0",
+        "kind": "loopback",
+        "label": "Loopback",
+        "name": "Loopback",
+        "reason": "only this Mac reaches it",
+        "subnet": "127.0.0.0/8",
+        "trusted": false
+      },
+      "kind": "loopback",
+      "text": "loopback (lo0)"
+    },
+    {
+      "case": "an en that isn't one of this Mac's hardware ports: a device's link",
+      "interface": {
+        "address": "169.254.217.160",
+        "bsd": "en16",
+        "kind": "other",
+        "label": "",
+        "reason": "it isn't one of this Mac's hardware ports",
+        "subnet": "169.254.0.0/16",
+        "trusted": false
+      },
+      "kind": "device",
+      "text": "device link (en16)"
+    },
+    {
+      "case": "an iPhone's port",
+      "interface": {
+        "bsd": "en9",
+        "kind": "other",
+        "label": "iPhone USB",
+        "name": "iPhone USB",
+        "reason": "an iPhone's or iPad's port is never trusted",
+        "trusted": false
+      },
+      "kind": "device",
+      "text": "device link (en9 · iPhone USB)"
+    },
+    {
+      "case": "an iPad's port, with an address",
+      "interface": {
+        "address": "172.20.10.2",
+        "bsd": "en10",
+        "kind": "other",
+        "label": "iPad USB",
+        "name": "iPad USB",
+        "reason": "an iPhone's or iPad's port is never trusted",
+        "trusted": false
+      },
+      "kind": "device",
+      "text": "device link (en10 · iPad USB)"
+    },
+    {
+      "case": "a port named iPhone-something that isn't a word of its own is no device's",
+      "interface": {
+        "address": "10.1.1.3",
+        "bsd": "en11",
+        "kind": "other",
+        "label": "iPhoneX Dock",
+        "name": "iPhoneX Dock",
+        "reason": "no rule trusts other interfaces",
+        "trusted": false
+      },
+      "kind": "other",
+      "text": "other (en11 · iPhoneX Dock)"
+    },
+    {
+      "case": "a link to a phone or iPad",
+      "interface": {
+        "bsd": "anpi0",
+        "kind": "other",
+        "label": "",
+        "reason": "anpi interfaces are never trusted",
+        "trusted": false
+      },
+      "kind": "device",
+      "text": "device link (anpi0)"
+    },
+    {
+      "case": "an interface the watcher doesn't list",
+      "interface": {
+        "bsd": "en21",
+        "kind": "other",
+        "label": "",
+        "reason": "the network watcher doesn't list it, so nothing is exposed on it",
+        "trusted": false
+      },
+      "kind": "device",
+      "text": "device link (en21)"
+    },
+    {
+      "case": "a tunnel: SLL's own word Tunnel is no port's name",
+      "interface": {
+        "bsd": "utun4",
+        "kind": "other",
+        "label": "",
+        "name": "Tunnel",
+        "reason": "the network watcher doesn't list it, so nothing is exposed on it: a tunnel, a VPN's or a device link's",
+        "trusted": false
+      },
+      "kind": "tunnel",
+      "text": "tunnel (utun4)"
+    },
+    {
+      "case": "IPsec's tunnel",
+      "interface": {
+        "bsd": "ipsec0",
+        "kind": "other",
+        "label": "",
+        "reason": "ipsec interfaces are never trusted",
+        "trusted": false
+      },
+      "kind": "tunnel",
+      "text": "tunnel (ipsec0)"
+    },
+    {
+      "case": "the Thunderbolt Bridge",
+      "interface": {
+        "bsd": "bridge0",
+        "kind": "other",
+        "label": "Thunderbolt Bridge",
+        "name": "Thunderbolt Bridge",
+        "reason": "bridge interfaces are never trusted",
+        "trusted": false
+      },
+      "kind": "bridge",
+      "text": "bridge (bridge0 · Thunderbolt Bridge)"
+    },
+    {
+      "case": "a Thunderbolt bridge's member",
+      "interface": {
+        "bsd": "en1",
+        "kind": "other",
+        "label": "Thunderbolt 1",
+        "name": "Thunderbolt 1",
+        "reason": "Thunderbolt networking is never trusted",
+        "trusted": false
+      },
+      "kind": "bridge",
+      "text": "bridge (en1 · Thunderbolt 1)"
+    },
+    {
+      "case": "a port named Thunderbolt that isn't the bridge or one of its members is no bridge",
+      "interface": {
+        "address": "10.1.1.4",
+        "bsd": "en12",
+        "kind": "other",
+        "label": "Thunderbolt Ethernet Slot 1",
+        "name": "Thunderbolt Ethernet Slot 1",
+        "reason": "no rule trusts other interfaces",
+        "trusted": false
+      },
+      "kind": "other",
+      "text": "other (en12 · Thunderbolt Ethernet Slot 1)"
+    },
+    {
+      "case": "AWDL",
+      "interface": {
+        "bsd": "awdl0",
+        "kind": "other",
+        "label": "",
+        "name": "AWDL",
+        "reason": "awdl interfaces are never trusted",
+        "trusted": false
+      },
+      "kind": "awdl",
+      "text": "AWDL (awdl0)"
+    },
+    {
+      "case": "AWDL's low-latency link",
+      "interface": {
+        "bsd": "llw0",
+        "kind": "other",
+        "label": "",
+        "name": "Low-latency WLAN",
+        "reason": "llw interfaces are never trusted",
+        "trusted": false
+      },
+      "kind": "llw",
+      "text": "low-latency WLAN (llw0)"
+    },
+    {
+      "case": "one known only by its index",
+      "interface": {
+        "bsd": "17",
+        "kind": "other",
+        "label": "",
+        "name": "known only by its index",
+        "reason": "the network watcher doesn't list it, so nothing is exposed on it",
+        "trusted": false
+      },
+      "kind": "other",
+      "text": "no IPv4 address (17)"
+    }
+  ],
+  "absent": [
+    {
+      "case": "an interface named in the log that isn't here now",
+      "bsd": "en5",
+      "text": "not present (en5)"
+    }
+  ]
+}

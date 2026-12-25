@@ -1,0 +1,245 @@
+{
+  "description": "The admin API's routes on 127.0.0.1:9171 and [::1]:9171 (docs/DESIGN.md 8), with schema.json: the router serves exactly these (SLLAdminTests' ContractTests). HEAD answers as GET does, with no body. Another method on one of these paths is 405 with Allow; any other path 404. Every request but /ui/{file} must come from a process of this user (else 403 unidentified-peer); every Host but localhost:9171, 127.0.0.1:9171 and [::1]:9171 is 421. Every POST needs application/json, X-SLL-CSRF with the page's token, Origin (when sent) the page's own and Sec-Fetch-Site (when sent) same-origin; every API GET, Origin (when sent) the page's own and Sec-Fetch-Site (when sent) same-origin or none. Every refusal is an Error body.",
+  "api": {
+    "major": 1,
+    "minor": 0
+  },
+  "guards": {
+    "400": "Error malformed",
+    "403": "Error unidentified-peer, origin or csrf",
+    "404": "Error not-found",
+    "405": "Error method",
+    "413": "Error too-large",
+    "415": "Error content-type",
+    "421": "Error misdirected",
+    "503": "Error timeout, when the daemon doesn't answer in 30 s (GET) or 150 s (POST)"
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/",
+      "answer": "text/html: the page, with its CSRF token",
+      "statuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/ui/{file}",
+      "answer": "the page's static files; no peer lookup",
+      "statuses": [
+        200,
+        404
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/state",
+      "answer": "State",
+      "statuses": [
+        200,
+        304
+      ],
+      "etag": true,
+      "note": "ETag \"<run>-<generation>\"; If-None-Match gets 304 until the generation moves. The page polls it every 3 s."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/log",
+      "answer": "Log",
+      "statuses": [
+        200
+      ],
+      "query": {
+        "n": "lines, 1 to 1000; 200 by default"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sockets",
+      "answer": "Sockets",
+      "statuses": [
+        200,
+        503
+      ],
+      "note": "Scans the listening sockets now. Only the sockets pop-up calls it, every 3 s while it's open."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/networks/proposal",
+      "answer": "Proposal",
+      "statuses": [
+        200,
+        400
+      ],
+      "query": {
+        "interfaces": "comma-separated interface names; every one that can be trusted by default"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/certificates/{certificate}",
+      "answer": "Certificate",
+      "statuses": [
+        200,
+        400,
+        404
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/certificates/{certificate}/pem",
+      "answer": "application/x-pem-file, as a download",
+      "statuses": [
+        200,
+        400,
+        404
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/networks/trust",
+      "request": "TrustRequest",
+      "answer": "Action",
+      "statuses": [
+        200,
+        400,
+        409,
+        422,
+        500,
+        503
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/networks/{network}/remove",
+      "request": "EmptyRequest",
+      "answer": "Action",
+      "statuses": [
+        200,
+        400,
+        404,
+        503
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/cas/replace",
+      "request": "ReplaceRequest",
+      "answer": "Action",
+      "statuses": [
+        200,
+        400,
+        422,
+        500,
+        503
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/cas/{ca}/remove",
+      "request": "EmptyRequest",
+      "answer": "Action",
+      "statuses": [
+        200,
+        400,
+        404,
+        409,
+        503
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/services",
+      "request": "AddServiceRequest",
+      "answer": "ServiceRecord",
+      "statuses": [
+        200,
+        400,
+        409,
+        422,
+        500,
+        503
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/services/{service}",
+      "request": "ChangeServiceRequest",
+      "answer": "ServiceRecord",
+      "statuses": [
+        200,
+        400,
+        404,
+        422,
+        500,
+        503
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/services/{service}/remove",
+      "request": "EmptyRequest",
+      "answer": "ServiceRecord",
+      "statuses": [
+        200,
+        400,
+        404,
+        500,
+        503
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup",
+      "request": "SetupRequest",
+      "answer": "SetupAnswer",
+      "statuses": [
+        200,
+        400,
+        403,
+        409,
+        422,
+        500,
+        503,
+        504
+      ],
+      "note": "Touch ID is the setup app's; the answer comes once it's answered, or refused."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/setup/cancel",
+      "request": "EmptyRequest",
+      "answer": "SetupAnswer",
+      "statuses": [
+        200,
+        400,
+        409
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/devices/{device}/remove",
+      "request": "EmptyRequest",
+      "answer": "Device",
+      "statuses": [
+        200,
+        400,
+        404
+      ],
+      "note": "No Touch ID, no prompt, no queue."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/devices/{device}/name",
+      "request": "NameRequest",
+      "answer": "Device",
+      "statuses": [
+        200,
+        400,
+        404,
+        422
+      ]
+    }
+  ]
+}

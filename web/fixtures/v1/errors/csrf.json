@@ -1,0 +1,4 @@
+{
+  "error" : "csrf",
+  "message" : "the page's token is missing or wrong: reload the page"
+}
