@@ -78,7 +78,7 @@ The Touch ID sheet names the app by its `CFBundleName`, hence the app bundle. Th
 | `SLLNet` | Interfaces, `ipconfig`, classification, the watcher, listener plan, set and factory, the socket scan |
 | `SLLProxy` | The engine: TLS, the gate, the proxy, the WebSocket relay, limits |
 | `SLLWeb` | The home and setup responders, the web folder |
-| `SLLAdmin` | `AdminGateway`, the protocol the API calls the daemon through, with typed answers; the 9171 server, router, guards, peer lookup |
+| `SLLAdmin` | `AdminGateway`, the protocol the API calls the daemon through, with typed answers; the 9171 server, router, guards, peer lookup; the API's JSON and the sockets view |
 | `SLLDaemon` | The `Gateway` actor, the CLI |
 | `loophole`, `loophole-setup` | Executables |
 
@@ -275,32 +275,41 @@ The daemon spawns the app only from the root-owned install (`TrustedPath`), with
 **Every request** must meet all of these:
 - `Host` is `localhost:9171`, `127.0.0.1:9171` or `[::1]:9171`, else 421 (DNS rebinding);
 - both ends of the connection are loopback;
-- **the peer is a process of this user**, found through libproc, else 403. This covers reads too: one rule for every route, and the state names Wi-Fi networks, processes and devices.
+- **the peer is a process of this user**, else 403 `unidentified-peer`. libproc finds the process holding the other end of the socket, and its uid must be this user's; a process it can't find or name, or a lookup that takes over 5 s, is refused. This covers reads too: one rule for every route, and the state names Wi-Fi networks, processes and devices. Only the page's static files under `/ui/` are exempt: they hold nothing of the user's (decided in step 8). The lookup starts at the request's head, while the client is surely connected.
 
-**Every POST** also needs JSON, `X-SLL-CSRF` with the page's token, `Origin` (when sent) equal to the page's own, and `Sec-Fetch-Site` (when sent) `same-origin`.
+**Every POST** also needs JSON, `X-SLL-CSRF` with the page's token, `Origin` (when sent) equal to the page's own, and `Sec-Fetch-Site` (when sent) `same-origin`, at most 64 KiB. **Every API GET** needs `Origin` (when sent) the page's own and `Sec-Fetch-Site` (when sent) `same-origin` or `none`. Bodies are read strictly: a field a route doesn't take is 400.
 
-**Every answer:** `Cache-Control: no-store`; CSP `default-src 'self'; frame-ancestors 'none'`; no CORS.
+**Every answer:** `Cache-Control: no-store`; CSP `default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`; no CORS. Exactly one answer per request, within 30 s for a GET and 150 s for a POST (a setup's start waits on Touch ID), else 503 `timeout`; each answer closes its connection.
 
 | Route | Does |
 |---|---|
 | `GET /` | The page, with its CSRF token |
-| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not; devices; the setup's progress (never the code); banners. `ETag`; built only when something changed (a generation counter). The page polls it every 3 s |
+| `GET /ui/<file>` | The page's scripts and stylesheet, from the installed `web/ui/`, read when the daemon starts |
+| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not; devices; the setup's progress (never the code); banners. A pure function of the daemon's state, never of the clock (the page works out expiry from the dates). `ETag` `"<run>-<generation>"`: the generation moves only when something changed, and the run's token keeps a restarted daemon's count from matching an old tag. The page polls it every 3 s |
 | `GET /api/v1/sockets` | Scans the listening sockets now: the tree grouped by interface and address, with **Expose** on `127.0.0.1` TCP sockets. Only the pop-up calls it, every 3 s while it's open |
 | `GET /api/v1/networks/proposal` | What Trust networks would do now ([4](#4-trusted-networks-and-cas)) |
 | `POST /api/v1/networks/trust` | `{interfaces, subnets}`: confirm, with the subnets shown |
 | `POST /api/v1/networks/<id>/remove` | Remove a rule; its CA stays |
 | `POST /api/v1/cas/replace`, `POST /api/v1/cas/<n>/remove` | The explicit CA actions |
-| `POST /api/v1/services`, `/services/<id>`, `/services/<id>/remove` | Add (on by default, as Expose does), change, remove |
-| `POST /api/v1/setup`, `/setup/cancel` | Start an enrollment (`{name?, address?}`): the Touch ID is the app's. Answers `{started, expires, address}`, never the code |
+| `POST /api/v1/services`, `/services/<id>`, `/services/<id>/remove` | Add (`{name, port, id?, enabled?, websocket?}`: on by default, as Expose does; the id made from the name when it isn't given), change, remove |
+| `POST /api/v1/setup`, `/setup/cancel` | Start an enrollment (`{address?}`; the device's name is typed on the device): the Touch ID is the app's. Answers `{started, expires, address}`, never the code |
 | `POST /api/v1/devices/<id>/remove`, `/devices/<id>/name` | Revoke; rename (display only) |
-| `GET /api/v1/certificates/<id>`, `…/pem` | One certificate taken apart, for the certificate dialog |
+| `GET /api/v1/certificates/<id>`, `…/pem` | One certificate taken apart, for the certificate dialog. The id is its kind and SHA-256, `ca-`, `server-`, `signer-` or `device-` and 64 hex digits, as the state gives each; the daemon finds it among what it holds, never by a path from the request. No list route: the state names every certificate |
 | `GET /api/v1/log?n=200` | The log's tail, which holds no secrets |
 
-`web/api/v1/` holds the routes and the schema of every body. Fixtures are checked by both the Swift tests and the page's tests, so the two sides can't drift. `loophole status` reads `/api/v1/state`.
+`web/api/v1/` holds the routes and the schema of every body. The fixtures in `web/fixtures/v1/` are written by the Swift encoders and compared on every run, and both sides check them against the schema, so the two can't drift; `labels.json` holds the interface label's cases, which both sides check too. `loophole status` reads `/api/v1/state`.
+
+**The server starts before the state loads**, so a refusal shows on the page. If 9171 can't be bound (smgw still holds it), the daemon serves on and tries again every 30 s. A missing or unreadable `web/ui/` gives a compiled-in page that says why; the API answers as usual.
 
 ## 9. The home page on 8443
 
 **`https://<address>:8443/`**: one bookmark per Mac address. It lists the services that are on, linked at the host the device used, and shows "this device: My iPad, certificate until …". It offers the profile of every CA, over HTTPS. It's on whenever the Mac is on a trusted network, with no switch, and it requires a device certificate like every port. It listens like a service: one listener per trusted address, pinned to its interface.
+
+Decided in step 9:
+- **Routes:** `GET /`, and `GET /ca/<n>.mobileconfig` for each active CA's profile; anything else 404, any other method 405. A static page with no script.
+- **What it lists** comes from a board the daemon publishes at every recompute: the services that are on with the addresses where each listener is open, where home is open, and every CA's profile (made again only when the CAs change). A service open at the address the device used is a link there; one that isn't says where it is open. Every address where home is open links to home there, this one marked. The device's name and expiry come from the device list at each request, so a rename shows at once; within 30 days of expiry the page says to set the device up again.
+- **No refusal pages:** a device the list doesn't take fails the handshake, as on every port.
+- **`loophole selftest --sockets`**, for the user: the socket options as the kernel takes them, a listener pinned to each trusted interface with `IP_BOUND_IF` read back, and TLS 1.3 and 1.2 against the real engine with `openssl s_client` (throwaway keys): the device signer named in the CertificateRequest while the server certificate is a server CA's and names `127.0.0.1` alone; an enrolled identity answered; none, or one from the signer the list doesn't know, refused. LibreSSL may not decode TLS 1.3's `certificate_authorities`: its silence there is inconclusive, not a failure.
 
 **Why not 443** (spikes A2 and B7). Without root, macOS allows a port below 1024 only on `0.0.0.0`, and two `0.0.0.0:443` listeners, each pinned to its interface with `IP_BOUND_IF`, do bind side by side with `SO_REUSEPORT`. But the one pinned to Ethernet never completes a connection from the iPad on the Wi-Fi subnet: the connections stay in `SYN_RCVD`. A pinned wildcard listener doesn't scope its SYN-ACK, which leaves by the on-link route of the iPad's subnet, over Wi-Fi, with the Ethernet address as its source, and the network drops it. Per-address listeners pinned the same way work. So home listens on 8443, the one kind of listener the design has.
 
@@ -417,10 +426,10 @@ K: copied nearly verbatim. A: copied and changed. N: new.
 | | `GatewayEngine` (the issuer is the device signer's), `ClientCertificatePolicy`, `RequestGate` (no path blocklist, no read-only) | A |
 | `SLLWeb` | `Replies`, `WebAssets` | K |
 | | `SetupResponder`, `EnrollmentSetup` (the covering CA; no signer, no code-derived key), `HomeResponder` (8443, CA downloads), `WebBundle` (one folder, no manifest) | A |
-| `SLLAdmin` | `LocalUIServer`, `PeerLookup`, `APIReply` | K |
-| | `LocalUI` (new routes; the peer rule on every request), `V1/Requests` (one action per request) | A |
+| `SLLAdmin` | `LocalUIServer` → `AdminServer`, `PeerLookup` (the peer's uid checked too), `APIReply` → `Wire` | K |
+| | `LocalUI` → `AdminAPI` (new routes; the peer rule on every request), `V1/Requests` (one action per request) | A |
 | `SLLDaemon` | `GatewayLog` | K |
-| | `Gateway` (no signed state; no CA is normal; per-CA certificates; retries), `GatewayView` (smaller state), `PortsView` → `/sockets`, `CAKey` (one item per key), `Paths`, `StateFiles`, `CLI`, `Status`, `Serve` (no socket loop), `Selftest` (`IP_BOUND_IF` read back, the issuer named), `SetupHandoff` | A |
+| | `Gateway` (no signed state; no CA is normal; per-CA certificates; retries), `GatewayView` (smaller state) → `Gateway+State` and SLLAdmin's `Wire`, `PortsView` → SLLAdmin's `SocketsView` for `/sockets`, `CertificatesView` → `Gateway.certificate` and SLLAdmin, `CAKey` (one item per key), `Paths`, `StateFiles`, `CLI`, `Status`, `Serve` (no socket loop), `Selftest` (`IP_BOUND_IF` read back, the issuer named), `SetupHandoff` | A |
 | `loophole-setup` | `QRCode` | K |
 | | `SetupWindow` (no revoke, no changes panel), `Commands.setup`, `ApproverClient` and `Protocol` (an `enroll` session only), `SecureEnclaveSigner` → an `LAContext` gate, `TrustedPath`, `LoginKeychain` (into the daemon) | A |
 | `web/` | `ui/` lib, `iface.js`, `sockets-tree.js`, `cert-dialog.js`, `log.js`, `ui.css`; `device/` pages; `tools/shot` | K |
