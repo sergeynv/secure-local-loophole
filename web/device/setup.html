@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Set up this device · Secure Localhost Loophole</title>
+<style>{{css}}</style>
+<script src="/setup/setup.js" defer></script>
+</head>
+<body>
+<main>
+<p class="sub">Secure Localhost Loophole on {{hostLabel}}</p>
+<h1>Set up this device</h1>
+<noscript><p class="card bad">This page needs JavaScript. Turn it on in Settings › Apps › Safari › Advanced.</p></noscript>
+<div id="nocode" class="card bad" hidden>
+<p>This page needs the link from the QR code. Scan the QR code on the Mac again.</p>
+</div>
+<div id="closed" class="card bad" hidden>
+<p>This setup has ended. Start a new one on the Mac: localhost:9171 › Devices › Add a device.</p>
+</div>
+<div id="steps">
+<div class="card warn compare">
+<h2>Compare this fingerprint with the Mac's window</h2>
+<p>This page came over plain HTTP, so someone on the network could have changed it. The fingerprint is how you know the profile is the Mac's own.</p>
+<p class="fp">SHA-256: {{fingerprint}}</p>
+<p>It must match the window on the Mac, and the profile's More Details in Settings. If it doesn't, stop, and remove the profile.</p>
+</div>
+<p>The profile holds <b>{{caName}}</b>. It lets this device trust the Mac at the addresses {{caRanges}}, and for no host name.</p>
+<ol>
+<li>Tap <b>Download the profile</b>. Safari asks to allow it: tap Allow.
+<a class="button" href="/setup/ca.mobileconfig">Download the profile</a></li>
+<li>Open <span class="path">Settings › General › VPN &amp; Device Management › {{caName}}</span>. Check the fingerprint in More Details, then tap Install.</li>
+<li>Open <span class="path">Settings › General › About › Certificate Trust Settings</span>, and turn on <b>{{caName}}</b>.</li>
+<li>Come back here. This page continues by itself.</li>
+</ol>
+<p id="status" class="card" role="status">Waiting for the trust…</p>
+<div id="untrusted" class="card warn" hidden>
+<p><b>Trust not detected yet.</b> Check that the profile is installed (step 2), and that its trust is on (step 3).</p>
+<button id="check" class="button" type="button">Check again</button>
+</div>
+</div>
+</main>
+</body>
+</html>
