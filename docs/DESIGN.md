@@ -63,7 +63,7 @@ SLL is the successor of smgw (secure-mac-gateway), a working prototype. SLL is a
 
 | Process | Runs as | Holds | Talks to |
 |---|---|---|---|
-| `loophole serve` | the user, LaunchAgent (`LimitLoadToSessionType: Aqua`) | the SE key blobs (through the keychain), server keys on disk, the device list in memory | the network, 9171, the setup app over pipes |
+| `loophole serve` | the user, LaunchAgent (`LimitLoadToSessionType: Aqua`); only the account that installed it, any other exits 0 at once (section 11) | the SE key blobs (through the keychain), server keys on disk, the device list in memory | the network, 9171, the setup app over pipes |
 | `loophole-setup` in `Secure Localhost Loophole.app` | the user, spawned by the daemon | the enrollment code, while its window is open | the daemon, JSON lines on stdin and stdout |
 | `loophole` CLI | the user, in a terminal | nothing | the daemon through 9171 (`status`), or nothing (`keys`, `selftest`, `version`) |
 
@@ -340,35 +340,50 @@ Limits, also kept: 64 KiB of headers, 100 fields; 512 connections, 128 per devic
  scripts/install.sh [--dry-run] [--yes]   (in your own terminal, as yourself)
    as you    checks: macOS 26, arm64, not root or sudo, the console user, Swift 6.2 or later on PATH
              warns about uncommitted files (doesn't refuse)
-             smgw: a note if it's installed; refused while its agent is loaded, or while anything but SLL's own
-               daemon listens on 9171; then asks, once
+             smgw: refused while its agent is loaded or its plist is in /Library/LaunchAgents (RunAtLoad); a note if
+               anything else of it is installed; refused while anything but SLL's own daemon listens on 9171
+             your state: the keychain items its files need (attributes only, no dialog); if any is missing, says which
+               and why, and offers a fresh start (default no; --yes says no); then asks to go ahead
              swift build -c release (Package.resolved pinned); assembles the install in the checkout's .build/install/:
                loophole, Secure Localhost Loophole.app, web/ (web/device and web/ui); codesign -s - --options runtime;
-               the LaunchAgent with your log folder filled in
+               the LaunchAgent with your log folder filled in; installer-uid, your uid
    sudo -v
-   as you    launchctl bootout the old agent (an agent in your GUI domain needs no sudo)
+   as you    launchctl bootout the old agent (an agent in your GUI domain needs no sudo); the fresh start, if chosen:
+               the state folder and the logs, then the keychain items
    sudo      cp -R the assembled tree to /usr/local/libexec/secure-local-loophole.new; chown root:wheel;
-               chmod u=rwX,go=rX (755 folders and executables, 644 the rest); rm the old folder; mv the new one in
-             /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644
+               chmod u=rwX,go=rX (755 folders and executables, 644 the rest); check it (root's alone, no symlink,
+               every file there, installer-uid yours); rm the old folder; mv the new one in
+             /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644, from the installed copy
              socketfilterfw: remove the old entry, add and unblock the new binary
              sudo -k
    as you    the log folder; the installed loophole keys (the keychain's one-time dialogs after a rebuild, here)
              launchctl enable and bootstrap gui/$UID …; wait (90 s) until loophole status answers
  scripts/uninstall.sh [--purge] [--dry-run]
-   boots it out (as you); sudo removes the firewall entry, the plist and the folder; sudo -k; deletes the keychain
-   items (as you); --purge also deletes the state folder and the logs; says to remove the profiles on each device
+   boots it out (as you); sudo removes the firewall entry, the plist and the folder; sudo -k
+   without --purge: keeps the state, the logs and the keychain items, together
+   --purge: deletes the state folder and the logs, then the keychain items (as you); says to remove the profiles on
+     each device
 ```
 
-- **The installed files are root-owned.** It costs nothing once `sudo` copies them. The daemon checks, when it starts, that its binary, the app and the web folder are root-owned (smgw's `TrustedPath`) and refuses otherwise. `install.sh` checks the same right after the copy, and refuses before the copy if a folder above the install isn't root's.
+- **The installed files are root-owned.** It costs nothing once `sudo` copies them. The daemon checks, when it starts, that its binary, the app and the web folder are root-owned (smgw's `TrustedPath`) and refuses otherwise. `install.sh` checks the same on the new copy before the swap, so a failure leaves the old install as it was, and refuses before the build if a folder above the install isn't root's.
 - **The binaries stay signed** (ad hoc, hardened runtime; identifiers `local.secure-local-loophole` and `local.secure-local-loophole.setup`): the keychain items' ACL and the firewall entry depend on it.
-- **One tree, assembled as you, copied by `sudo`.** The build, the app bundle, the signatures, the web files and the rendered plist all happen as you in `.build/install/`. Root's part is a copy into `secure-local-loophole.new`, owned by root from the start (`cp` without `-p`), then the swap: the old folder goes only once the new one is whole, so a failure leaves the old install as it was.
+- **One tree, assembled as you, copied by `sudo`.** The build, the app bundle, the signatures, the web files, the rendered plist and the uid file all happen as you in `.build/install/`. Root's part is a copy into `secure-local-loophole.new`, owned by root from the start (`cp` without `-p`), a check, then the swap: the old folder goes only once the new one is whole and checked. `cp -R` copies a symlink as a symlink, and the check refuses it, so root never reads through one. The LaunchAgent goes into `/Library/LaunchAgents` from the installed, root-owned copy, a plain file, never from a file you own.
+- **One account serves.** `/Library/LaunchAgents` loads the agent in every account's Aqua session, and each `loophole serve` would race for 9171. The install writes the installing account's uid into `installer-uid` in the installed folder (`InstallPaths.installerUID`: decimal digits, then a newline). `loophole serve` decides first, before the state, the log or any socket, and reads the file only once it and every folder above it are root's alone (`TrustedPath`):
+  - its own uid: it serves;
+  - another uid: it exits 0;
+  - the file missing, malformed (anything but the digits and one newline, 0 included) or not root's alone: no account serves, each exits 0, and says why on stderr. `install.sh` writes the file and checks it before the swap, so this means the install was changed afterwards, and only a new install mends it.
+
+  The agent's `KeepAlive` is `{SuccessfulExit: false}`: launchd starts it again after a failure or a crash (at most every 10 s), never after an exit 0. A clean stop (SIGTERM) also stays stopped until the next login or install.
+- **The state and its keys go together.** The state's files need their keychain items, which can't be made again: `device-signing` for `device-signing/issuer.pem`, `ca-<n>` for each `cas/<n>/ca.pem`. State without its keys can't be used: without `device-signing` no enrolled device can be checked, so the daemon refuses to start while `devices.json` lists any; without `ca-<n>` that CA's addresses stay shut. Keys without state are harmless: the next start uses or replaces them. So:
+  - `uninstall.sh` keeps the state, the logs and the keys; `--purge` deletes them all, the state first, so a failure halfway never leaves state without its keys;
+  - `install.sh` asks the keychain for each item the state needs with `security find-generic-password`, which reads attributes only, so no dialog. When any is missing, it says which and why, and offers the same purge: default no, `--yes` and a dry run say no, and it runs only once the daemon has stopped.
 - **The web files** sit in one folder, `web/`, holding exactly the checkout's `web/device/` and `web/ui/`: plain files only (a symlink refuses the install), dotfiles left out, nothing else of `web/` (tests, tools, fixtures, `api/`, `node_modules`). Replaced by each install and read when the daemon starts. An install restarts the daemon.
 - **Port 9171:** SLL's own daemon is the pid launchd reports for the agent; any other listener refuses the install, a `loophole serve` started by hand included. `lsof` as the user sees only the user's processes, which is where smgw ran.
 - **`loophole keys` failing** (a dialog denied) is a warning: the daemon starts anyway, and its own reads ask again.
-- **The keychain items are found by their service alone:** `uninstall.sh` repeats `security delete-generic-password -s local.secure-local-loophole` on the login keychain until none is left (at most 64), so an item `config.json` no longer names goes too.
+- **The keychain items are found by their service alone:** `uninstall.sh --purge` repeats `security delete-generic-password -s local.secure-local-loophole` on the login keychain until none is left (at most 64), so an item `config.json` no longer names goes too.
 - **Paths come from the password database,** as the daemon finds them (`StatePaths`), never from `$HOME`.
-- **Tested by dry runs:** `scripts/test-install-scripts.sh` runs both scripts in fake roots (`SLL_TEST_ROOT`, honoured only with `--dry-run`), where every tool that changes something is a stub that records its call and fails.
-- **Before the first install over smgw:** run `/usr/local/bin/smgw-uninstall --purge`, which frees 9171 and removes its agent, keychain items and firewall entry. On each device, remove smgw's two profiles: its CA can vouch for every private range. `install.sh` says so when it finds any of smgw's files, and refuses while its agent is loaded.
+- **Tested by dry runs:** `scripts/test-install-scripts.sh` runs both scripts in fake roots (`SLL_TEST_ROOT`, honoured only with `--dry-run`), where every tool that changes something is a stub that records its call and fails, and the steps a dry run only prints run against stubs.
+- **Before the first install over smgw:** run `/usr/local/bin/smgw-uninstall --purge`, which frees 9171 and removes its agent, keychain items and firewall entry. On each device, remove smgw's two profiles: its CA can vouch for every private range. `install.sh` refuses while smgw's agent is loaded, and while its plist is still in `/Library/LaunchAgents`: it has `RunAtLoad`, so smgw would start again at the next login and take 9171 first. It notes any other smgw file it finds.
 
 ## 12. State on disk
 

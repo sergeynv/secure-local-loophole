@@ -190,7 +190,7 @@ Built on 2026-12-25: `scripts/install.sh`, `uninstall.sh` and `lib/common.sh`, t
   - root-owned files;
   - uncommitted files warned about, not refused;
   - `loophole keys` run as the user;
-  - uninstall removes the keychain items under the service.
+  - uninstall --purge removes the state, then the keychain items under the service; without it, both stay.
 - **Done when** the dry runs pass, and the user's first real install answers `loophole status`.
 
 ## Step 11. On the devices: the notes' "done when"
