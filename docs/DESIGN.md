@@ -293,7 +293,7 @@ The daemon spawns the app only from the root-owned install (`TrustedPath`), with
 |---|---|
 | `GET /` | The page, with its CSRF token |
 | `GET /ui/<file>` | The page's scripts and stylesheet, from the installed `web/ui/`, read when the daemon starts |
-| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not; devices; the setup's progress (never the code); banners. A pure function of the daemon's state, never of the clock (the page works out expiry from the dates). `ETag` `"<run>-<generation>"`: the generation moves only when something changed, and the run's token keeps a restarted daemon's count from matching an old tag. The page polls it every 3 s |
+| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not; devices; the setup's progress (never the code); banners. A pure function of the daemon's state, never of the clock (the page works out expiry from the dates). `ETag` `"<run>-<generation>"`: the generation moves only when something changed, and the run's token keeps a restarted daemon's count from matching an old tag. A device's last-seen time alone isn't a change (the tag would move at every poll while a device is in use): the state keeps the last one until something else changes. The page polls it every 3 s |
 | `GET /api/v1/sockets` | Scans the listening sockets now: the tree grouped by interface and address, with **Expose** on `127.0.0.1` TCP sockets. Only the pop-up calls it, every 3 s while it's open |
 | `GET /api/v1/networks/proposal` | What Trust networks would do now ([4](#4-trusted-networks-and-cas)) |
 | `POST /api/v1/networks/trust` | `{interfaces, subnets}`: confirm, with the subnets shown |
@@ -393,7 +393,7 @@ Limits, also kept: 64 KiB of headers, 100 fields; 512 connections, 128 per devic
 | `cas/<n>/server.pem`, `server.key.pem` | Its server certificate and key |
 | `cas/<n>/addresses.json` | The addresses seen in its ranges, with when, for the 24-hour drop |
 | `device-signing/issuer.pem` | The device-signing issuer's certificate |
-| `devices.json` | The device list: id, name, model, SHA-256, serial, enrolled, not after, last seen (written at most once a minute) |
+| `devices.json` | The device list: id, name, model, SHA-256, serial, enrolled, not after, last seen. A change (an enrollment, a removal, a rename) is written at once, and a write that fails is tried again every 30 s; a last-seen time alone waits for the minute's save, so it's written at most once a minute |
 | `devices/<id>.pem` | Each device's certificate, public, for the page |
 | login keychain, service `local.secure-local-loophole` | Accounts `ca-<n>` and `device-signing`: the Secure Enclave key blobs |
 | `~/Library/Logs/secure-local-loophole/loophole.log` | 1 MiB × 3 |

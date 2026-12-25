@@ -15,9 +15,12 @@ import SLLWeb
 public final class DeviceStore: Sendable {
     private struct State {
         var list = DeviceList()
-        /// Bumped by every change; the file holds `written`.
+        /// Bumped by every change, a last-seen time included; the file holds the writer's `written`.
         var version: UInt64 = 0
-        /// Changes since the last good write, or a failed write to retry.
+        /// The version of the last change that isn't a last-seen time.
+        var changed: UInt64 = 0
+        /// Changes since the last good write, or a failed write of one to retry: written within 30 s. A last-seen time
+        /// alone isn't one: it waits for the minute's save, so devices.json is written at most once a minute for it.
         var unsaved = false
         var problem: String?
     }
@@ -39,7 +42,7 @@ public final class DeviceStore: Sendable {
 
     public func device(id: DeviceID) -> DeviceEntry? { state.withLockedValue { $0.list.device(id: id) } }
 
-    /// Changes not on disk yet, and why, if a write failed.
+    /// Changes not on disk yet, last-seen times aside, and why, if a write failed.
     var unsaved: (Bool, String?) { state.withLockedValue { ($0.unsaved, $0.problem) } }
 
     // MARK: Changing
@@ -59,6 +62,7 @@ public final class DeviceStore: Sendable {
         try state.withLockedValue { s in
             try s.list.add(entry)
             s.version += 1
+            s.changed = s.version
             s.unsaved = true
         }
     }
@@ -68,6 +72,7 @@ public final class DeviceStore: Sendable {
         state.withLockedValue { s in
             guard let entry = s.list.remove(id: id) else { return nil }
             s.version += 1
+            s.changed = s.version
             s.unsaved = true
             return entry
         }
@@ -77,18 +82,17 @@ public final class DeviceStore: Sendable {
         try state.withLockedValue { s in
             try s.list.rename(id: id, to: name)
             s.version += 1
+            s.changed = s.version
             s.unsaved = true
             return s.list.device(id: id)!
         }
     }
 
-    /// A request from this device: its last-seen time, written with the next save (at most once a minute).
+    /// A request from this device: its last-seen time, written with the next save, the minute's at the latest. Not an
+    /// unsaved change: the 30 s retry doesn't write for it.
     func noteSeen(id: DeviceID, at date: Date) {
         state.withLockedValue { s in
-            if s.list.noteSeen(id: id, at: date) {
-                s.version += 1
-                s.unsaved = true
-            }
+            if s.list.noteSeen(id: id, at: date) { s.version += 1 }
         }
     }
 
@@ -106,9 +110,7 @@ public final class DeviceStore: Sendable {
             }
             written = version
             state.withLockedValue { s in
-                if s.version == version {
-                    s.unsaved = false
-                }
+                if s.changed <= version { s.unsaved = false }
                 s.problem = nil
             }
         }
