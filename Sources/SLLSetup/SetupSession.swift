@@ -312,7 +312,8 @@ public enum DisplayText {
             }
             out.unicodeScalars.append(u)
         }
-        return out.count > max ? String(out.prefix(max - 1)) + "…" : out
+        guard out.count > max else { return out }
+        return max > 1 ? String(out.prefix(max - 1)) + "…" : String(out.prefix(Swift.max(0, max)))
     }
 }
 

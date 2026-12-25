@@ -313,6 +313,9 @@ final class SetupSessionTests: XCTestCase {
         r2.receive(line(.closed(why: " \n")))
         XCTAssertEqual(emitted2.all, [.closed(why: "loophole ended the setup")])
         XCTAssertEqual(DisplayText.clean(String(repeating: "a", count: 50), max: 10), "aaaaaaaaa…")
+        XCTAssertEqual(DisplayText.clean("abc", max: 1), "a")
+        XCTAssertEqual(DisplayText.clean("abc", max: 0), "")
+        XCTAssertEqual(DisplayText.clean("  My  iPad  ", max: 40), "My iPad")
     }
 
     func testTheRunnerShowsEveryChange() throws {
