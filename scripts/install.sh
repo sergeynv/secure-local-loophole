@@ -16,14 +16,14 @@
 #            why, and offers a fresh start (default no; --yes answers no); then it asks, once
 #   1. as you   swift build -c release of loophole and loophole-setup, from the checkout, with the pinned dependencies
 #   2. as you   assembles what gets installed in the checkout's .build/install/: loophole, Secure Localhost
-#               Loophole.app, web/ (web/device and web/ui only), and the LaunchAgent with your log folder filled in;
-#               signs both ad hoc with the hardened runtime, which the keychain items' ACL and the firewall entry
-#               depend on
+#               Loophole.app, web/ (web/device and web/ui only), the LaunchAgent with your log folder filled in, and
+#               installer-uid, your uid (the LaunchAgent loads in every account's session; only yours serves); signs
+#               both ad hoc with the hardened runtime, which the keychain items' ACL and the firewall entry depend on
 #   3. sudo -v; stops the running daemon (launchctl bootout, as you: it's an agent in your GUI session); the fresh
 #               start if you chose it, as you: the state folder and the logs, then the keychain items left
 #   4. sudo     copies that tree to /usr/local/libexec/secure-local-loophole.new, root:wheel, 755 for folders and
-#               executables and 644 otherwise; checks it (root's alone, no symlink, every file there), then swaps it
-#               in: the old copy is removed only once the new one is whole and checked
+#               executables and 644 otherwise; checks it (root's alone, no symlink, every file there, installer-uid
+#               naming you), then swaps it in: the old copy is removed only once the new one is whole and checked
 #   5. sudo     /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644, from the installed copy
 #   6. sudo     the application firewall: the old entry out, the new binary in and unblocked; then sudo -k
 #   7. as you   your log folder; the installed loophole keys, so the keychain's dialogs after a rebuild come up here
@@ -371,12 +371,15 @@ step_assemble() {
     run "$PLUTIL" -replace StandardOutPath -string "$LOG_DIR/launchd.log" "$plist"
     run "$PLUTIL" -replace StandardErrorPath -string "$LOG_DIR/launchd.log" "$plist"
     run "$PLUTIL" -lint "$plist"
+    # Whose install it is: the LaunchAgent loads in every account's session, and only yours serves (docs/DESIGN.md 11).
+    write_line "$MY_UID" "$TREE/${INSTALLER_UID##*/}"
 }
 
 step_stop() {
     CURRENT_STEP="stopping the running daemon (3)"
-    section "3. sudo, for the root steps; then stop the running daemon (as you: an agent in your GUI session), and the" \
-        "fresh start if you chose it"
+    local title="3. sudo, for the root steps; then stop the running daemon (as you: an agent in your GUI session)"
+    if ((${#STATE_MISSING[@]})); then title+="; the fresh start, if you chose it"; fi
+    section "$title"
     ask_sudo || die "sudo refused: nothing was installed, and the daemon runs on if it did"
     if agent_pid "$AGENT_LABEL"; then
         run "$LAUNCHCTL" bootout "gui/$MY_UID/$AGENT_LABEL"
@@ -423,9 +426,11 @@ step_install() {
 
 verify_new_tree() { # DIR: the copy, before it's swapped in. What the daemon and the setup app check when they start
     # (SLLSetup's TrustedPath): DIR a folder, nothing in it anyone else's or writable by others, no symlink (cp -R
-    # copies a symlink you staged as a symlink: refused here, so root never reads through it), every file there. The
-    # folders above it were checked before the build (check_targets)
-    local dir=$1 bad
+    # copies a symlink you staged as a symlink: refused here, so root never reads through it), every file there, and
+    # the uid file naming you, as loophole serve reads it. The folders above it were checked before the build
+    # (check_targets)
+    local dir=$1 bad uid_file
+    uid_file=$1/${INSTALLER_UID##*/}
     [[ -d $dir && ! -L $dir ]] || die "$dir isn't a folder after the copy; the installed copy stays as it was"
     bad=$(tree_violation "$dir")
     [[ -z $bad ]] || die "$bad isn't root-owned and closed to others after the copy; the installed copy stays as it was"
@@ -437,6 +442,11 @@ verify_new_tree() { # DIR: the copy, before it's swapped in. What the daemon and
     check_root_only "$dir/$APP_NAME/Contents/Info.plist" file
     check_root_only "$dir/web" dir
     check_root_only "$dir/$AGENT_LABEL.plist" file
+    check_root_only "$uid_file" file
+    if [[ $(<"$uid_file") != "$MY_UID" || $("$STAT" -f %z "$uid_file") != $((${#MY_UID} + 1)) ]]; then
+        die "$uid_file doesn't hold your uid ($MY_UID) and a newline: loophole serve would serve no one;" \
+            "the installed copy stays as it was"
+    fi
 }
 
 step_agent() {

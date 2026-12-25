@@ -6,7 +6,7 @@
 # (docs/DESIGN.md 15): they guarded the build against the user's own processes.
 #
 #   output      say, info, section, warn, die, usage_error, confirm, ask
-#   running     show, show_note, run, try, capture: each prints the command, then runs it unless a dry run
+#   running     show, show_note, run, try, capture, write_line: each prints the command, then runs it unless a dry run
 #   paths       choose_root (SLL_TEST_ROOT, for the tests' dry runs only), the system paths, and yours from the
 #               password database (who_am_i), never from $HOME
 #   ownership   check_root_only, check_root_chain, tree_violation, guard
@@ -149,6 +149,16 @@ capture() { # NAME PLACEHOLDER CMD...: print CMD, put its stdout in NAME (PLACEH
     return "$_rc"
 }
 
+write_line() { # TEXT PATH: print it as the command it is, then (unless a dry run) write TEXT and a newline to PATH
+    local cmd
+    fmt printf '%s\n' "$1"
+    cmd=$REPLY
+    quote_word "$2"
+    printf '+ %s >%s\n' "$cmd" "$REPLY"
+    if ((DRY_RUN)); then return 0; fi
+    printf '%s\n' "$1" >"$2" || die "this failed: writing $2"
+}
+
 # ------------------------------------------------------------------------------------------------------------- paths
 
 set_paths() { # [ROOT]: every system path; ROOT is only ever set by the tests' dry runs
@@ -180,6 +190,8 @@ set_paths() { # [ROOT]: every system path; ROOT is only ever set by the tests' d
     LIB=$LIBEXEC_PARENT/secure-local-loophole
     LOOPHOLE=$LIB/loophole
     APP=$LIB/$APP_NAME
+    # Your uid, the only account whose loophole serve serves (docs/DESIGN.md 11).
+    INSTALLER_UID=$LIB/installer-uid
     AGENTS_DIR=$R/Library/LaunchAgents
     PLIST=$AGENTS_DIR/$AGENT_LABEL.plist
     # smgw's, if it's installed: its LaunchAgent (RunAtLoad), its folder, its uninstaller.

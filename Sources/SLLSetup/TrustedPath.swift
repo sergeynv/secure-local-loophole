@@ -21,6 +21,8 @@ public enum InstallPaths {
     public static let appInfoPlist = appBundle + "/Contents/Info.plist"
     /// The web files, replaced by each install and read when the daemon starts.
     public static let webRoot = root + "/web"
+    /// The installing account's uid, in decimal, then a newline: the only account whose `loophole serve` serves.
+    public static let installerUID = root + "/installer-uid"
 }
 
 /// What `lstat` says about a path, as far as trust goes.

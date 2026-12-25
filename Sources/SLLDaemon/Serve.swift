@@ -2,6 +2,7 @@
 // Adapted from smgw's SMGDaemon/Serve.swift: no socket loop (sockets are scanned only before something opens, or when
 // the page's pop-up asks), no developer mode, no signed state to reload.
 //
+//   whose install it is, first: any account but the one that installed it exits 0 before it touches anything ─►
 //   the admin page on 127.0.0.1:9171 and [::1]:9171 (first, so a refusal shows on the page; a port another app holds
 //   is tried again every 30 s) ─► the state (Gateway.start) ─► netwatch (SCDynamicStore, 200 ms coalescing, a 60 s
 //   poll; can't subscribe: nothing opens) ─► every 5 s: retries, the setup's deadlines, last-seen times, the home page's
@@ -20,6 +21,8 @@ import SystemConfiguration
 
 enum Serve {
     static func run(verbose: Bool, io: CLIOutput) async -> ExitCode {
+        // Before the state, the log or any socket: another account's session leaves them all alone.
+        if let code = gate(uid: getuid(), io: io) { return code }
         signal(SIGPIPE, SIG_IGN)
         let paths: StatePaths
         do {
@@ -154,6 +157,79 @@ enum Serve {
             if f.kind == .directory, let why = rootOnlyTree(path, facts: facts) { return why }
         }
         return nil
+    }
+
+    // MARK: Whose install it is
+
+    /// Which account may serve (docs/DESIGN.md 11). The LaunchAgent sits in /Library/LaunchAgents, so launchd starts
+    /// `loophole serve` in every account's Aqua session; each would race for port 9171. The install records the
+    /// installing account's uid in the root-owned tree, and only that account serves.
+    enum Owner: Equatable {
+        /// This account installed it: serve.
+        case thisAccount
+        /// Another account did: exit 0, which the LaunchAgent's `KeepAlive {SuccessfulExit: false}` leaves stopped
+        /// for the rest of this session.
+        case otherAccount(installer: uid_t)
+        /// The install names no account to trust: the file is missing, isn't root's alone (as `TrustedPath` checks),
+        /// or doesn't hold a uid. No account serves; each exits 0 too, since only a new install can mend it and
+        /// launchd would otherwise start it again every 10 s in every session.
+        case unknown(String)
+    }
+
+    /// Decides from `InstallPaths.installerUID`, read only once it and every folder above it are root's alone.
+    static func owner(
+        uid: uid_t, facts: (String) -> FileFacts? = TrustedPath.lstatFacts, read: (String) -> [UInt8]? = readSmallFile
+    ) -> Owner {
+        let path = InstallPaths.installerUID
+        do {
+            try TrustedPath.check(path, facts: facts)
+        } catch {
+            return .unknown(error.message)
+        }
+        guard let bytes = read(path) else { return .unknown("\(path) can't be read") }
+        guard let installer = parseUID(bytes) else { return .unknown("\(path) doesn't hold a uid") }
+        return installer == uid ? .thisAccount : .otherAccount(installer: installer)
+    }
+
+    /// Run first by `run`: the exit status for an account that mustn't serve, having said why on stderr (which
+    /// launchd writes to the installing account's launchd.log, where it can), or nil to serve. It writes nothing else.
+    static func gate(
+        uid: uid_t, io: CLIOutput, facts: (String) -> FileFacts? = TrustedPath.lstatFacts,
+        read: (String) -> [UInt8]? = readSmallFile
+    ) -> ExitCode? {
+        switch owner(uid: uid, facts: facts, read: read) {
+        case .thisAccount:
+            return nil
+        case .otherAccount(let installer):
+            io.err("loophole: installed for uid \(installer), and this is uid \(uid): not serving in this session\n")
+            return .ok
+        case .unknown(let why):
+            io.err("loophole: \(why), so the install names no account to serve: run scripts/install.sh again\n")
+            return .ok
+        }
+    }
+
+    /// The uid as install.sh writes it: decimal digits with no sign or leading zero, then one newline. Never 0 (root
+    /// never runs it) or `uid_t.max` (no one).
+    static func parseUID(_ bytes: [UInt8]) -> uid_t? {
+        guard bytes.last == UInt8(ascii: "\n") else { return nil }
+        let digits = bytes.dropLast()
+        guard (1...10).contains(digits.count), digits.first != UInt8(ascii: "0"),
+            digits.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }),
+            let value = UInt32(String(decoding: digits, as: UTF8.self)), value != uid_t.max
+        else { return nil }
+        return value
+    }
+
+    /// The first 65 bytes of a file, without following a symlink: enough to tell a uid from anything longer.
+    static func readSmallFile(_ path: String) -> [UInt8]? {
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var buffer = [UInt8](repeating: 0, count: 65)
+        let n = Darwin.read(fd, &buffer, buffer.count)
+        guard n >= 0 else { return nil }
+        return Array(buffer[..<n])
     }
 
     /// SIGTERM, SIGINT and SIGHUP as a stream.

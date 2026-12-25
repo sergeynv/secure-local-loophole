@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The LaunchAgent template (docs/DESIGN.md 2, 11). Adapted from smgw's Support/local.secure-mac-gateway.plist.
-     scripts/install.sh copies it into its staging folder, sets StandardOutPath and StandardErrorPath to the user's
-     ~/Library/Logs/secure-local-loophole/launchd.log (with plutil, as the user), and installs it as
-     /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644. The daemon writes its own log,
+     scripts/install.sh copies it into the tree it assembles, sets StandardOutPath and StandardErrorPath to the user's
+     ~/Library/Logs/secure-local-loophole/launchd.log (with plutil, as the user), and installs it from the root-owned
+     copy as /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644. The daemon writes its own log,
      loophole.log, beside it; launchd.log catches only what reaches stdout and stderr (startup failures, crashes), and
      isn't rotated.
 
      - Aqua only: Touch ID, the setup app's window and the login keychain need the user's GUI session.
-     - KeepAlive: launchd restarts loophole whenever it exits, at most every ThrottleInterval seconds.
+     - /Library/LaunchAgents loads it in every account's Aqua session; loophole serve exits 0 at once in any account but
+       the one that installed it (installer-uid in the installed folder).
+     - KeepAlive SuccessfulExit false: launchd starts loophole again after a failure or a crash, at most every
+       ThrottleInterval seconds, but not after an exit 0: another account's session, or a clean stop (SIGTERM, SIGINT),
+       which stays stopped until the next login or install.
      - Interactive: no background throttling, for a daemon the devices wait on.
      - Umask 63 (octal 077): whatever loophole creates is readable by the user only. -->
 <plist version="1.0">
@@ -25,7 +29,10 @@
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
-	<true/>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
 	<key>ThrottleInterval</key>
 	<integer>10</integer>
 	<key>ProcessType</key>

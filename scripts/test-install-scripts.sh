@@ -381,6 +381,10 @@ expect_order "first install: the new copy is checked before the old one goes; th
     "+ /usr/bin/sudo /bin/rm -rf $IDIR" "+ /usr/bin/sudo /bin/mv $IDIR.new $IDIR" \
     "(a real run checks here that $IDIR/$LABEL.plist is a plain file, not a symlink)" \
     "+ /usr/bin/sudo /usr/bin/install -o root -g wheel -m 644 $IDIR/$LABEL.plist /Library/LaunchAgents/$LABEL.plist"
+expect_has "first install: your uid in the tree, as you: only your account's loophole serve serves" \
+    "+ printf '%s\n' $ME_UID >$TREE/installer-uid"
+expect_order "first install: the uid file is written before root copies the tree" "plutil -lint" \
+    "+ printf '%s\n' $ME_UID >$TREE/installer-uid" "+ /usr/bin/sudo /bin/cp -R $TREE $IDIR.new"
 expect_has "first install: the checks" "macOS      26.2, arm64" "you        " ", at this Mac's screen; home ~" \
     "toolchain  <toolchain>/swift, Swift 6.2" "checkout   <repo>" "git        nothing uncommitted" \
     "smgw       not installed" "port 9171  free" "install    $IDIR, a first install"
@@ -847,6 +851,7 @@ sourced_install() {
         printf '<plist/>\n' >"$1/Secure Localhost Loophole.app/Contents/Info.plist"
         printf 'x\n' >"$1/web/device/setup.html"
         printf '<plist/>\n' >"$1/$LABEL.plist"
+        printf '%s\n' "$ME_UID" >"$1/installer-uid"
         /bin/chmod -R u=rwX,go=rX "$1"
     }
     new=$W/checked.new
@@ -884,6 +889,38 @@ sourced_install() {
     verified
     if ((rc == 1)) && [[ $out == *"$LABEL.plist"* ]]; then ok "verify_new_tree: the LaunchAgent must be there"; else
         not_ok "verify_new_tree: the LaunchAgent must be there" "exit $rc: $out"; fi
+    printf '<plist/>\n' >"$new/$LABEL.plist"
+    printf '%s\n' $((ME_UID + 1)) >"$new/installer-uid"
+    verified
+    if ((rc == 1)) && [[ $out == *"installer-uid doesn't hold your uid ($ME_UID) and a newline"* ]]; then
+        ok "verify_new_tree: a uid file naming another account is refused"
+    else
+        not_ok "verify_new_tree: a uid file naming another account is refused" "exit $rc: $out"
+    fi
+    printf '%s\n\n' "$ME_UID" >"$new/installer-uid"
+    verified
+    if ((rc == 1)) && [[ $out == *"installer-uid doesn't hold your uid"* ]]; then
+        ok "verify_new_tree: a uid file with more than the uid and a newline is refused, as loophole serve would"
+    else
+        not_ok "verify_new_tree: a uid file with more than the uid is refused" "exit $rc: $out"
+    fi
+    printf '%s\n' "$ME_UID" >"$new/installer-uid"
+    /bin/chmod g+w "$new/installer-uid"
+    verified
+    if ((rc == 1)) && [[ $out == *"installer-uid isn't root-owned and closed to others"* ]]; then
+        ok "verify_new_tree: a group-writable uid file is refused"
+    else
+        not_ok "verify_new_tree: a group-writable uid file is refused" "exit $rc: $out"
+    fi
+    /bin/chmod g-w "$new/installer-uid"
+    verified
+    if ((rc == 0)); then ok "verify_new_tree: the tree, put back, passes"; else
+        not_ok "verify_new_tree: the tree, put back, passes" "$out"; fi
+    wipe "$new/installer-uid"
+    verified
+    if ((rc == 1)) && [[ $out == *"installer-uid"* ]]; then ok "verify_new_tree: the uid file must be there"; else
+        not_ok "verify_new_tree: the uid file must be there" "exit $rc: $out"; fi
+    printf '%s\n' "$ME_UID" >"$new/installer-uid"
     /bin/mv "$new" "$W/checked.real"
     /bin/ln -s "$W/checked.real" "$new"
     verified
@@ -1021,11 +1058,12 @@ for f in "$AGENT" "$INFO"; do
     if /usr/bin/plutil -lint "$f" >/dev/null; then ok "plutil -lint ${f##*/}"; else not_ok "plutil -lint ${f##*/}"; fi
 done
 got="$(pl Label "$AGENT") $(pl ProgramArguments.0 "$AGENT") $(pl ProgramArguments.1 "$AGENT")"
-got+=" $(pl LimitLoadToSessionType "$AGENT") $(pl RunAtLoad "$AGENT") $(pl KeepAlive "$AGENT")"
+got+=" $(pl LimitLoadToSessionType "$AGENT") $(pl RunAtLoad "$AGENT")"
+got+=" $(/usr/bin/plutil -extract KeepAlive json -o - "$AGENT" 2>/dev/null || echo "<missing>")"
 got+=" $(pl ThrottleInterval "$AGENT") $(pl ProcessType "$AGENT") $(pl Umask "$AGENT")"
-want="$LABEL $IDIR/loophole serve Aqua true true 10 Interactive 63"
+want="$LABEL $IDIR/loophole serve Aqua true {\"SuccessfulExit\":false} 10 Interactive 63"
 if [[ $got == "$want" ]]; then
-    ok "the LaunchAgent: label, program, Aqua only, run at load, kept alive, throttled, interactive, umask 077"
+    ok "the LaunchAgent: label, program, Aqua only, run at load, kept alive unless it exits 0, throttled, interactive, umask 077"
 else
     not_ok "the LaunchAgent: label, program, Aqua only, ..." "want: $want"$'\n'"got:  $got"
 fi
@@ -1065,15 +1103,17 @@ if (
     source "$PACKAGE/scripts/lib/common.sh"
     set_paths ""
     got="$LIB|$LOOPHOLE|$APP|$APP/Contents/MacOS/loophole-setup|$LIB/web|$AGENT_LABEL|$PLIST|$KEYCHAIN_SERVICE"
+    got+="|$INSTALLER_UID"
     want="$(swift_string Sources/SLLSetup/TrustedPath.swift root)|$(swift_string Sources/SLLSetup/TrustedPath.swift daemonExecutable)"
     want+="|$(swift_string Sources/SLLSetup/TrustedPath.swift appBundle)|$(swift_string Sources/SLLSetup/TrustedPath.swift appExecutable)"
     want+="|$(swift_string Sources/SLLSetup/TrustedPath.swift webRoot)|$(swift_string Sources/SLLDaemon/Paths.swift launchAgentLabel)"
     want+="|$(swift_string Sources/SLLDaemon/Paths.swift launchAgentPlist)|$(swift_string Sources/SLLDaemon/Paths.swift keychainService)"
+    want+="|$(swift_string Sources/SLLSetup/TrustedPath.swift installerUID)"
     if [[ $got == "$want" ]]; then exit 0; fi
     printf 'want: %s\ngot:  %s\n' "$want" "$got" >"$T/names"
     exit 1
 ); then
-    ok "the scripts' paths, label and keychain service are the ones the Swift code compiles in"
+    ok "the scripts' paths (the uid file's among them), label and keychain service are the ones the Swift code compiles in"
 else
     not_ok "the scripts' paths, label and keychain service are the ones the Swift code compiles in" "$(cat "$T/names")"
 fi
