@@ -190,7 +190,7 @@ Devices never notice: the CA they trust is the same.
 | `enabled` | On or off |
 | `websocket` | Allow WebSocket upgrades, same-origin only (default off). Safari sends the device certificate on them too (B3, B4) |
 
-Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `Location` rewritten back, a 16 MiB request body, 60 s for the response head.
+Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `Location` rewritten back, a 16 MiB request body, 60 s for the response head. The upstream is `127.0.0.1` only: a service listening on `::1` alone isn't reached (502).
 
 **A top-level navigation reaches the service as a bookmark's** (decided after step 9): a GET or HEAD with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document` that the gate admits goes upstream with `Sec-Fetch-Site: none`, whatever the browser sent. A link from the home page on 8443 to a service's port is `same-site` to the browser (one address, another port), and a local tool that takes only `none` or `same-origin` would refuse it, while a bookmark works. The service then can't tell a link from a bookmark: which sites may navigate here is SLL's gate's decision ([10](#10-request-checks)), and cross-site top-level navigations are what the threat model already lets through ([1](#1-threat-model)). Every other request's Fetch Metadata goes up as it came, a frame's navigation, a POST and a fetch included.
 

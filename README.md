@@ -82,7 +82,7 @@ Bookmark `https://<the Mac's address>:8443/`. That's the home page: it lists eve
 
 ## What a service needs
 
-- It speaks plain HTTP on `127.0.0.1`.
+- It speaks plain HTTP on `127.0.0.1`. SLL connects to `127.0.0.1` only: a service that listens on `::1` alone (some servers do, given `localhost`) gets a 502 until it listens on `127.0.0.1` too.
 - It isn't already listening on every network interface.
 - Its pages don't hard-code `http://localhost:…` links, which would point at the iPad itself.
 - Its page and API share one port.
