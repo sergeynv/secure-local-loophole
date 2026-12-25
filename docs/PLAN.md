@@ -206,6 +206,10 @@ The user checks each item on the real iPad and iPhone:
 | A certificate signed by the device-signing key but not on the list is refused | `selftest`, or a removed device |
 | A removed device is refused at once and its connections drop, with no Touch ID and no confirm | A page that streams, then Remove |
 | Enrolling waits for Approve in the setup window, which names the device and its address; Reject issues nothing, and the device says so | Enroll the iPad; then a second setup, rejected |
+| A home-page link opens a service that takes only `Sec-Fetch-Site: none` or `same-origin` (it now gets `none` on a navigation) | The transcript viewer, from home |
+| The CA profile installs and is trusted with the server CA's EKU `serverAuth`; a reissue signs with the Mac's screen locked | The iPad; the log after a DHCP renewal while locked |
+| In another account's session the LaunchAgent exits at once and leaves 9171 to the installing account; a stopped daemon stays stopped until the next login | Log in as another user; `launchctl print` |
+| The install's keychain check raises no dialog; with state but no keys, it offers the fresh start | `scripts/install.sh`, after deleting a key in Keychain Access |
 | The CA can't vouch for an address outside its subnets or any usable host name, on iOS | spike B9, and the CA's details |
 | The device-signing key can't make a certificate a device accepts for a server | spike A1, case 15 |
 | Leaving the trusted network closes every port | `lsof -nP -iTCP -sTCP:LISTEN` after switching Wi-Fi off |
