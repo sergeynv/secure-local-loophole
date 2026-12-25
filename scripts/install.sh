@@ -13,12 +13,14 @@
 #            loaded or anything but SLL's own daemon listens on port 9171; then it asks, once
 #   1. as you   swift build -c release of loophole and loophole-setup, from the checkout, with the pinned dependencies
 #   2. as you   assembles what gets installed in the checkout's .build/install/: loophole, Secure Localhost
-#               Loophole.app, and web/ (web/device and web/ui only); signs both ad hoc with the hardened runtime, which
-#               the keychain items' ACL and the firewall entry depend on; fills your log folder into the LaunchAgent
+#               Loophole.app, web/ (web/device and web/ui only), and the LaunchAgent with your log folder filled in;
+#               signs both ad hoc with the hardened runtime, which the keychain items' ACL and the firewall entry
+#               depend on
 #   3. sudo -v; stops the running daemon (launchctl bootout, as you: it's an agent in your GUI session)
 #   4. sudo     copies that tree to /usr/local/libexec/secure-local-loophole.new, root:wheel, 755 for folders and
-#               executables and 644 otherwise, then swaps it in: the old copy is removed only once the new one is whole
-#   5. sudo     /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644
+#               executables and 644 otherwise; checks it (root's alone, no symlink, every file there), then swaps it
+#               in: the old copy is removed only once the new one is whole and checked
+#   5. sudo     /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644, from the installed copy
 #   6. sudo     the application firewall: the old entry out, the new binary in and unblocked; then sudo -k
 #   7. as you   your log folder; the installed loophole keys, so the keychain's dialogs after a rebuild come up here
 #   8. as you   launchctl bootstrap gui/<uid>; waits until loophole status answers
@@ -264,7 +266,7 @@ step_build() {
 
 step_assemble() {
     CURRENT_STEP="assembling and signing (2)"
-    local app=$TREE/$APP_NAME plist=$STAGE/$AGENT_LABEL.plist f dirs=()
+    local app=$TREE/$APP_NAME plist=$TREE/$AGENT_LABEL.plist f dirs=()
     section "2. Assemble what gets installed, as you, in $STAGE; sign it ad hoc, with the hardened runtime"
     guard "$STAGE"
     run "$RM" -rf "$STAGE"
@@ -278,7 +280,8 @@ step_assemble() {
     run "$CODESIGN" --force --sign - --options runtime --identifier "$SETUP_IDENTIFIER" "$app"
     run "$CODESIGN" --verify --strict --verbose=2 "$TREE/loophole"
     run "$CODESIGN" --verify --strict --verbose=2 "$app"
-    # The LaunchAgent, with your log folder filled in.
+    # The LaunchAgent, with your log folder filled in, in the tree: root installs it from its root-owned copy (step 5),
+    # never from a file you own.
     run "$INSTALL" -m 644 "$PKG/Support/$AGENT_LABEL.plist" "$plist"
     run "$PLUTIL" -replace StandardOutPath -string "$LOG_DIR/launchd.log" "$plist"
     run "$PLUTIL" -replace StandardErrorPath -string "$LOG_DIR/launchd.log" "$plist"
@@ -309,33 +312,51 @@ step_install() {
     run "$SUDO" "$CP" -R "$TREE" "$LIB.new"
     run "$SUDO" "$CHOWN" -R root:wheel "$LIB.new"
     run "$SUDO" "$CHMOD" -R u=rwX,go=rX "$LIB.new"
+    # Checked before the swap, so a failure leaves the old install as it was.
+    if ((DRY_RUN)); then
+        info "(a real run checks $LIB.new here, before the old copy goes: root-owned, closed to others, no symlink," \
+            "every file there)"
+    else
+        verify_new_tree "$LIB.new"
+        info "$LIB.new: root-owned, closed to others, no symlink, every file there"
+    fi
     guard "$LIB"
     run "$SUDO" "$RM" -rf "$LIB"
     run "$SUDO" "$MV" "$LIB.new" "$LIB"
-    if ((DRY_RUN == 0)); then verify_installed; fi
     run "$CODESIGN" --verify --strict --verbose=2 "$LOOPHOLE"
     run "$CODESIGN" --verify --strict --verbose=2 "$APP"
 }
 
-verify_installed() { # what the daemon and the setup app check when they start (SLLSetup's TrustedPath): $LIB and every
-    # folder above it root-only, nothing in it anyone else's or writable by others, no symlink, the three files there
-    local bad
-    check_root_chain "$LIB"
-    bad=$(tree_violation "$LIB")
-    [[ -z $bad ]] || die "$bad isn't root-owned and closed to others after the install"
-    bad=$("$FIND" "$LIB" -type l -print -quit)
-    [[ -z $bad ]] || die "$bad is a symlink: nothing in $LIB may point elsewhere"
-    check_root_only "$LOOPHOLE" file
-    check_root_only "$APP/Contents/MacOS/loophole-setup" file
-    check_root_only "$APP/Contents/Info.plist" file
-    check_root_only "$LIB/web" dir
+verify_new_tree() { # DIR: the copy, before it's swapped in. What the daemon and the setup app check when they start
+    # (SLLSetup's TrustedPath): DIR a folder, nothing in it anyone else's or writable by others, no symlink (cp -R
+    # copies a symlink you staged as a symlink: refused here, so root never reads through it), every file there. The
+    # folders above it were checked before the build (check_targets)
+    local dir=$1 bad
+    [[ -d $dir && ! -L $dir ]] || die "$dir isn't a folder after the copy; the installed copy stays as it was"
+    bad=$(tree_violation "$dir")
+    [[ -z $bad ]] || die "$bad isn't root-owned and closed to others after the copy; the installed copy stays as it was"
+    bad=$("$FIND" "$dir" -type l -print -quit)
+    [[ -z $bad ]] || die "$bad is a symlink: nothing in $LIB may point elsewhere; the installed copy stays as it was"
+    check_root_only "$dir" dir
+    check_root_only "$dir/loophole" file
+    check_root_only "$dir/$APP_NAME/Contents/MacOS/loophole-setup" file
+    check_root_only "$dir/$APP_NAME/Contents/Info.plist" file
+    check_root_only "$dir/web" dir
+    check_root_only "$dir/$AGENT_LABEL.plist" file
 }
 
 step_agent() {
     CURRENT_STEP="the LaunchAgent (5)"
-    section "5. The LaunchAgent, root:wheel 644"
+    local from=$LIB/$AGENT_LABEL.plist
+    section "5. The LaunchAgent, root:wheel 644, from the installed copy"
+    # From the root-owned tree, checked in step 4: no file you own, and nothing a symlink points at, is read as root.
+    if ((DRY_RUN)); then
+        info "(a real run checks here that $from is a plain file, not a symlink)"
+    elif [[ ! -f $from || -L $from ]]; then
+        die "$from isn't a plain file: the LaunchAgent is installed only from the installed copy"
+    fi
     if [[ ! -e $AGENTS_DIR ]]; then run "$SUDO" "$INSTALL" -d -o root -g wheel -m 755 "$AGENTS_DIR"; fi
-    run "$SUDO" "$INSTALL" -o root -g wheel -m 644 "$STAGE/$AGENT_LABEL.plist" "$PLIST"
+    run "$SUDO" "$INSTALL" -o root -g wheel -m 644 "$from" "$PLIST"
 }
 
 step_firewall() {

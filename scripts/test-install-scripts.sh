@@ -25,6 +25,18 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/sll-install-tests.XXXXXX")
 T=$(cd "$T" && pwd -P)
 cleanup() { case $T in */sll-install-tests.*) /bin/rm -rf -- "$T" ;; esac; }
 trap cleanup EXIT
+wipe() { # PATH...: removes each, only ever inside this run's temporary folder
+    local p
+    for p in "$@"; do
+        case $p in
+        "$T"/?*) /bin/rm -rf -- "$p" ;;
+        *)
+            printf 'internal error: wipe outside %s: %s\n' "$T" "$p" >&2
+            exit 3
+            ;;
+        esac
+    done
+}
 
 gitx() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git "$@"; }
 ME_UID=$(/usr/bin/id -u)
@@ -341,10 +353,23 @@ expect_sudo_lines "first install: sudo only to copy into place, for the plist an
     "+ /usr/bin/sudo /bin/chmod -R u=rwX,go=rX $IDIR.new" \
     "+ /usr/bin/sudo /bin/rm -rf $IDIR" \
     "+ /usr/bin/sudo /bin/mv $IDIR.new $IDIR" \
-    "+ /usr/bin/sudo /usr/bin/install -o root -g wheel -m 644 $STAGE/$LABEL.plist /Library/LaunchAgents/$LABEL.plist" \
+    "+ /usr/bin/sudo /usr/bin/install -o root -g wheel -m 644 $IDIR/$LABEL.plist /Library/LaunchAgents/$LABEL.plist" \
     "+ /usr/bin/sudo $FW --add $IDIR/loophole" \
     "+ /usr/bin/sudo $FW --unblockapp $IDIR/loophole" \
     "+ /usr/bin/sudo -k"
+from_you=$(printf '%s\n' "$PLAN" | /usr/bin/grep '^+ /usr/bin/sudo .*<repo>' |
+    /usr/bin/grep -v "^+ /usr/bin/sudo /bin/cp -R $TREE $IDIR.new\$" || true)
+if [[ -z $from_you ]]; then
+    ok "first install: root reads nothing of yours but the tree it copies (cp -R copies a symlink as a symlink)"
+else
+    not_ok "first install: root reads nothing of yours but the tree it copies" "$from_you"
+fi
+expect_order "first install: the new copy is checked before the old one goes; the LaunchAgent from the installed copy" \
+    "+ /usr/bin/sudo /bin/chmod -R u=rwX,go=rX $IDIR.new" \
+    "(a real run checks $IDIR.new here, before the old copy goes: root-owned, closed to others, no symlink," \
+    "+ /usr/bin/sudo /bin/rm -rf $IDIR" "+ /usr/bin/sudo /bin/mv $IDIR.new $IDIR" \
+    "(a real run checks here that $IDIR/$LABEL.plist is a plain file, not a symlink)" \
+    "+ /usr/bin/sudo /usr/bin/install -o root -g wheel -m 644 $IDIR/$LABEL.plist /Library/LaunchAgents/$LABEL.plist"
 expect_has "first install: the checks" "macOS      26.2, arm64" "you        " ", at this Mac's screen; home ~" \
     "toolchain  <toolchain>/swift, Swift 6.2" "checkout   <repo>" "git        nothing uncommitted" \
     "smgw       not installed" "port 9171  free" "install    $IDIR, a first install"
@@ -386,11 +411,11 @@ expect_plan_lacks "first install: no tests, tools, fixtures, api, node_modules o
     "web/tools" "web/fixtures" "web/api" "node_modules" "package.json" ".DS_Store"
 expect_has "first install: replaces the installed folder whole: a new one, root-owned, then a rename" \
     "a new folder beside the old one, then swapped in"
-expect_has "first install: the LaunchAgent, your log folder filled in as you, then root-owned into place" \
-    "+ /usr/bin/install -m 644 <repo>/Support/$LABEL.plist $STAGE/$LABEL.plist" \
-    "+ /usr/bin/plutil -replace StandardOutPath -string ~/Library/Logs/secure-local-loophole/launchd.log $STAGE/$LABEL.plist" \
-    "+ /usr/bin/plutil -replace StandardErrorPath -string ~/Library/Logs/secure-local-loophole/launchd.log $STAGE/$LABEL.plist" \
-    "+ /usr/bin/plutil -lint $STAGE/$LABEL.plist"
+expect_has "first install: the LaunchAgent, your log folder filled in as you, in the tree root copies" \
+    "+ /usr/bin/install -m 644 <repo>/Support/$LABEL.plist $TREE/$LABEL.plist" \
+    "+ /usr/bin/plutil -replace StandardOutPath -string ~/Library/Logs/secure-local-loophole/launchd.log $TREE/$LABEL.plist" \
+    "+ /usr/bin/plutil -replace StandardErrorPath -string ~/Library/Logs/secure-local-loophole/launchd.log $TREE/$LABEL.plist" \
+    "+ /usr/bin/plutil -lint $TREE/$LABEL.plist"
 expect_lacks "first install: no firewall entry to remove yet, no daemon to stop" "socketfilterfw --remove" \
     "launchctl bootout"
 expect_has "first install: nothing loaded, so nothing to stop" "not loaded: nothing to stop"
@@ -694,34 +719,126 @@ sourced_install() {
         not_ok "bootstrap: stops after five refusals" "exit $rc, calls $(calls_of "$W/launchctl0"): $out"
     fi
 
-    # verify_installed: what the daemon checks at start, on a tree "root" (this user, in the fake root) owns.
-    lib=$R/usr/local/libexec/secure-local-loophole
-    /bin/mkdir -p "$lib/Secure Localhost Loophole.app/Contents/MacOS" "$lib/web/device"
-    printf 'x\n' >"$lib/loophole"
-    printf 'x\n' >"$lib/Secure Localhost Loophole.app/Contents/MacOS/loophole-setup"
-    printf '<plist/>\n' >"$lib/Secure Localhost Loophole.app/Contents/Info.plist"
-    printf 'x\n' >"$lib/web/device/setup.html"
-    /bin/chmod -R u=rwX,go=rX "$lib"
-    verified() { out=$(verify_installed 2>&1) && rc=0 || rc=$?; }
+    # verify_new_tree: what the daemon checks at start, on a tree "root" (this user, in the fake root) owns.
+    tree_of() { # DIR: a whole tree, as install.sh assembles it, closed to others
+        /bin/mkdir -p "$1/Secure Localhost Loophole.app/Contents/MacOS" "$1/web/device"
+        printf 'x\n' >"$1/loophole"
+        printf 'x\n' >"$1/Secure Localhost Loophole.app/Contents/MacOS/loophole-setup"
+        printf '<plist/>\n' >"$1/Secure Localhost Loophole.app/Contents/Info.plist"
+        printf 'x\n' >"$1/web/device/setup.html"
+        printf '<plist/>\n' >"$1/$LABEL.plist"
+        /bin/chmod -R u=rwX,go=rX "$1"
+    }
+    new=$W/checked.new
+    tree_of "$new"
+    verified() { out=$(verify_new_tree "$new" 2>&1) && rc=0 || rc=$?; }
     verified
-    if ((rc == 0)); then ok "verify_installed: a root-owned tree, closed to others, passes"; else
-        not_ok "verify_installed: a root-owned tree passes" "$out"; fi
-    /bin/chmod g+w "$lib/web/device/setup.html"
+    if ((rc == 0)); then ok "verify_new_tree: a root-owned tree, closed to others, passes"; else
+        not_ok "verify_new_tree: a root-owned tree passes" "$out"; fi
+    /bin/chmod g+w "$new/web/device/setup.html"
     verified
     if ((rc == 1)) && [[ $out == *"web/device/setup.html isn't root-owned and closed to others"* ]]; then
-        ok "verify_installed: a group-writable web file is refused"
+        ok "verify_new_tree: a group-writable web file is refused"
     else
-        not_ok "verify_installed: a group-writable web file is refused" "exit $rc: $out"
+        not_ok "verify_new_tree: a group-writable web file is refused" "exit $rc: $out"
     fi
-    /bin/chmod g-w "$lib/web/device/setup.html"
-    /bin/ln -s /etc/hosts "$lib/web/device/hosts"
+    /bin/chmod g-w "$new/web/device/setup.html"
+    /bin/ln -s /etc/hosts "$new/web/device/hosts"
     verified
-    if ((rc == 1)) && [[ $out == *"is a symlink"* ]]; then ok "verify_installed: a symlink is refused"; else
-        not_ok "verify_installed: a symlink is refused" "exit $rc: $out"; fi
-    /bin/rm -f "$lib/web/device/hosts" "$lib/Secure Localhost Loophole.app/Contents/Info.plist"
+    if ((rc == 1)) && [[ $out == *"is a symlink"* ]]; then ok "verify_new_tree: a symlink is refused"; else
+        not_ok "verify_new_tree: a symlink is refused" "exit $rc: $out"; fi
+    wipe "$new/web/device/hosts" "$new/Secure Localhost Loophole.app/Contents/Info.plist"
     verified
-    if ((rc == 1)) && [[ $out == *"Info.plist"* ]]; then ok "verify_installed: the app's Info.plist must be there"; else
-        not_ok "verify_installed: the app's Info.plist must be there" "exit $rc: $out"; fi
+    if ((rc == 1)) && [[ $out == *"Info.plist"* ]]; then ok "verify_new_tree: the app's Info.plist must be there"; else
+        not_ok "verify_new_tree: the app's Info.plist must be there" "exit $rc: $out"; fi
+    printf '<plist/>\n' >"$new/Secure Localhost Loophole.app/Contents/Info.plist"
+    wipe "$new/$LABEL.plist"
+    /bin/ln -s /etc/hosts "$new/$LABEL.plist"
+    verified
+    if ((rc == 1)) && [[ $out == *"$LABEL.plist is a symlink"* ]]; then
+        ok "verify_new_tree: a symlinked LaunchAgent is refused"
+    else
+        not_ok "verify_new_tree: a symlinked LaunchAgent is refused" "exit $rc: $out"
+    fi
+    wipe "$new/$LABEL.plist"
+    verified
+    if ((rc == 1)) && [[ $out == *"$LABEL.plist"* ]]; then ok "verify_new_tree: the LaunchAgent must be there"; else
+        not_ok "verify_new_tree: the LaunchAgent must be there" "exit $rc: $out"; fi
+    /bin/mv "$new" "$W/checked.real"
+    /bin/ln -s "$W/checked.real" "$new"
+    verified
+    if ((rc == 1)) && [[ $out == *"checked.new isn't a folder after the copy"* ]]; then
+        ok "verify_new_tree: the copy itself a symlink is refused"
+    else
+        not_ok "verify_new_tree: the copy itself a symlink is refused" "exit $rc: $out"
+    fi
+
+    # step_install, run for real against the fake root: sudo runs what it's given, cp, rm and mv are the real ones,
+    # chown and chmod record their call and change nothing (so a group-writable file stays one). A bad copy stops it
+    # before the installed copy is touched.
+    lib=$R/usr/local/libexec/secure-local-loophole
+    write_script "$W/sudo-run" "printf 'sudo %s\n' \"\$*\" >>$(printf %q "$W/root.log")" 'exec "$@"'
+    write_script "$W/noop" "printf '%s %s\n' \"\${0##*/}\" \"\$*\" >>$(printf %q "$W/root.log")"
+    installing() { # [UMASK]: the old install in place, then step_install
+        wipe "$lib"
+        /bin/mkdir -p "$lib"
+        printf 'the old install\n' >"$lib/old"
+        : >"$W/root.log"
+        out=$(umask "${1:-022}" && SUDO=$W/sudo-run CP=/bin/cp RM=/bin/rm MV=/bin/mv CHOWN=$W/noop CHMOD=$W/noop \
+            CODESIGN=$W/noop STAGE=$W/stage TREE=$W/stage/secure-local-loophole step_install 2>&1) && rc=0 || rc=$?
+    }
+    swapped_nothing() { [[ -f $lib/old ]] && ! /usr/bin/grep -q -e "^sudo /bin/rm -rf $lib\$" -e "^sudo /bin/mv " "$W/root.log"; }
+    wipe "$lib.new" "$W/stage"
+    tree_of "$W/stage/secure-local-loophole"
+    /bin/chmod g+w "$W/stage/secure-local-loophole/web/device/setup.html"
+    installing 000 # so cp keeps the group's write bit, as if the chmod hadn't taken
+    if ((rc == 1)) && [[ $out == *"isn't root-owned and closed to others after the copy"* ]] && swapped_nothing; then
+        ok "step_install: a bad copy is refused before the swap, and the installed copy stays as it was"
+    else
+        not_ok "step_install: a bad copy is refused before the swap" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+    /bin/chmod g-w "$W/stage/secure-local-loophole/web/device/setup.html"
+    /bin/ln -s /etc/hosts "$W/stage/secure-local-loophole/web/device/hosts"
+    installing
+    if ((rc == 1)) && [[ $out == *"hosts is a symlink"* ]] && swapped_nothing; then
+        ok "step_install: a symlink you staged is copied as a symlink, then refused before the swap"
+    else
+        not_ok "step_install: a staged symlink is refused before the swap" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+    wipe "$W/stage/secure-local-loophole/web/device/hosts"
+    installing
+    if ((rc == 0)) && [[ ! -e $lib/old && ! -e $lib.new && -f $lib/$LABEL.plist && -f $lib/loophole ]]; then
+        ok "step_install: a good copy is checked, then swapped in"
+    else
+        not_ok "step_install: a good copy is swapped in" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+
+    # step_agent: the LaunchAgent goes into place from the installed copy only, a plain file.
+    agent() {
+        : >"$W/root.log"
+        out=$(SUDO=$W/noop step_agent 2>&1) && rc=0 || rc=$?
+    }
+    agent
+    if ((rc == 0)) && [[ $(<"$W/root.log") == "noop $INSTALL -o root -g wheel -m 644 $lib/$LABEL.plist $PLIST" ]]; then
+        ok "step_agent: installs the LaunchAgent from the installed, root-owned copy"
+    else
+        not_ok "step_agent: installs from the installed copy" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+    wipe "$lib/$LABEL.plist"
+    /bin/ln -s /etc/hosts "$lib/$LABEL.plist"
+    agent
+    if ((rc == 1)) && [[ $out == *"$LABEL.plist isn't a plain file"* && ! -s $W/root.log ]]; then
+        ok "step_agent: a symlinked LaunchAgent is refused, and root reads nothing"
+    else
+        not_ok "step_agent: a symlinked LaunchAgent is refused" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
+    wipe "$lib/$LABEL.plist"
+    agent
+    if ((rc == 1)) && [[ $out == *"$LABEL.plist isn't a plain file"* && ! -s $W/root.log ]]; then
+        ok "step_agent: a missing LaunchAgent is refused"
+    else
+        not_ok "step_agent: a missing LaunchAgent is refused" "exit $rc: $out"$'\n'"$(<"$W/root.log")"
+    fi
     printf '%d %d\n' "$PASS" "$FAIL" >"$T/counts"
 }
 sourced_uninstall() {
