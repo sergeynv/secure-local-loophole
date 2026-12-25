@@ -11,8 +11,9 @@
 //                   ─► HTTPResponseEncoder, HTTPRequestDecoder (limits), HTTPServerPipelineHandler, header validator
 //                   ─► GatewayHandler (every request through RequestGate; then a local answer or the upstream)
 //
-// Binding (addresses, IP_BOUND_IF, the listener set) is SLLNet's: it builds a ServerBootstrap per address and port,
-// applies `sllAcceptedSocketOptions()`, and uses `GatewayListener.childChannelInitializer`.
+// Binding (addresses, IP_BOUND_IF, the listener set) is SLLNet's: its NIOListenerFactory builds a ServerBootstrap per
+// address and port, sets SocketOptions.child on every accepted connection, and calls `GatewayListener.configure`
+// through the daemon's ListenerDirectory.
 
 import Foundation
 import NIOCore

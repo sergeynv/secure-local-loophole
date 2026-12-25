@@ -78,7 +78,7 @@ The Touch ID sheet names the app by its `CFBundleName`, hence the app bundle. Th
 | `SLLNet` | Interfaces, `ipconfig`, classification, the watcher, listener plan, set and factory, the socket scan |
 | `SLLProxy` | The engine: TLS, the gate, the proxy, the WebSocket relay, limits |
 | `SLLWeb` | The home and setup responders, the web folder |
-| `SLLAdmin` | The 9171 server, router, guards, peer lookup |
+| `SLLAdmin` | `AdminGateway`, the protocol the API calls the daemon through, with typed answers; the 9171 server, router, guards, peer lookup |
 | `SLLDaemon` | The `Gateway` actor, the CLI |
 | `loophole`, `loophole-setup` | Executables |
 
@@ -120,6 +120,8 @@ The Touch ID sheet names the app by its `CFBundleName`, hence the app bundle. Th
 | A CA replaced | Its successor issues its own |
 
 Devices never notice: the CA they trust is the same.
+
+**A reissue keeps the sockets open** (decided in step 5): the CA's listeners are rebuilt in place, so every new connection presents the new certificate, and open connections go on under the previous one, which is still valid. Only a previous certificate that's no good at all (another issuer, a SAN outside the ranges, expired) closes its listeners and their connections, and reopens them. Plugging in Ethernet doesn't drop the streams open on Wi-Fi.
 
 **Keys in the Secure Enclave** (decided, [16](#16-settled-questions)):
 - each blob is a generic-password item in the login keychain, service `local.secure-local-loophole`, account `ca-<n>` or `device-signing`, ACL'd to the daemon's code signature (smgw's `CAKey.swift`). Not a file: the device-signing key gates enrollment, and with its blob in a file any local process could mint a device certificate without Touch ID;
@@ -198,7 +200,7 @@ Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `L
 
 - **Ports close** at once when an interface leaves the trusted network, connections included. They reopen when it returns.
 - **Pinned:** `IP_BOUND_IF` on every listener, read back after the bind. A connection that arrives at another of the Mac's addresses is closed. Never on loopback.
-- **The open-port check** (kept from smgw): before opening a listener, the daemon scans the listening sockets once, on a thread of its own with a 10 s deadline, takes out the bindings that conflict and says why, then applies the rest. A conflict is another process's TCP listener on that port that takes IPv4 (`tcp4` or dual-stack), bound to `*` or to that address (`::ffff:a.b.c.d` included); UDP and IPv6-only sockets don't count. Its own sockets are recognised by pid. If the scan fails, it retries every 30 s, and only until those openings are done. There's no regular scan.
+- **The open-port check** (kept from smgw): before opening a listener, the daemon scans the listening sockets once, on a thread of its own with a 10 s deadline, takes out the bindings that conflict and says why, then applies the rest. A conflict is another process's TCP listener on that port that takes IPv4 (`tcp4` or dual-stack), bound to `*` or to that address (`::ffff:a.b.c.d` included); UDP and IPv6-only sockets don't count. Its own sockets are recognised by pid. If the scan fails, it retries every 30 s, and only until those openings are done. There's no regular scan. A scan's finding for a binding holds while the binding stays wanted; a binding that comes back (the network returns) and any change to `config.json` are scanned again.
 - **Switching on a service** needs only the ports listening on `127.0.0.1`: the add form scans once when it opens.
 
 ## 6. Enrollment
@@ -235,6 +237,18 @@ Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `L
 - **The device's name** is typed on the device, on the enroll page, which proposes "iPad" or "iPhone" (decided, [16](#16-settled-questions)). It's cleaned as every certificate name is, and goes into the device certificate's CN.
 - **Other CAs**, if any, are offered on the enroll page, which is already HTTPS under a trusted CA. One fingerprint comparison per device, ever.
 - **Re-enrolling:** remove the old identity profile first, or Safari shows a picker. The old entry stays until removed.
+- **Moving the setup** to an address under another CA (the window's picker, before redemption) sends the device back to that CA's profile: the setup page follows the setup's address.
+- **The device list first, then the profile:** redemption writes the device to `devices.json` before it hands over the identity; a write that fails refuses the enrollment. A device listed for a setup that closed before taking its profile (cancelled, or past its 120 s to issue) can never get its key, so the daemon removes it.
+- **The CAs changing** (a new CA, Replace, Remove) closes an open setup: its pages and window would name the old ones.
+
+**The setup app's protocol** (`loophole-setup enroll`, JSON lines both ways, at most 64 KiB, strict: an unknown key, a wrong `type` or a line out of turn ends the session):
+
+| From | Lines |
+|---|---|
+| The daemon, on stdin | `enroll` first: the host label, the QR's address, `expires_in`, and every trusted address with its label and the CA covering it (number, name, ranges, SHA-256). Then events: `ca-downloaded`, `ca-trusted`, `redeemed` (name, model, from), `profile-fetched`, `enrolled` (port), `address` (where the setup listens now), `closed` (why). EOF ends it too |
+| The app, on stdout | After Touch ID, `started` with `code_sha256` and the address, or `error` (`denied`, `cancelled`, `timed-out`, `unavailable`, `bad-request`, `not-installed`, `internal`) and exit. Then the window's events: `cancel`, `address` (the user's pick), and last, once, `closed` |
+
+The daemon spawns the app only from the root-owned install (`TrustedPath`), with the pipes of 37d8c24's approver client, and waits for its answer on a thread of its own: 90 s, the app's own 60 s for Touch ID and some.
 
 | Setup ends | When |
 |---|---|
@@ -307,7 +321,7 @@ Kept from smgw (`RequestGate.swift`, `ClientCertificatePolicy.swift`), on every 
 
 Limits, also kept: 64 KiB of headers, 100 fields; 512 connections, 128 per device, 16 per source before authentication; keepalive drops a vanished device in about a minute; 120 s idle; 60 s write stall.
 
-**The log:** one line per request (device, peer, local address, method, path without the query, status, bytes, time), plus events: trust changes, listeners, certificates issued, enrollments, removals. Never queries, headers, bodies, codes, keys or more than a short fingerprint.
+**The log:** one line per request (device, peer, local address, method, path without the query, status, bytes, time), plus events: trust changes, listeners, certificates issued, enrollments, removals. Never queries, headers, bodies, codes, keys or more than a short fingerprint: its first 16 hex digits, the same in the engine's lines and the daemon's.
 
 ## 11. Install and uninstall
 

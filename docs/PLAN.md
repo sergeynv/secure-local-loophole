@@ -90,7 +90,9 @@ Captured 2026-12-24. The implementation in agent-sized steps, built from the bot
   - WebSocket only with the switch on.
 - **Done when** they pass.
 
-## Step 5. The daemon's core (`SLLDaemon`)
+## Step 5. The daemon's core (`SLLDaemon`): done
+
+Built on 2026-12-25, with the trust step and enrollment. Decided on the way: a reissue rebuilds its CA's listeners in place, the sockets staying open ([DESIGN.md](DESIGN.md) section 3); the admin API's seam is `SLLAdmin`'s `AdminGateway`, with typed answers, whose JSON is step 8's. `loophole status` prints only the daemon's health until step 8 gives the state its JSON.
 
 - **Port:** `Gateway`, without the signed state, the approver or dev mode:
   - "no CA" is a normal state;
@@ -107,7 +109,7 @@ Captured 2026-12-24. The implementation in agent-sized steps, built from the bot
   - a failed scan is retried, and only while it's needed.
 - **Done when** they pass, and DESIGN.md sections 5 and 7 hold as written.
 
-## Step 6. Trusting networks and the CA actions
+## Step 6. Trusting networks and the CA actions: done
 
 - **New** (`SLLDaemon` and the API's request types): the proposal, the trust step's confirmation (409 if the subnets changed), removing a rule, replacing CAs, removing a CA.
 - **Tests:**
@@ -120,7 +122,9 @@ Captured 2026-12-24. The implementation in agent-sized steps, built from the bot
   - the proposal lists the services that will open.
 - **Done when** they pass.
 
-## Step 7. Enrollment
+## Step 7. Enrollment: done
+
+The setup app's protocol and the enrollment's edge cases are in [DESIGN.md](DESIGN.md) section 6. Not run yet: the app's window and Touch ID (no test drives AppKit or `LAContext`), and the device pages' scripts in a browser.
 
 - **Port:**
   - the setup app `loophole-setup`: `QRCode`, `SetupWindow` (no revoke, no changes panel), an `LAContext` gate (from `SecureEnclaveSigner`: no biometry-only, reuse 0, the error mapping), and a four-message protocol (from `Protocol` and `ApproverClient`);
