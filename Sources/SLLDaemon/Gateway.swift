@@ -1,0 +1,771 @@
+// The daemon's core (docs/DESIGN.md 3 to 7): the state on disk, the network's observations, the exposure plan, the
+// server CAs and their certificates, applied to the listener set. Adapted from smgw's SMGDaemon/Gateway.swift: no
+// signed state, no approver, no developer mode; no CA is a normal state; a server certificate per CA.
+//
+//   load ─► config.json (none: a fresh one; unreadable: nothing opens) ─► devices.json ─► the device signer (made on
+//           the first start) ─► each active CA: its key, ca.pem, its server certificate and addresses.json
+//           (a CA that can't be used keeps only its own addresses shut, and is tried again every 30 s)
+//   recompute ─► the watcher's observations into config.exposurePlan ─► per CA, ServerCertificates.update before its
+//                listeners open (server.pem, server.key.pem, addresses.json written) ─► the open-port check for what
+//                would open (a failed scan is tried again every 30 s) ─► a GatewayListener per binding, published to
+//                the directory ─► ListenerSet.apply
+//
+// Fail closed: anything that can't be read, checked or decided keeps its listeners shut and says why. Everything
+// blocking (the keychain, the socket scan) runs on a thread of its own with a deadline; event loops read only what's
+// published to locked boxes (the device list, the directory), never this actor.
+
+import Crypto
+import Foundation
+import NIOCore
+import NIOSSL
+import SLLAdmin
+import SLLCerts
+import SLLCore
+import SLLNet
+import SLLProxy
+import X509
+
+public struct GatewayOptions: Sendable {
+    /// How often what failed is tried again: a CA that couldn't load, a certificate that couldn't be issued, a socket
+    /// scan, a refused start, devices.json.
+    public var retryInterval: TimeInterval = 30
+    /// How long a caller waits on the keychain, whose password dialog may be up after a rebuild. The read goes on, and
+    /// the next caller joins it.
+    public var keyTimeout: TimeInterval = 60
+    /// addresses.json is written at most this often, unless a new address or a new certificate needs it at once.
+    public var sightingsInterval: TimeInterval = 300
+    /// Last-seen times are written, and expired devices' connections closed, this often.
+    public var minuteInterval: TimeInterval = 60
+
+    public init() {}
+}
+
+/// Everything the daemon reaches outside itself, so the tests can stand in for each.
+public struct GatewayEnvironment: Sendable {
+    public var files: StateStore
+    public var keys: any KeyStore
+    /// The Mac's name (ComputerName), for a fresh config.json's host label.
+    public var computerName: @Sendable () -> String?
+    /// LocalHostName, for the profiles' identifiers: never a certificate's name, nor a Host accepted.
+    public var localHostName: @Sendable () -> String?
+    /// BSD names in the system's service order, for the QR's address when Wi-Fi isn't trusted.
+    public var interfaceOrder: @Sendable () -> [String]
+    /// Makes the listener factory, given how accepted connections are set up.
+    public var listenerFactory: @Sendable (@escaping NIOListenerFactory.ChildInitializer) -> any ListenerFactory
+    public var upstreamConnector: any UpstreamConnector
+    public var log: GatewayLog
+    public var now: @Sendable () -> Date
+    /// The listening sockets, read before new listeners open (`SocketTable.scan`: a thread of its own, 10 s).
+    public var scanSockets: @Sendable () async throws -> SocketTable
+    /// The home page's responder (docs/PLAN.md step 9). Without one, home's listeners stay shut, and say why.
+    public var home: (any LocalResponder)?
+    public var options: GatewayOptions
+
+    public init(
+        files: StateStore, keys: any KeyStore, computerName: @escaping @Sendable () -> String? = { nil },
+        localHostName: @escaping @Sendable () -> String? = { nil },
+        interfaceOrder: @escaping @Sendable () -> [String] = { [] },
+        listenerFactory: @escaping @Sendable (@escaping NIOListenerFactory.ChildInitializer) -> any ListenerFactory,
+        upstreamConnector: any UpstreamConnector = LoopbackUpstreamConnector(), log: GatewayLog,
+        now: @escaping @Sendable () -> Date = { Date() },
+        scanSockets: @escaping @Sendable () async throws -> SocketTable = { try await SocketTable.scan() },
+        home: (any LocalResponder)? = nil, options: GatewayOptions = GatewayOptions()
+    ) {
+        self.files = files
+        self.keys = keys
+        self.computerName = computerName
+        self.localHostName = localHostName
+        self.interfaceOrder = interfaceOrder
+        self.listenerFactory = listenerFactory
+        self.upstreamConnector = upstreamConnector
+        self.log = log
+        self.now = now
+        self.scanSockets = scanSockets
+        self.home = home
+        self.options = options
+    }
+}
+
+/// Why nothing is open on the network.
+public enum StartupRefusal: Error, Equatable, CustomStringConvertible {
+    case state(String)
+    case config(String)
+    case devices(String)
+    case deviceSigning(String)
+
+    public var description: String {
+        switch self {
+        case .state(let why): return "the state folder: \(why)"
+        case .config(let why): return why
+        case .devices(let why): return why
+        case .deviceSigning(let why): return "the device-signing key: \(why)"
+        }
+    }
+}
+
+/// A server CA in use, loaded, with its server certificate.
+struct LoadedCA: Sendable {
+    let ca: ServerCA
+    var identity: ServerIdentity?
+    /// What its listeners present; nil while there's no usable certificate.
+    var tls: GatewayTLSIdentity?
+    /// Bumped at every issuance: its listeners are rebuilt, so new connections present the new certificate.
+    var generation = 0
+    var sightings = AddressSightings()
+    var sightingsWritten: Date?
+    /// Its addresses at the last recompute: present until the next.
+    var lastPresent: [IPv4Address] = []
+    var issueProblem: String?
+
+    init(ca: ServerCA) { self.ca = ca }
+}
+
+/// A binding's listener, and what it was built from.
+struct BuiltListener: Sendable {
+    let listener: GatewayListener
+    let key: String
+}
+
+public actor Gateway {
+    public nonisolated let env: GatewayEnvironment
+    public nonisolated let devices: DeviceStore
+    public nonisolated let engine: GatewayEngine
+    public nonisolated let listeners: ListenerSet
+    public nonisolated let directory: ListenerDirectory
+    nonisolated let keys: KeyCache
+
+    public internal(set) var health: GatewayHealth = .starting
+    /// config.json as in force; nil until loaded, or while refused.
+    public internal(set) var config: Config?
+    var signer: DeviceSigner?
+    var cas: [Int: LoadedCA] = [:]
+    /// Active CAs that can't be used now, and why.
+    var caProblems: [Int: String] = [:]
+    public internal(set) var observations: [InterfaceObservation] = []
+    public internal(set) var plan: ExposurePlan?
+    public internal(set) var listenerStatus = ListenerStatus()
+    /// Bindings the plan wants that stay shut, and why.
+    public internal(set) var held: [Binding: String] = [:]
+    /// What the last socket scans found, per binding not opened yet: free, or another app's. Forgotten when the
+    /// binding is no longer wanted, and at every change of config.json, so whatever opens again is scanned again.
+    var scannedFree = Set<Binding>()
+    var conflicts: [Binding: String] = [:]
+    var scanProblem: String?
+    var lastScanFailure: Date?
+    var built: [Binding: BuiltListener] = [:]
+    /// Open bindings to close and reopen, connections included: their options for new connections changed.
+    var restart = Set<Binding>()
+    var lastVerdicts: [String: TrustVerdict] = [:]
+    var lastLabels: [String: String] = [:]
+    /// Problems logged once until they change or go: by subject.
+    var logged: [String: String] = [:]
+    var loading = false
+    var loadAgain: String?
+    var lastLoadAttempt: Date?
+    var lastRetry: Date?
+    var lastMinute: Date?
+    var stopped = false
+    var recomputing = false
+    var recomputeAgain = false
+    var recomputeWaiters: [CheckedContinuation<Void, Never>] = []
+    var editing = false
+    var editWaiters: [CheckedContinuation<Void, Never>] = []
+    var generation: UInt64 = 0
+    var lastState: GatewayState?
+
+    public init(env: GatewayEnvironment) {
+        let devices = DeviceStore(files: env.files)
+        let directory = ListenerDirectory()
+        self.env = env
+        self.devices = devices
+        self.directory = directory
+        keys = KeyCache(store: env.keys)
+        engine = GatewayEngine(
+            authorizer: DeviceListAuthorizer(devices: devices), connector: env.upstreamConnector,
+            log: EngineLogSink(log: env.log, devices: devices), now: env.now)
+        listeners = ListenerSet(factory: env.listenerFactory { channel, binding in
+            directory.initialize(channel, binding)
+        })
+    }
+
+    // MARK: Loading
+
+    /// At start, and on SIGHUP.
+    public func start() async { await reload("start") }
+
+    /// Reads the state again. Any failure opens nothing, and is tried again every 30 s.
+    public func reload(_ why: String) async {
+        if loading {
+            loadAgain = why
+            return
+        }
+        loading = true
+        await beginEdit()
+        var reason = why
+        while true {
+            lastLoadAttempt = env.now()
+            env.log.event("loading the state (\(reason))")
+            do {
+                try await load()
+            } catch {
+                failClosed("\(error)")
+            }
+            guard let again = loadAgain else { break }
+            loadAgain = nil
+            reason = again
+        }
+        endEdit()
+        loading = false
+        await recompute()
+        if case .refused = health { engine.registry.closeAll() }
+    }
+
+    private func load() async throws {
+        let files = env.files
+        do {
+            try files.ensureFolders()
+        } catch {
+            throw StartupRefusal.state("\(error)")
+        }
+        let config: Config
+        do {
+            if let stored = try files.readConfig() {
+                config = stored
+            } else {
+                config = Config.fresh(hostLabel: env.computerName() ?? "Mac")
+                try files.writeConfig(config)
+                env.log.event("a fresh config.json for \(config.hostLabel): no network is trusted yet")
+            }
+        } catch {
+            throw StartupRefusal.config("\(error)")
+        }
+        let list: DeviceList
+        do {
+            list = try files.readDevices()
+        } catch {
+            throw StartupRefusal.devices("\(error)")
+        }
+        let signer = try await loadSigner(hostLabel: config.hostLabel, hasDevices: !list.devices.isEmpty)
+        devices.replace(with: list)
+        if self.signer?.fingerprint != signer.fingerprint { built = [:] }
+        self.signer = signer
+        self.config = config
+        scannedFree = []
+        conflicts = [:]
+        health = .ready
+        await loadCAs()
+        engine.reauthorizeConnections()
+    }
+
+    /// Opens nothing, closes everything, says why. The caller recomputes, and then closes every connection.
+    private func failClosed(_ reason: String) {
+        if health != .refused(reason) { env.log.warning("nothing is open: \(reason)") }
+        health = .refused(reason)
+        config = nil
+        signer = nil
+        cas = [:]
+        caProblems = [:]
+        devices.replace(with: DeviceList())
+        directory.set([:])
+        built = [:]
+    }
+
+    /// The device signer: made on the first start; afterwards its key from the keychain and its issuer from
+    /// device-signing/issuer.pem, checked to belong together.
+    private func loadSigner(hostLabel: String, hasDevices: Bool) async throws -> DeviceSigner {
+        let files = env.files
+        let now = env.now()
+        let key: (any SigningKey)?
+        do {
+            key = try await keys.load(.deviceSigning, timeout: env.options.keyTimeout)
+        } catch {
+            throw StartupRefusal.deviceSigning("it can't be read from the keychain: \(error)")
+        }
+        let pem: String?
+        do {
+            pem = try files.readText(files.paths.issuerCertificate)
+        } catch {
+            throw StartupRefusal.deviceSigning("device-signing/issuer.pem can't be read: \(error)")
+        }
+        do {
+            switch (key, pem) {
+            case (let key?, let pem?):
+                do {
+                    return try DeviceSigner(certificatePEM: pem, key: key, now: now)
+                } catch {
+                    throw StartupRefusal.deviceSigning("device-signing/issuer.pem doesn't go with its key: \(error)")
+                }
+            case (let key?, nil):
+                let signer = try DeviceSigner.create(hostLabel: hostLabel, key: key, now: now)
+                try files.writeText(try signer.certificate.pem(), to: files.paths.issuerCertificate)
+                env.log.event("the device-signing issuer made again, for the key in the keychain")
+                return signer
+            case (nil, .some) where hasDevices:
+                throw StartupRefusal.deviceSigning(
+                    "it's missing from the keychain, so no enrolled device can be checked: remove devices.json and "
+                        + "device-signing/issuer.pem to start again, then enroll each device again")
+            case (nil, _):
+                let key = try await createKey(.deviceSigning)
+                let signer = try DeviceSigner.create(hostLabel: hostLabel, key: key, now: now)
+                try files.writeText(try signer.certificate.pem(), to: files.paths.issuerCertificate)
+                env.log.event("the device-signing key made, in the Secure Enclave, issuer \(signer.fingerprint.short)")
+                return signer
+            }
+        } catch let refusal as StartupRefusal {
+            throw refusal
+        } catch {
+            throw StartupRefusal.deviceSigning("\(error)")
+        }
+    }
+
+    /// A new Secure Enclave key in the keychain. A stale item under the same account (a CA number never recorded in
+    /// config.json, from a step that failed) is replaced.
+    func createKey(_ account: KeyAccount) async throws -> any SigningKey {
+        let store = env.keys
+        let key = try await DedicatedThread.run("making \(account)", timeout: env.options.keyTimeout) { () throws -> any SigningKey in
+            do {
+                return try store.create(account)
+            } catch KeyStoreError.exists {
+                try store.delete(account)
+                return try store.create(account)
+            }
+        }
+        keys.keep(key, for: account)
+        return key
+    }
+
+    /// Every active CA of config.json: loaded once, then kept while its record stays the same.
+    func loadCAs() async {
+        guard let config else { return }
+        let active = config.activeCAs
+        let numbers = Set(active.map(\.number))
+        cas = cas.filter { numbers.contains($0.key) }
+        caProblems = caProblems.filter { numbers.contains($0.key) }
+        for record in active {
+            if let loaded = cas[record.number], loaded.ca.record == record { continue }
+            do {
+                let loaded = try await loadCA(record)
+                // The config may have moved on during the keychain's read.
+                guard self.config?.activeCAs.contains(record) == true else { continue }
+                cas[record.number] = loaded
+                caProblems[record.number] = nil
+                note("ca-\(record.number)", nil)
+            } catch {
+                caProblems[record.number] = "\(error)"
+                note("ca-\(record.number)", "CA \(record.number) can't be used (\(error)): its addresses stay shut")
+            }
+        }
+    }
+
+    private func loadCA(_ record: CARecord) async throws -> LoadedCA {
+        let files = env.files
+        let n = record.number
+        guard let key = try await keys.load(.ca(n), timeout: env.options.keyTimeout) else {
+            throw CAProblem("its key isn't in the keychain (account ca-\(n))")
+        }
+        guard let pem = try files.readText(files.paths.caCertificate(n)) else { throw CAProblem("cas/\(n)/ca.pem is missing") }
+        var loaded = LoadedCA(ca: try ServerCA(record: record, certificatePEM: pem, key: key, now: env.now()))
+        if let certificate = try? files.readText(files.paths.serverCertificate(n)),
+            let keyPEM = try? files.readText(files.paths.serverKey(n)),
+            let identity = try? ServerIdentity(certificatePEM: certificate, keyPEM: keyPEM)
+        {
+            loaded.identity = identity
+        }
+        do {
+            loaded.sightings = try files.readAddresses(ca: n)
+        } catch {
+            env.log.warning("cas/\(n)/addresses.json can't be read (\(error)): it starts again")
+        }
+        return loaded
+    }
+
+    struct CAProblem: Error, CustomStringConvertible {
+        let description: String
+        init(_ description: String) { self.description = description }
+    }
+
+    // MARK: Inputs
+
+    /// The watcher's latest reading, read here, inside the actor: the tasks that carry its deliveries may run in any
+    /// order, so each reads whatever is latest when it runs, and an older reading never lands after a newer one.
+    public func networkChanged(latest: @Sendable () -> [InterfaceObservation]?) async {
+        guard let observations = latest() else { return }
+        await networkChanged(observations)
+    }
+
+    public func networkChanged(_ observations: [InterfaceObservation]) async {
+        self.observations = observations
+        await recompute()
+    }
+
+    // MARK: Edits, one at a time
+
+    /// Changes to config.json and the CAs run one at a time: each reads the config as the last one left it, even
+    /// across its waits on the keychain.
+    func beginEdit() async {
+        if editing {
+            await withCheckedContinuation { editWaiters.append($0) }
+        } else {
+            editing = true
+        }
+    }
+
+    func endEdit() {
+        if editWaiters.isEmpty {
+            editing = false
+        } else {
+            editWaiters.removeFirst().resume()
+        }
+    }
+
+    // MARK: The plan into listeners
+
+    /// Makes the listeners match the state, one run at a time. A call while one runs makes that run go again with
+    /// whatever is current then, and returns once it's done: the latest state always wins.
+    public func recompute() async {
+        if recomputing {
+            recomputeAgain = true
+            await withCheckedContinuation { recomputeWaiters.append($0) }
+            return
+        }
+        recomputing = true
+        repeat {
+            recomputeAgain = false
+            await recomputeOnce()
+        } while recomputeAgain
+        recomputing = false
+        let waiters = recomputeWaiters
+        recomputeWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    private func recomputeOnce() async {
+        let now = env.now()
+        guard !stopped, case .ready = health, let config, signer != nil else {
+            plan = nil
+            held = [:]
+            directory.set([:])
+            built = [:]
+            await apply([])
+            return
+        }
+        noteTrustChanges(config)
+        let plan = config.exposurePlan(interfaces: observations)
+        self.plan = plan
+        let reopen = updateCertificates(plan, now: now)
+        // Listeners whose connections were set up with what's no longer good close first, connections included.
+        let doomed = listenerStatus.open.filter { restart.contains($0) || reopen.contains($0.ca) }
+        restart = []
+        if !doomed.isEmpty { await apply(listenerStatus.open.subtracting(doomed)) }
+
+        var wanted = plan.bindings
+        if let b = setupBinding(plan) { wanted.insert(b) }
+        scannedFree.formIntersection(wanted)
+        conflicts = conflicts.filter { wanted.contains($0.key) }
+        var held: [Binding: String] = [:]
+        for b in wanted {
+            if b.service == .home, env.home == nil {
+                held[b] = "the home page isn't part of this build yet"
+            } else if let c = cas[b.ca] {
+                if c.tls == nil { held[b] = "CA \(b.ca) has no server certificate: \(c.issueProblem ?? "none issued yet")" }
+            } else {
+                held[b] = "CA \(b.ca) can't be used: \(caProblems[b.ca] ?? "it isn't loaded yet")"
+            }
+        }
+        wanted.subtract(held.keys)
+
+        // The open-port check (docs/DESIGN.md 5): before anything new opens, never in front of another app's port.
+        let fresh = wanted.subtracting(listenerStatus.open).subtracting(scannedFree).subtracting(conflicts.keys)
+        if !fresh.isEmpty {
+            let waiting = lastScanFailure.map { now.timeIntervalSince($0) < env.options.retryInterval } ?? false
+            let scanned = waiting ? false : await scan(fresh)
+            // The state may have moved on during the scan: the next run applies what's true then.
+            if recomputeAgain { return }
+            if !scanned {
+                for b in fresh {
+                    held[b] = "the listening sockets can't be read (\(scanProblem ?? "?")), so it can't be told whether "
+                        + "another app has port \(b.port): it's tried again every \(Int(env.options.retryInterval)) s"
+                }
+            }
+        }
+        for b in wanted { if let why = conflicts[b] { held[b] = why } }
+        wanted.subtract(held.keys)
+        for (b, why) in held.sorted(by: { $0.key.description < $1.key.description }) where self.held[b] != why {
+            env.log.warning("listener held: \(named(b)): \(why)")
+        }
+        self.held = held
+        await apply(buildListeners(wanted, config: config))
+    }
+
+    /// The listener set, and what changed in the log.
+    private func apply(_ bindings: Set<Binding>) async {
+        let before = listenerStatus
+        let after = await listeners.apply(bindings)
+        for b in ListenerPlan.sorted(after.open.subtracting(before.open)) { env.log.event("listener opened: \(named(b))") }
+        for b in ListenerPlan.sorted(before.open.subtracting(after.open)) { env.log.event("listener closed: \(named(b))") }
+        for (b, why) in after.failed where before.failed[b] != why { env.log.warning("listener failed: \(named(b)): \(why)") }
+        listenerStatus = after
+    }
+
+    /// Reads the listening sockets for the bindings about to open; false if they can't be read.
+    private func scan(_ fresh: Set<Binding>) async -> Bool {
+        do {
+            let table = try await env.scanSockets()
+            if scanProblem != nil { env.log.event("the listening sockets can be read again") }
+            scanProblem = nil
+            lastScanFailure = nil
+            for b in fresh {
+                if let s = table.conflict(for: b) {
+                    let where_ = s.isWildcard ? "every address" : s.host
+                    conflicts[b] = "another app listens on \(where_) at port \(b.port): \(table.name(of: s)) (pid \(s.pid))"
+                } else {
+                    scannedFree.insert(b)
+                }
+            }
+            return true
+        } catch {
+            if scanProblem == nil {
+                env.log.warning("the listening sockets can't be read (\(error)): nothing new opens until they can")
+            }
+            scanProblem = "\(error)"
+            lastScanFailure = env.now()
+            return false
+        }
+    }
+
+    /// One GatewayListener per binding, kept while what it was built from stays the same. A new server certificate
+    /// rebuilds its CA's listeners here: the sockets stay open, and new connections present it.
+    private func buildListeners(_ bindings: Set<Binding>, config: Config) -> Set<Binding> {
+        var next: [Binding: BuiltListener] = [:]
+        for b in bindings {
+            guard let c = cas[b.ca], let tls = c.tls, let (configuration, key) = configuration(for: b, config: config, tls: tls)
+            else { continue }
+            let fullKey = "\(c.generation)|\(key)"
+            if let old = built[b], old.key == fullKey {
+                next[b] = old
+                continue
+            }
+            do {
+                next[b] = BuiltListener(listener: try engine.listener(configuration), key: fullKey)
+            } catch {
+                note("build-\(b)", "the listener for \(named(b)) can't be set up: \(error)")
+            }
+        }
+        built = next
+        directory.set(next.mapValues(\.listener))
+        return Set(next.keys)
+    }
+
+    /// A binding's listener configuration (docs/DESIGN.md 5, 10): a client certificate required everywhere but on
+    /// the setup listener, plain http redirected, the service's own WebSocket switch. Nil if the binding no longer
+    /// matches the config.
+    func configuration(for b: Binding, config: Config, tls: GatewayTLSIdentity) -> (ListenerConfiguration, String)? {
+        switch b.service {
+        case .service(let id):
+            guard let s = config.service(id: id), s.enabled, s.port == b.port else { return nil }
+            var o = ServiceOptions(name: id, listenPort: s.port, target: .upstream(port: s.port))
+            o.websocket = s.websocket
+            o.maxBodyBytes = Service.maxBodyBytes
+            o.responseTimeout = .seconds(Int64(Service.responseTimeoutSeconds))
+            let c = ListenerConfiguration(service: o, clientCertificates: .required, plainHTTP: .redirectToHTTPS, tls: tls)
+            return (c, "service|\(s.port)|\(s.websocket)")
+        case .home:
+            guard let home = env.home, b.port == config.homePort else { return nil }
+            let o = ServiceOptions(name: "home", listenPort: b.port, target: .local(home))
+            return (ListenerConfiguration(service: o, clientCertificates: .required, plainHTTP: .redirectToHTTPS, tls: tls), "home")
+        case .setup:
+            return setupConfiguration(for: b, tls: tls)
+        }
+    }
+
+    // MARK: Server certificates (docs/DESIGN.md 3)
+
+    /// Per CA, before its listeners open and at every network change: the addresses present noted, and the
+    /// certificate reissued when ServerCertificates' rules say so. Returns the CAs whose old certificate is no good at
+    /// all (another issuer, outside the ranges, expired): their listeners reopen, connections included.
+    private func updateCertificates(_ plan: ExposurePlan, now: Date) -> Set<Int> {
+        let present = Dictionary(grouping: plan.places, by: \.ca).mapValues { $0.map(\.address).sorted() }
+        var reopen = Set<Int>()
+        for n in cas.keys.sorted() {
+            guard var c = cas[n] else { continue }
+            let here = present[n] ?? []
+            // Present until now; then whatever is present from now on.
+            c.sightings.note(c.lastPresent, at: now)
+            let new = here.contains { c.sightings.lastSeen($0) == nil }
+            let before = c.sightings
+            c.lastPresent = here
+            do {
+                let update = try ServerCertificates.update(
+                    current: c.identity, ca: c.ca, present: here, sightings: &c.sightings, now: now)
+                if update.issued, let identity = update.identity {
+                    let files = env.files
+                    try files.writeText(try identity.certificate.pem(), to: files.paths.serverCertificate(n))
+                    try files.writeText(identity.privateKeyPEM, to: files.paths.serverKey(n))
+                    if c.identity != nil, update.reasons.contains(where: Self.oldOneIsNoGood) { reopen.insert(n) }
+                    c.identity = identity
+                    c.tls = try makeTLS(identity)
+                    c.generation += 1
+                    let names = (identity.addresses ?? []).map(\.description).joined(separator: ", ")
+                    env.log.event(
+                        "server certificate issued for CA \(n), naming \(names), "
+                            + "\((try? identity.certificate.sha256().short) ?? "?"): "
+                            + update.reasons.map(\.description).joined(separator: "; "))
+                } else if c.tls == nil, let identity = c.identity {
+                    c.tls = try makeTLS(identity)
+                }
+                c.issueProblem = nil
+                note("issue-\(n)", nil)
+            } catch {
+                c.issueProblem = "\(error)"
+                note("issue-\(n)", "CA \(n)'s server certificate can't be issued (\(error)): tried again every 30 s")
+                // The old one serves on while it's still good; one that isn't keeps the CA's listeners shut.
+                let reasons = ServerCertificates.reissueReasons(current: c.identity?.certificate, ca: c.ca, present: [], now: now)
+                if reasons.contains(where: Self.oldOneIsNoGood) || c.identity == nil {
+                    c.tls = nil
+                    reopen.insert(n)
+                }
+            }
+            if c.sightings != before, new || c.generation != cas[n]?.generation
+                || now.timeIntervalSince(c.sightingsWritten ?? .distantPast) >= env.options.sightingsInterval
+            {
+                writeSightings(&c, n, now: now)
+            }
+            cas[n] = c
+        }
+        return reopen
+    }
+
+    static func oldOneIsNoGood(_ r: ReissueReason) -> Bool {
+        switch r {
+        case .otherIssuer, .outsideRanges, .expired, .notYetValid, .none: return true
+        case .newAddresses, .aged: return false
+        }
+    }
+
+    private func writeSightings(_ c: inout LoadedCA, _ n: Int, now: Date) {
+        do {
+            try env.files.writeAddresses(c.sightings, ca: n)
+            c.sightingsWritten = now
+            note("addresses-\(n)", nil)
+        } catch {
+            note("addresses-\(n)", "cas/\(n)/addresses.json can't be written: \(error)")
+        }
+    }
+
+    /// Every few minutes: the addresses present, as seen now, so the 24 hours of a reissue count from when each was
+    /// last there, across restarts.
+    func refreshSightings(now: Date) {
+        for n in cas.keys.sorted() {
+            guard var c = cas[n] else { continue }
+            c.sightings.note(c.lastPresent, at: now)
+            if now.timeIntervalSince(c.sightingsWritten ?? .distantPast) >= env.options.sightingsInterval {
+                writeSightings(&c, n, now: now)
+            }
+            cas[n] = c
+        }
+    }
+
+    func makeTLS(_ identity: ServerIdentity) throws -> GatewayTLSIdentity {
+        guard let signer else { throw CAProblem("there's no device signer") }
+        return GatewayTLSIdentity(
+            certificateChain: [try NIOSSLCertificate(bytes: try identity.certificate.derBytes(), format: .der)],
+            privateKey: try NIOSSLPrivateKey(bytes: Array(identity.privateKeyPEM.utf8), format: .pem),
+            deviceSigner: signer.certificate)
+    }
+
+    // MARK: Periodic work
+
+    /// Every few seconds (Serve's loop): retries every 30 s, and once a minute the device list's last-seen times and
+    /// the expired devices' connections.
+    public func tick() async {
+        let now = env.now()
+        if case .refused = health {
+            if let last = lastLoadAttempt, now.timeIntervalSince(last) >= env.options.retryInterval {
+                await reload("trying again")
+            }
+            return
+        }
+        guard case .ready = health else { return }
+        tickSetup(now: now)
+        var again = setupNeedsRecompute()
+        if now.timeIntervalSince(lastRetry ?? .distantPast) >= env.options.retryInterval {
+            lastRetry = now
+            if !caProblems.isEmpty {
+                await loadCAs()
+                again = true
+            }
+            if cas.values.contains(where: { $0.issueProblem != nil }) || lastScanFailure != nil { again = true }
+            if devices.unsaved.0 { saveDevices() }
+        }
+        if now.timeIntervalSince(lastMinute ?? .distantPast) >= env.options.minuteInterval {
+            lastMinute = now
+            saveDevices()
+            let closed = engine.reauthorizeConnections()
+            if closed > 0 { env.log.event("closed \(closed) connection\(closed == 1 ? "" : "s") of expired devices") }
+            refreshSightings(now: now)
+        }
+        if again { await recompute() }
+    }
+
+    func saveDevices() {
+        do {
+            try devices.save()
+            note("devices", nil)
+        } catch {
+            note("devices", "devices.json can't be written (\(error)): tried again every 30 s")
+        }
+    }
+
+    /// Closes everything, for SIGTERM.
+    public func shutdown() async {
+        stopped = true
+        closeSetup()
+        directory.set([:])
+        await recompute()
+        engine.registry.closeAll()
+        saveDevices()
+        env.log.event("stopped")
+    }
+
+    // MARK: The log
+
+    /// Logs `text` as a warning once, until it changes; nil says the problem is gone.
+    func note(_ subject: String, _ text: String?) {
+        guard logged[subject] != text else { return }
+        if let text { env.log.warning(text) }
+        logged[subject] = text
+    }
+
+    /// "trust changed: Office Wi-Fi (en0 · Wi-Fi) 10.20.30.15: trusted, network office-wifi, on Office Wi-Fi
+    /// (WPA2_PSK)", one line per change, by the label the page shows; "trust changed: … is gone" by its last one.
+    private func noteTrustChanges(_ config: Config) {
+        var now: [String: TrustVerdict] = [:]
+        var labels: [String: String] = [:]
+        for o in observations {
+            let v = config.trust(of: o)
+            let f = InterfaceFacts(o, v)
+            now[o.bsdName] = v
+            labels[o.bsdName] = InterfaceLabel.text(f)
+            if lastVerdicts[o.bsdName] != v {
+                env.log.event("trust changed: " + InterfaceLabel.trustLine(f, trusted: v.isTrusted, reason: v.reason))
+            }
+        }
+        for name in Set(lastVerdicts.keys).subtracting(now.keys).sorted() {
+            env.log.event("trust changed: \(lastLabels[name] ?? name) is gone")
+        }
+        lastVerdicts = now
+        lastLabels = labels
+    }
+
+    /// An interface's label as the page shows it now; "not present (en8)" once it's gone.
+    func label(of bsd: String) -> String {
+        guard let o = observations.first(where: { $0.bsdName == bsd }) else { return InterfaceLabel.absent(bsd) }
+        let rules = config ?? Config.fresh(hostLabel: "Mac")
+        return InterfaceLabel.text(InterfaceFacts(o, rules.trust(of: o)))
+    }
+
+    /// A listener as the log names it: "service notes on 10.20.30.15:4280 · Office Wi-Fi (en0 · Wi-Fi)".
+    func named(_ b: Binding) -> String {
+        "\(b.service) on " + InterfaceLabel.at("\(b.address):\(b.port)", label(of: b.interface))
+    }
+}
