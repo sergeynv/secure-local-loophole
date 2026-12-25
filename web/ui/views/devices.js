@@ -1,7 +1,7 @@
 // @ts-check
 // Devices (docs/DESIGN.md 6, 7): each device's name, model, enrollment, certificate (a link) and how long it has left,
-// worked out here from its date and this browser's clock, warned of within 30 days; last seen. Remove is immediate and
-// needs no Touch ID; Rename is for the page only. Add a device asks the daemon to start a setup: the setup app on the
+// worked out here from its date and this browser's clock, warned of within 30 days; last seen. Remove is one click,
+// immediate, with no Touch ID and no confirm (docs/DESIGN.md 7); Rename is for the page only. Add a device asks the daemon to start a setup: the setup app on the
 // Mac asks for Touch ID and shows the QR code, which this page never shows, nor the code. Then the setup's progress
 // from the state, with Cancel. Adapted from smgw's web/ui/views/devices.js: no revoke sheet, no setup address picker.
 
@@ -64,12 +64,12 @@ function renameDevice(page, d) {
   return b;
 }
 
-/** Remove: at once, no Touch ID; its connections close. @param {Page} page @param {any} d */
+/** Remove: one click, at once, no Touch ID and no confirm, since revoking must never wait; its connections close.
+ * @param {Page} page @param {any} d */
 function removeDevice(page, d) {
-  const b = el("button", { type: "button", class: "danger" }, "Remove");
+  const b = el("button", { type: "button", class: "danger", title: "Revoke " + d.name + " now: it's refused at once, and its connections close" }, "Remove");
   control(page, "device-remove|" + d.id, b);
   b.addEventListener("click", async () => {
-    if (!window.confirm("Remove " + d.name + "? It's refused at once, and its connections close.")) return;
     await ask(page, { key: "device-remove|" + d.id, control: b, waiting: "Removing " + d.name + "…",
       call: () => page.api.removeDevice(d.id),
       done: () => d.name + " is removed: it's refused from now on. Remove its profile on the device too: "

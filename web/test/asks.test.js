@@ -19,17 +19,18 @@ const message = (p) => ({ text: p.text("message"), error: p.$("message").classNa
 const removeButton = (p, id) => p.page.store.controls.get("device-remove|" + id);
 const IPAD = "4f1c2a9be07d43a18c5e6b2d90a7f3c1";
 
-test("Remove a device: one request, no Touch ID; its words; the control enabled again; every POST with the token and JSON", { skip: SKIP }, async () => {
+test("Remove a device: one click, one request, no Touch ID and no confirm; its words; the control enabled again; every POST with the token and JSON", { skip: SKIP }, async () => {
   const p = await openPage();
   /** @type {string[]} */
   const asked = [];
-  p.window.confirm = (/** @type {string} */ q) => { asked.push(q); return true; };
+  p.window.confirm = (/** @type {string} */ q) => { asked.push(q); return false; };
   const loads = p.urls().length;
+  assert.equal(removeButton(p, IPAD).title, "Revoke My iPad now: it's refused at once, and its connections close");
   click(p.window, removeButton(p, IPAD));
   assert.equal(message(p).text, "Removing My iPad…");
   assert.ok(removeButton(p, IPAD).disabled, "disabled while it runs");
   await p.quiet();
-  assert.deepEqual(asked, ["Remove My iPad? It's refused at once, and its connections close."]);
+  assert.deepEqual(asked, [], "revoking asks nothing: a confirm that says no would hold it back");
   assert.deepEqual(p.posts(), [{ path: "/api/v1/devices/" + IPAD + "/remove", body: {} }]);
   const post = p.requests.find((r) => r.method === "POST");
   assert.equal(post?.headers["x-sll-csrf"], CSRF);
@@ -38,11 +39,6 @@ test("Remove a device: one request, no Touch ID; its words; the control enabled 
     + "Settings › General › VPN & Device Management.", error: false, hidden: false, issues: [] });
   assert.equal(removeButton(p, IPAD).disabled, false, "enabled again");
   assert.ok(p.urls().slice(loads).includes("/api/v1/state"), "the state loaded again");
-  // Declined: nothing sent.
-  p.window.confirm = () => false;
-  click(p.window, removeButton(p, IPAD));
-  await p.quiet();
-  assert.equal(p.posts().length, 1);
   await p.close();
 });
 
