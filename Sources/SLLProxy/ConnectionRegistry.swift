@@ -2,9 +2,13 @@
 // SMGProxy/ConnectionRegistry.swift.
 //
 // Caps: 512 connections in all, 128 per device, 16 per source address while still unauthenticated (which bounds
-// the 120 s handshakes Safari's certificate sheet needs). And when the device list shrinks, `reauthorize(using:)`
-// closes every open connection of a device that's no longer allowed, idle keep-alive, SSE streams and WebSockets
-// included.
+// the 120 s handshakes Safari's certificate sheet needs). The last 128 of the 512 are kept for addresses that have
+// presented an enrolled device's certificate in the last hour: a connection from any other address is admitted only
+// while fewer than 384 are open, so someone on the network with many addresses, holding unfinished handshakes for
+// 120 s each, can't fill the cap against the devices in use. A new connection is only an address when it arrives, as
+// unfinished as an attacker's, so the reserve goes by the address's record, not the connection's. And when the device
+// list shrinks, `reauthorize(using:)` closes every open connection of a device that's no longer allowed, idle
+// keep-alive, SSE streams and WebSockets included.
 
 import Foundation
 import NIOConcurrencyHelpers
@@ -15,6 +19,11 @@ public struct ConnectionLimits: Sendable, Hashable {
     public var maxConnections = 512
     public var maxConnectionsPerDevice = 128
     public var maxUnauthenticatedPerSource = 16
+    /// Of `maxConnections`, kept for addresses that have presented an enrolled device's certificate recently: any
+    /// other address's connection is admitted only while fewer than `maxConnections - reservedForDevices` are open.
+    public var reservedForDevices = 128
+    /// How long an address counts as a device's after its last device connection was opened or closed.
+    public var deviceAddressMemory: TimeInterval = 3600
 
     public init() {}
 }
@@ -45,19 +54,27 @@ public final class ConnectionRegistry: Sendable {
         var entries: [UInt64: Entry] = [:]
         var unauthenticatedBySource: [String: Int] = [:]
         var byDevice: [String: Int] = [:]
+        /// Open device connections per address, and when each address last opened or closed one.
+        var devicesBySource: [String: Int] = [:]
+        var deviceSourceSeen: [String: Date] = [:]
     }
 
     public let limits: ConnectionLimits
     private let state = NIOLockedValueBox(State())
+    private let now: @Sendable () -> Date
 
-    public init(limits: ConnectionLimits = ConnectionLimits()) {
+    public init(limits: ConnectionLimits = ConnectionLimits(), now: @escaping @Sendable () -> Date = { Date() }) {
         self.limits = limits
+        self.now = now
     }
 
     /// Admits a new connection, still unauthenticated, or says why not.
     public func admit(_ channel: any Channel, source: String) -> Result<ID, Refusal> {
-        state.withLockedValue { s in
-            guard s.entries.count < limits.maxConnections else { return .failure(.tooManyConnections) }
+        let date = now()
+        return state.withLockedValue { s in
+            let cap = isDeviceSource(source, at: date, in: &s)
+                ? limits.maxConnections : limits.maxConnections - limits.reservedForDevices
+            guard s.entries.count < cap else { return .failure(.tooManyConnections) }
             guard s.unauthenticatedBySource[source, default: 0] < limits.maxUnauthenticatedPerSource else {
                 return .failure(.tooManyFromSource)
             }
@@ -73,7 +90,8 @@ public final class ConnectionRegistry: Sendable {
     public func authenticate(
         _ id: ID, fingerprint: CertificateFingerprint, device: DeviceIdentity?
     ) -> Result<Void, Refusal> {
-        state.withLockedValue { s in
+        let date = now()
+        return state.withLockedValue { s in
             guard var entry = s.entries[id.value], entry.fingerprint == nil else { return .success(()) }
             if let device, s.byDevice[device.id, default: 0] >= limits.maxConnectionsPerDevice {
                 return .failure(.tooManyForDevice)
@@ -81,7 +99,11 @@ public final class ConnectionRegistry: Sendable {
             Self.decrement(&s.unauthenticatedBySource, entry.source)
             entry.fingerprint = fingerprint
             entry.device = device
-            if let device { s.byDevice[device.id, default: 0] += 1 }
+            if let device {
+                s.byDevice[device.id, default: 0] += 1
+                s.devicesBySource[entry.source, default: 0] += 1
+                s.deviceSourceSeen[entry.source] = date
+            }
             s.entries[id.value] = entry
             return .success(())
         }
@@ -89,14 +111,33 @@ public final class ConnectionRegistry: Sendable {
 
     /// Takes a closed connection off the books.
     public func remove(_ id: ID) {
+        let date = now()
         state.withLockedValue { s in
             guard let entry = s.entries.removeValue(forKey: id.value) else { return }
             if entry.fingerprint == nil {
                 Self.decrement(&s.unauthenticatedBySource, entry.source)
             } else if let device = entry.device {
                 Self.decrement(&s.byDevice, device.id)
+                Self.decrement(&s.devicesBySource, entry.source)
+                s.deviceSourceSeen[entry.source] = date
             }
         }
+    }
+
+    /// Whether `source` has presented an enrolled device's certificate recently: it has a device connection open, or
+    /// had one within `deviceAddressMemory`. Forgets the addresses whose time is up, so the record stays as small as the
+    /// devices' addresses.
+    private func isDeviceSource(_ source: String, at date: Date, in s: inout State) -> Bool {
+        let horizon = date.addingTimeInterval(-limits.deviceAddressMemory)
+        let open = s.devicesBySource
+        s.deviceSourceSeen = s.deviceSourceSeen.filter { $0.value >= horizon || open[$0.key] != nil }
+        return s.devicesBySource[source] != nil || s.deviceSourceSeen[source] != nil
+    }
+
+    /// Whether `source` gets the connections kept for devices now.
+    public func isDeviceAddress(_ source: String) -> Bool {
+        let date = now()
+        return state.withLockedValue { s in isDeviceSource(source, at: date, in: &s) }
     }
 
     /// Closes every connection whose certificate the device list no longer authorizes at `date`. Call it whenever the

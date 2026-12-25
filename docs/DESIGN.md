@@ -334,6 +334,8 @@ Kept from smgw (`RequestGate.swift`, `ClientCertificatePolicy.swift`), on every 
 
 Limits, also kept: 64 KiB of headers, 100 fields; 512 connections, 128 per device, 16 per source before authentication; keepalive drops a vanished device in about a minute; 120 s idle; 60 s write stall.
 
+**The last 128 of the 512 are kept for the devices' addresses** (decided after step 9): a connection from an address that hasn't presented an enrolled device's certificate in the last hour (none open from it, and none closed within the hour) is admitted only while fewer than 384 are open. An unfinished handshake holds its place for up to 120 s, so someone on the network with 32 addresses (16 each) could otherwise fill the whole cap, and every device's next connection would be refused. Why a reserve by address, not a cap on unfinished handshakes: a device's new connection is unfinished too when it arrives, just an address, so a cap on unfinished handshakes overall would let the same attacker lock the devices out with fewer addresses. The address is the one thing known before the handshake, and only an enrolled certificate puts an address on the record. A device that hasn't been used for an hour, or comes back from another address, competes with the rest until its first connection gets through.
+
 **The log:** one line per request (device, peer, local address, method, path without the query, status, bytes, time), plus events: trust changes, listeners, certificates issued, enrollments, removals. Never queries, headers, bodies, codes, keys or more than a short fingerprint: its first 16 hex digits, the same in the engine's lines and the daemon's.
 
 ## 11. Install and uninstall

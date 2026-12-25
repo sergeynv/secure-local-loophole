@@ -219,6 +219,7 @@ public actor Gateway {
         keys = KeyCache(store: env.keys)
         engine = GatewayEngine(
             authorizer: DeviceListAuthorizer(devices: devices), connector: env.upstreamConnector,
+            registry: ConnectionRegistry(now: env.now),
             log: EngineLogSink(log: env.log, devices: devices) { fingerprint, port in
                 setupBox.withLockedValue { $0 }?.certificateSeen(fingerprint, port: port)
             }, now: env.now)

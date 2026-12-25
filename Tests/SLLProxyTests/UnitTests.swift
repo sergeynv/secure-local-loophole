@@ -3,6 +3,7 @@
 // device reasons as SLL has them.
 
 import Foundation
+import NIOConcurrencyHelpers
 import NIOCore
 import NIOEmbedded
 import NIOHTTP1
@@ -182,6 +183,7 @@ final class UnitTests: XCTestCase {
         limits.maxUnauthenticatedPerSource = 2
         limits.maxConnectionsPerDevice = 1
         limits.maxConnections = 3
+        limits.reservedForDevices = 0  // the reserve's own test is below
         let registry = ConnectionRegistry(limits: limits)
         let a = try Harness(registry: registry)
         let b = try Harness(registry: registry)
@@ -205,6 +207,58 @@ final class UnitTests: XCTestCase {
         XCTAssertTrue(e.server.isActive)
         XCTAssertFalse(f.server.isActive, "three in all")
         XCTAssertEqual(f.log.events(.connectionRefused).first?.reason, ConnectionRegistry.Refusal.tooManyConnections.rawValue)
+    }
+
+    /// Unfinished handshakes from many addresses fill only the part of the cap that isn't kept for devices: an address
+    /// that has presented an enrolled certificate still gets in, for an hour after its last device connection.
+    func testUnfinishedHandshakesCantTakeTheConnectionsKeptForDevices() throws {
+        let clock = NIOLockedValueBox(Date(timeIntervalSince1970: 1_798_099_200))
+        var limits = ConnectionLimits()
+        limits.maxConnections = 6
+        limits.reservedForDevices = 2
+        let registry = ConnectionRegistry(limits: limits, now: { clock.withLockedValue { $0 } })
+        func from(_ ip: String, mode: ClientCertificateMode = .required) throws -> Harness {
+            try Harness(mode: mode, registry: registry, remote: try SocketAddress(ipAddress: ip, port: 50000))
+        }
+        let iPadAddress = Harness.remoteAddress.ipAddress!
+
+        // The iPad in use: one connection, its handshake done with its enrolled certificate.
+        let first = try Harness(registry: registry).connectTLS(as: certs.iPad)
+        XCTAssertTrue(first.handshakeCompleted)
+        XCTAssertTrue(registry.isDeviceAddress(iPadAddress))
+        // A certificate the list doesn't know, on the setup listener, doesn't make its address a device's.
+        let setup = try from("192.168.1.31", mode: .optional).connectTLS(as: certs.unenrolled)
+        XCTAssertTrue(setup.handshakeCompleted)
+        XCTAssertFalse(registry.isDeviceAddress("192.168.1.31"))
+
+        // Someone with many addresses, each holding an unfinished handshake: admitted up to 6 - 2 open in all.
+        let held = try (40..<42).map { try from("192.168.1.\($0)") }
+        XCTAssertEqual(held.map(\.server.isActive), [true, true])
+        XCTAssertEqual(registry.count, 4)
+        let late = try from("192.168.1.42")
+        XCTAssertFalse(late.server.isActive, "a fifth from an address with no device: the rest is kept for devices")
+        XCTAssertEqual(late.log.events(.connectionRefused).last?.reason, ConnectionRegistry.Refusal.tooManyConnections.rawValue)
+
+        // The iPad opens two more, as Safari does: both get in, the second up to the whole cap.
+        let second = try Harness(registry: registry).connectTLS(as: certs.iPad)
+        let third = try Harness(registry: registry)
+        XCTAssertTrue(second.handshakeCompleted)
+        XCTAssertTrue(third.server.isActive)
+        XCTAssertEqual(registry.count, 6)
+        let fourth = try Harness(registry: registry)
+        XCTAssertFalse(fourth.server.isActive, "the cap itself still holds")
+
+        // Closed, the iPad's address still counts for an hour after its last device connection.
+        for h in [first, second, third, setup] + held {
+            h.server.close(promise: nil)
+            h.pump()
+            h.advance(.seconds(10))
+        }
+        XCTAssertEqual(registry.count, 0)
+        clock.withLockedValue { $0 += 3599 }
+        XCTAssertTrue(registry.isDeviceAddress(iPadAddress))
+        clock.withLockedValue { $0 += 2 }
+        XCTAssertFalse(registry.isDeviceAddress(iPadAddress), "forgotten once its hour is up")
     }
 
     func testTheRegistryForgetsClosedConnections() throws {
