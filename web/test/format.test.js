@@ -45,9 +45,16 @@ test("a refusal, and no answer", () => {
 test("a setup's steps, and why it closed", () => {
   const open = fixture("state/setup-open.json").setup, closed = fixture("state/troubles.json").setup;
   assert.ok(setupOpen(open) && !setupOpen(closed) && !setupOpen(undefined));
-  assert.deepEqual(setupSteps(open).map((s) => s.done), [true, true, false, false, false]);
-  assert.equal(setupSteps({ ...open, stage: "redeemed", redeemed_by: "My iPad (iPad) from 10.20.31.77" })[2].text,
-    "Redeemed by My iPad (iPad) from 10.20.31.77");
+  assert.deepEqual(setupSteps(open).map((s) => s.done), [true, true, false, false, false, false]);
+  const redeemed = setupSteps({ ...open, stage: "redeemed", redeemed_by: "My iPad (iPad) from 10.20.31.77" });
+  assert.equal(redeemed[2].text, "Redeemed by My iPad (iPad) from 10.20.31.77");
+  assert.deepEqual(redeemed.map((s) => s.done), [true, true, true, false, false, false]);
+  assert.equal(redeemed[3].text, "Waiting for you: approve or reject it in the setup window on the Mac");
+  const approved = setupSteps({ ...open, stage: "approved", redeemed_by: "My iPad (iPad) from 10.20.31.77" });
+  assert.deepEqual(approved.map((s) => s.done), [true, true, true, true, false, false]);
+  assert.equal(approved[3].text, "Approved in the setup window on the Mac");
+  assert.equal(closedText("rejected"), "the device was rejected in the setup window");
+  assert.equal(closedText("not_approved"), "nobody approved the device in the setup window within 5 minutes");
   assert.equal(closedText("too_many_wrong_codes"), "5 wrong codes were tried");
   assert.equal(closedText("some_new_reason"), "some new reason", "a reason this page doesn't know, as it came");
 });

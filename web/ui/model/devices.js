@@ -1,10 +1,11 @@
 // @ts-check
 // Devices and their enrollment (docs/DESIGN.md 6, 7): how long a device's certificate has left, and an open setup's
-// progress in words, step by step as the setup window shows it, and why it closed. Never the code: the state doesn't
-// hold it. No DOM: the model tier tests this alone. New in SLL; smgw's views/devices.js worded the setup inline.
+// progress in words, step by step as the setup window shows it (a redemption waits for the window's Approve), and why
+// it closed. Never the code: the state doesn't hold it. No DOM: the model tier tests this alone. New in SLL; smgw's
+// views/devices.js worded the setup inline.
 
 /** A setup's stages, in order (schema.json's Setup.stage). */
-export const STAGES = ["open", "ca_downloaded", "ca_trusted", "redeemed", "profile_fetched", "closed"];
+export const STAGES = ["open", "ca_downloaded", "ca_trusted", "redeemed", "approved", "profile_fetched", "closed"];
 
 /** Why a setup closed (SLLWeb's SetupCloseReason), as a clause. @type {Record<string, string>} */
 export const CLOSED = {
@@ -17,6 +18,8 @@ export const CLOSED = {
   no_sign_in: "the device's certificate made no request in time",
   too_many_wrong_codes: "5 wrong codes were tried",
   enrollment_failed: "the device's certificate couldn't be issued",
+  rejected: "the device was rejected in the setup window",
+  not_approved: "nobody approved the device in the setup window within 5 minutes",
   replaced: "another setup started",
   cas_changed: "the CAs changed",
 };
@@ -32,7 +35,9 @@ export function setupSteps(s) {
     { text: "The device downloaded the CA profile", done: at >= 1 },
     { text: "The device trusts the CA", done: at >= 2 },
     { text: s.redeemed_by ? "Redeemed by " + s.redeemed_by : "The device redeemed the code", done: at >= 3 },
-    { text: "The device downloaded its certificate", done: at >= 4 },
+    { text: at === 3 ? "Waiting for you: approve or reject it in the setup window on the Mac" : "Approved in the setup window on the Mac",
+      done: at >= 4 },
+    { text: "The device downloaded its certificate", done: at >= 5 },
     { text: "Its first request arrived: enrolled", done: !!s.enrolled },
   ];
 }

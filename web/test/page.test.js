@@ -162,6 +162,7 @@ test("an open setup: where, until when, each step, Cancel; never a code", { skip
     "done The device downloaded the CA profile",
     "done The device trusts the CA",
     "todo The device redeemed the code",
+    "todo Approved in the setup window on the Mac",
     "todo The device downloaded its certificate",
     "todo Its first request arrived: enrolled",
   ]);
@@ -175,7 +176,7 @@ test("an open setup: where, until when, each step, Cancel; never a code", { skip
   s.setup = { ...s.setup, stage: "profile_fetched", redeemed_by: "My iPad (iPad) from 10.20.31.77", wrong_codes: 2 };
   s.generation++;
   await p.load();
-  assert.deepEqual([...box.querySelectorAll("ol.steps li")].map((li) => li.className), ["done", "done", "done", "done", "todo"]);
+  assert.deepEqual([...box.querySelectorAll("ol.steps li")].map((li) => li.className), ["done", "done", "done", "done", "done", "todo"]);
   assert.ok(box.textContent.includes("Redeemed by My iPad (iPad) from 10.20.31.77"));
   assert.ok(box.textContent.includes("2 wrong codes tried: 5 close the setup."));
   await p.close();
@@ -278,11 +279,13 @@ test("away from the trusted networks: every service that's on waits, and says wh
   await p.close();
 });
 
-test("a setup a device redeemed: who, after how many wrong codes", { skip: SKIP }, async () => {
+test("a setup a device redeemed: who, after how many wrong codes, waiting for the setup window's Approve", { skip: SKIP }, async () => {
   const p = await openPage({ state: fixture("state/setup-redeemed.json") });
   const box = p.$("setup-progress");
-  assert.deepEqual([...box.querySelectorAll("ol.steps li")].map((li) => li.className), ["done", "done", "done", "todo", "todo"]);
+  assert.deepEqual([...box.querySelectorAll("ol.steps li")].map((li) => li.className), ["done", "done", "done", "todo", "todo", "todo"]);
   assert.ok(box.textContent.includes("Redeemed by My iPhone (iPhone) from 10.20.31.80"), box.textContent);
+  assert.ok(box.textContent.includes("Waiting for you: approve or reject it in the setup window on the Mac"), box.textContent);
+  assert.equal(box.querySelectorAll("button").length, 1, "only Cancel: approving is the setup window's, never the page's");
   assert.ok(box.textContent.includes("1 wrong code tried"), box.textContent);
   await p.close();
 });
