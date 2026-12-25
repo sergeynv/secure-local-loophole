@@ -11,8 +11,8 @@
 //                the directory ─► ListenerSet.apply
 //
 // Fail closed: anything that can't be read, checked or decided keeps its listeners shut and says why. Everything
-// blocking (the keychain, the socket scan) runs on a thread of its own with a deadline; event loops read only what's
-// published to locked boxes (the device list, the directory), never this actor.
+// blocking (the keychain, the socket scan, a signature with a Secure Enclave key) runs on a thread of its own with a
+// deadline; event loops read only what's published to locked boxes (the device list, the directory), never this actor.
 
 import Crypto
 import Foundation
@@ -39,6 +39,10 @@ public struct GatewayOptions: Sendable {
     public var sightingsInterval: TimeInterval = 300
     /// Last-seen times are written, and expired devices' connections closed, this often.
     public var minuteInterval: TimeInterval = 60
+    /// How long a signature with a server CA's key may take (a server certificate, a new CA's own) before its caller
+    /// gives up: the Secure Enclave answers in milliseconds, so this only bounds a stall. The signature runs on to its
+    /// end unobserved, and a server certificate is tried again with the 30 s retry.
+    public var signTimeout: TimeInterval = 10
 
     public init() {}
 }
@@ -141,6 +145,23 @@ struct LoadedCA: Sendable {
     init(ca: ServerCA) { self.ca = ca }
 }
 
+/// A server certificate to sign, off the actor, and what its CA looked like when the look decided it.
+struct IssueJob: Sendable {
+    let number: Int
+    let ca: ServerCA
+    let generation: Int
+    let plan: ServerCertificatePlan
+    /// The CA's sightings before this look, and whether it found a new address: for when addresses.json is written.
+    let before: AddressSightings
+    let new: Bool
+}
+
+/// A CA's last signature outlived its deadline and hasn't ended yet: no other starts until it does.
+struct StillSigning: Error, CustomStringConvertible {
+    let number: Int
+    var description: String { "CA \(number)'s last signature hasn't ended, past its deadline: the Secure Enclave may be stalled" }
+}
+
 /// A binding's listener, and what it was built from.
 struct BuiltListener: Sendable {
     let listener: GatewayListener
@@ -154,6 +175,8 @@ public actor Gateway {
     public nonisolated let listeners: ListenerSet
     public nonisolated let directory: ListenerDirectory
     nonisolated let keys: KeyCache
+    /// The CAs whose server certificate is being signed now, on threads of their own: one at a time per CA.
+    nonisolated let signing = NIOLockedValueBox(Set<Int>())
 
     public internal(set) var health: GatewayHealth = .starting
     /// config.json as in force; nil until loaded, or while refused.
@@ -502,14 +525,26 @@ public actor Gateway {
         noteTrustChanges(config)
         let plan = config.exposurePlan(interfaces: observations)
         self.plan = plan
-        let reopen = updateCertificates(plan, now: now)
+        let setup = setupBinding(plan)
+        // What's no longer wanted closes first, connections included: nothing below (a signature, a scan) delays it.
+        var stillWanted = plan.bindings
+        if let setup { stillWanted.insert(setup) }
+        let gone = listenerStatus.open.subtracting(stillWanted)
+        if !gone.isEmpty { await apply(listenerStatus.open.subtracting(gone)) }
+        let reopen = await updateCertificates(plan, now: now)
+        // The state may have moved on while the certificates were signed off the actor: the next run applies what's
+        // true then, and reopens what this one would have.
+        if recomputeAgain {
+            restart.formUnion(listenerStatus.open.filter { reopen.contains($0.ca) })
+            return
+        }
         // Listeners whose connections were set up with what's no longer good close first, connections included.
         let doomed = listenerStatus.open.filter { restart.contains($0) || reopen.contains($0.ca) }
         restart = []
         if !doomed.isEmpty { await apply(listenerStatus.open.subtracting(doomed)) }
 
         var wanted = plan.bindings
-        if let b = setupBinding(plan) { wanted.insert(b) }
+        if let setup { wanted.insert(setup) }
         scannedFree.formIntersection(wanted)
         conflicts = conflicts.filter { wanted.contains($0.key) }
         var held: [Binding: String] = [:]
@@ -657,11 +692,15 @@ public actor Gateway {
     // MARK: Server certificates (docs/DESIGN.md 3)
 
     /// Per CA, before its listeners open and at every network change: the addresses present noted, and the
-    /// certificate reissued when ServerCertificates' rules say so. Returns the CAs whose old certificate is no good at
-    /// all (another issuer, outside the ranges, expired): their listeners reopen, connections included.
-    private func updateCertificates(_ plan: ExposurePlan, now: Date) -> Set<Int> {
+    /// certificate reissued when ServerCertificates' rules say so. The signatures run off the actor, all at once, each
+    /// on a thread of its own within `signTimeout`: a Secure Enclave that stalls holds neither the actor nor this
+    /// recompute past the deadline, and leaves its CA with an issue problem for the 30 s retry. Returns the CAs whose
+    /// old certificate is no good at all (another issuer, outside the ranges, expired): their listeners reopen,
+    /// connections included.
+    private func updateCertificates(_ plan: ExposurePlan, now: Date) async -> Set<Int> {
         let present = Dictionary(grouping: plan.places, by: \.ca).mapValues { $0.map(\.address).sorted() }
         var reopen = Set<Int>()
+        var jobs: [IssueJob] = []
         for n in cas.keys.sorted() {
             guard var c = cas[n] else { continue }
             let here = present[n] ?? []
@@ -670,45 +709,102 @@ public actor Gateway {
             let new = here.contains { c.sightings.lastSeen($0) == nil }
             let before = c.sightings
             c.lastPresent = here
-            do {
-                let update = try ServerCertificates.update(
-                    current: c.identity, ca: c.ca, present: here, sightings: &c.sightings, now: now)
-                if update.issued, let identity = update.identity {
-                    let files = env.files
-                    try files.writeText(try identity.certificate.pem(), to: files.paths.serverCertificate(n))
-                    try files.writeText(identity.privateKeyPEM, to: files.paths.serverKey(n))
-                    if c.identity != nil, update.reasons.contains(where: Self.oldOneIsNoGood) { reopen.insert(n) }
-                    c.identity = identity
-                    c.tls = try makeTLS(identity)
-                    c.generation += 1
-                    let names = (identity.addresses ?? []).map(\.description).joined(separator: ", ")
-                    env.log.event(
-                        "server certificate issued for CA \(n), naming \(names), "
-                            + "\((try? identity.certificate.sha256().short) ?? "?"): "
-                            + update.reasons.map(\.description).joined(separator: "; "))
-                } else if c.tls == nil, let identity = c.identity {
-                    c.tls = try makeTLS(identity)
+            if let wanted = ServerCertificates.plan(current: c.identity, ca: c.ca, present: here, sightings: &c.sightings, now: now) {
+                jobs.append(IssueJob(number: n, ca: c.ca, generation: c.generation, plan: wanted, before: before, new: new))
+            } else {
+                do {
+                    if c.tls == nil, let identity = c.identity { c.tls = try makeTLS(identity) }
+                    c.issueProblem = nil
+                    note("issue-\(n)", nil)
+                } catch {
+                    notIssued(&c, n, error, now: now, reopen: &reopen)
                 }
-                c.issueProblem = nil
-                note("issue-\(n)", nil)
-            } catch {
-                c.issueProblem = "\(error)"
-                note("issue-\(n)", "CA \(n)'s server certificate can't be issued (\(error)): tried again every 30 s")
-                // The old one serves on while it's still good; one that isn't keeps the CA's listeners shut.
-                let reasons = ServerCertificates.reissueReasons(current: c.identity?.certificate, ca: c.ca, present: [], now: now)
-                if reasons.contains(where: Self.oldOneIsNoGood) || c.identity == nil {
-                    c.tls = nil
-                    reopen.insert(n)
-                }
-            }
-            if c.sightings != before, new || c.generation != cas[n]?.generation
-                || now.timeIntervalSince(c.sightingsWritten ?? .distantPast) >= env.options.sightingsInterval
-            {
-                writeSightings(&c, n, now: now)
+                writeSightingsIfDue(&c, n, before: before, new: new, issued: false, now: now)
             }
             cas[n] = c
         }
+        guard !jobs.isEmpty else { return reopen }
+        let results = await sign(jobs, now: now)
+        for (job, result) in zip(jobs, results) {
+            let n = job.number
+            // The CA may have been replaced, removed or reloaded meanwhile: then this result is no one's.
+            guard var c = cas[n], c.ca.fingerprint == job.ca.fingerprint, c.generation == job.generation else { continue }
+            do {
+                let identity = try result.get()
+                let files = env.files
+                try files.writeText(try identity.certificate.pem(), to: files.paths.serverCertificate(n))
+                try files.writeText(identity.privateKeyPEM, to: files.paths.serverKey(n))
+                let tls = try makeTLS(identity)
+                if c.identity != nil, job.plan.reasons.contains(where: Self.oldOneIsNoGood) { reopen.insert(n) }
+                ServerCertificates.issued(sightings: &c.sightings, now: now)
+                c.identity = identity
+                c.tls = tls
+                c.generation += 1
+                c.issueProblem = nil
+                note("issue-\(n)", nil)
+                let names = (identity.addresses ?? []).map(\.description).joined(separator: ", ")
+                env.log.event(
+                    "server certificate issued for CA \(n), naming \(names), "
+                        + "\((try? identity.certificate.sha256().short) ?? "?"): "
+                        + job.plan.reasons.map(\.description).joined(separator: "; "))
+            } catch {
+                notIssued(&c, n, error, now: now, reopen: &reopen)
+            }
+            writeSightingsIfDue(&c, n, before: job.before, new: job.new, issued: c.generation != job.generation, now: now)
+            cas[n] = c
+        }
         return reopen
+    }
+
+    /// Signs each job's certificate on a thread of its own, all at once, each within `signTimeout`. A CA whose last
+    /// signature outlived its deadline isn't signed for again until that one ends: a stalled Secure Enclave costs one
+    /// thread per CA, not one per retry.
+    private func sign(_ jobs: [IssueJob], now: Date) async -> [Result<ServerIdentity, any Error>] {
+        let timeout = env.options.signTimeout
+        let signing = self.signing
+        return await withTaskGroup(of: (Int, Result<ServerIdentity, any Error>).self) { group in
+            for (i, job) in jobs.enumerated() {
+                let (n, ca, addresses) = (job.number, job.ca, job.plan.addresses)
+                group.addTask {
+                    guard signing.withLockedValue({ $0.insert(n).inserted }) else { return (i, .failure(StillSigning(number: n))) }
+                    do {
+                        let identity = try await DedicatedThread.run("signing CA \(n)'s server certificate", timeout: timeout) {
+                            defer { signing.withLockedValue { _ = $0.remove(n) } }
+                            return try ServerCertificates.issue(ca: ca, addresses: addresses, now: now)
+                        }
+                        return (i, .success(identity))
+                    } catch {
+                        return (i, .failure(error))
+                    }
+                }
+            }
+            var results = [Result<ServerIdentity, any Error>](repeating: .failure(StillSigning(number: 0)), count: jobs.count)
+            for await (i, result) in group { results[i] = result }
+            return results
+        }
+    }
+
+    /// A certificate that couldn't be issued (or made usable): the old one serves on while it's still good; one that
+    /// isn't keeps the CA's listeners shut. Tried again every 30 s.
+    private func notIssued(_ c: inout LoadedCA, _ n: Int, _ error: any Error, now: Date, reopen: inout Set<Int>) {
+        c.issueProblem = "\(error)"
+        note("issue-\(n)", "CA \(n)'s server certificate can't be issued (\(error)): tried again every 30 s")
+        let reasons = ServerCertificates.reissueReasons(current: c.identity?.certificate, ca: c.ca, present: [], now: now)
+        if reasons.contains(where: Self.oldOneIsNoGood) || c.identity == nil {
+            c.tls = nil
+            reopen.insert(n)
+        }
+    }
+
+    /// addresses.json, when the sightings changed and a new address or a new certificate needs it now, or it's due.
+    private func writeSightingsIfDue(
+        _ c: inout LoadedCA, _ n: Int, before: AddressSightings, new: Bool, issued: Bool, now: Date
+    ) {
+        if c.sightings != before, new || issued
+            || now.timeIntervalSince(c.sightingsWritten ?? .distantPast) >= env.options.sightingsInterval
+        {
+            writeSightings(&c, n, now: now)
+        }
     }
 
     static func oldOneIsNoGood(_ r: ReissueReason) -> Bool {

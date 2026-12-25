@@ -1,5 +1,6 @@
 // The Secure Enclave keys (docs/DESIGN.md 3, 16): each server CA's and the device signer's, P-256, usable without
-// asking, so a new address gets its server certificate at once and a redeemed code its device certificate. Each key's
+// asking, so a new address gets its server certificate at once and a redeemed code its device certificate (a CA's key
+// from the first unlock on, the screen locked included; the device signer's only while the Mac is unlocked). Each key's
 // blob is a generic-password item of its own in the login keychain, service `local.secure-local-loophole`, account
 // `ca-<n>` or `device-signing`, whose ACL trusts only the binary that made it: any other binary reading it gets the
 // keychain's password dialog. After a rebuild the first read asks once per item, which `loophole keys` raises in the
@@ -94,8 +95,7 @@ public struct KeychainKeyStore: KeyStore {
         if try item.read() != nil { throw KeyStoreError.exists("\(account)") }
         var error: Unmanaged<CFError>?
         // No presence: the daemon signs on its own. This device only, never in a backup.
-        guard let access = SecAccessControlCreateWithFlags(
-            nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage], &error)
+        guard let access = SecAccessControlCreateWithFlags(nil, Self.accessibility(account), [.privateKeyUsage], &error)
         else {
             throw KeyStoreError.unusable("no access control: \(error.map { "\($0.takeRetainedValue())" } ?? "unknown")")
         }
@@ -106,6 +106,17 @@ public struct KeychainKeyStore: KeyStore {
 
     public func delete(_ account: KeyAccount) throws {
         try item(account).delete()
+    }
+
+    /// When the Secure Enclave lets a key sign (docs/DESIGN.md 3). A server CA's from the first unlock after a boot on,
+    /// the screen locked included: a new address's certificate, or a renewal, is signed at once, with no one at the
+    /// Mac. The device signer's only while the Mac is unlocked: it signs only for an enrollment, which starts with
+    /// Touch ID at the Mac, so nothing is lost, and a locked Mac can't mint a device certificate.
+    static func accessibility(_ account: KeyAccount) -> CFString {
+        switch account {
+        case .ca: return kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        case .deviceSigning: return kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        }
     }
 }
 

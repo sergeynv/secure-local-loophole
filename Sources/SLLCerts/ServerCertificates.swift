@@ -69,6 +69,12 @@ public enum ReissueReason: Equatable, Sendable, CustomStringConvertible {
     }
 }
 
+/// A certificate to issue: the addresses it names, and why.
+public struct ServerCertificatePlan: Sendable, Equatable {
+    public let addresses: [IPv4Address]
+    public let reasons: [ReissueReason]
+}
+
 /// What one look at a CA's server certificate decided.
 public struct ServerCertificateUpdate: Sendable {
     /// The certificate its listeners present now: the same one, a new one, or none while no address is present.
@@ -124,15 +130,32 @@ public enum ServerCertificates {
     public static func update(
         current: ServerIdentity?, ca: ServerCA, present: [IPv4Address], sightings: inout AddressSightings, now: Date = Date()
     ) throws -> ServerCertificateUpdate {
+        guard let plan = plan(current: current, ca: ca, present: present, sightings: &sightings, now: now) else {
+            return ServerCertificateUpdate(identity: current, reasons: [])
+        }
+        let identity = try issue(ca: ca, addresses: plan.addresses, now: now)
+        issued(sightings: &sightings, now: now)
+        return ServerCertificateUpdate(identity: identity, reasons: plan.reasons)
+    }
+
+    /// `update`'s look without the signature, for a caller that signs elsewhere (the daemon: on a thread of its own,
+    /// with a deadline): notes the addresses present in `ca`'s ranges, and says what to issue, if anything. Once the
+    /// plan's certificate is issued, call `issued(sightings:now:)`.
+    public static func plan(
+        current: ServerIdentity?, ca: ServerCA, present: [IPv4Address], sightings: inout AddressSightings, now: Date = Date()
+    ) -> ServerCertificatePlan? {
         let here = present.filter(ca.covers)
         sightings.note(here, at: now)
         let reasons = reissueReasons(current: current?.certificate, ca: ca, present: here, now: now)
-        guard !reasons.isEmpty else { return ServerCertificateUpdate(identity: current, reasons: []) }
+        guard !reasons.isEmpty else { return nil }
         let names = addresses(present: here, sightings: sightings, ca: ca, now: now)
         // No address of the CA's is present, so none of its listeners is open: the next look, once one is, issues.
-        guard !here.isEmpty, !names.isEmpty else { return ServerCertificateUpdate(identity: current, reasons: []) }
-        let identity = try issue(ca: ca, addresses: names, now: now)
+        guard !here.isEmpty, !names.isEmpty else { return nil }
+        return ServerCertificatePlan(addresses: names, reasons: reasons)
+    }
+
+    /// After a plan's certificate is issued: the addresses it dropped, not seen for 24 hours, are forgotten.
+    public static func issued(sightings: inout AddressSightings, now: Date) {
         sightings.forget(before: now.addingTimeInterval(-keepSeen))
-        return ServerCertificateUpdate(identity: identity, reasons: reasons)
     }
 }

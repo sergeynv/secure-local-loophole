@@ -24,7 +24,9 @@ import XCTest
 /// Keys in memory. Loads can be made to fail, or to hang until released.
 final class MemoryKeyStore: KeyStore, @unchecked Sendable {
     private let lock = NSLock()
-    private var keys: [String: SoftwareSigningKey] = [:]
+    private var keys: [String: any SigningKey] = [:]
+    /// While set, `create` makes this key, for any account: a key made to stall.
+    var nextCreated: (any SigningKey)?
     private var failures: [String: Int] = [:]
     private(set) var loads = 0
     private(set) var creates = 0
@@ -37,10 +39,14 @@ final class MemoryKeyStore: KeyStore, @unchecked Sendable {
     /// The next `times` loads of `account` throw.
     func failLoads(_ account: KeyAccount, times: Int) { lock.withLock { failures[account.account] = times } }
 
-    func put(_ account: KeyAccount, _ key: SoftwareSigningKey = SoftwareSigningKey()) -> SoftwareSigningKey {
+    @discardableResult
+    func put<Key: SigningKey>(_ account: KeyAccount, _ key: Key) -> Key {
         lock.withLock { keys[account.account] = key }
         return key
     }
+
+    @discardableResult
+    func put(_ account: KeyAccount) -> SoftwareSigningKey { put(account, SoftwareSigningKey()) }
 
     func load(_ account: KeyAccount) throws -> (any SigningKey)? {
         if let gate = lock.withLock({ gate }) { gate.wait() }
@@ -58,7 +64,7 @@ final class MemoryKeyStore: KeyStore, @unchecked Sendable {
         try lock.withLock {
             if keys[account.account] != nil { throw KeyStoreError.exists("\(account)") }
             creates += 1
-            let key = SoftwareSigningKey()
+            let key = nextCreated ?? SoftwareSigningKey()
             keys[account.account] = key
             return key
         }
@@ -70,6 +76,45 @@ final class MemoryKeyStore: KeyStore, @unchecked Sendable {
             deletes.append(account.account)
         }
     }
+}
+
+/// A key whose signatures can be made to stall, as a Secure Enclave that doesn't answer would: while stalled, every
+/// signature (every read of `certificateKey`, which swift-certificates signs through) waits until `release()`.
+final class StallingSigningKey: SigningKey, @unchecked Sendable {
+    private let base = SoftwareSigningKey()
+    private let condition = NSCondition()
+    private var stalled = false
+    private var waits = 0
+
+    var certificateKey: Certificate.PrivateKey {
+        condition.withLock {
+            if stalled { waits += 1 }
+            while stalled { condition.wait() }
+        }
+        return base.certificateKey
+    }
+
+    func stall() { condition.withLock { stalled = true } }
+
+    func release() {
+        condition.withLock {
+            stalled = false
+            condition.broadcast()
+        }
+    }
+
+    /// How many signatures have stalled so far.
+    var stalls: Int { condition.withLock { waits } }
+}
+
+/// Waits, without blocking a thread, until `condition` holds; false if it doesn't within `timeout`.
+func eventually(timeout: TimeInterval = 5, _ condition: () async -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return await condition()
 }
 
 /// Opens nothing: records what would be open.
@@ -102,6 +147,7 @@ final class FakeListenerFactory: ListenerFactory, @unchecked Sendable {
     }
 
     var openCount: Int { lock.withLock { opened.count } }
+    var closedBindings: [Binding] { lock.withLock { closed } }
 }
 
 /// The socket scan, answered from a table or a failure, counted.
@@ -212,15 +258,16 @@ final class TestDaemon {
         return g
     }
 
-    /// config.json with these rules, services and a CA per entry of `cas`, each made as a trust step would make it.
-    func seed(rules: [NetworkRule], services: [Service] = [Net.notes], cas: [[String]]) throws {
+    /// config.json with these rules, services and a CA per entry of `cas`, each made as a trust step would make it,
+    /// with a software key, or the one `keys` gives for its number.
+    func seed(rules: [NetworkRule], services: [Service] = [Net.notes], cas: [[String]], keys caKeys: [Int: any SigningKey] = [:]) throws {
         var config = Config.fresh(hostLabel: "Example MacBook Pro")
         config.rules = rules
         config.services = services
         try files.ensureFolders()
         for (i, ranges) in cas.enumerated() {
             let record = CARecord(number: i + 1, ranges: ranges.map(Net.cidr))
-            let key = keys.put(.ca(record.number))
+            let key: any SigningKey = caKeys[record.number].map { keys.put(.ca(record.number), $0) } ?? keys.put(.ca(record.number))
             let ca = try ServerCA.create(record: record, hostLabel: config.hostLabel, key: key, now: clock.now)
             try files.writeText(try ca.certificate.pem(), to: paths.caCertificate(record.number))
             config.cas.append(record)

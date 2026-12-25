@@ -129,7 +129,10 @@ Devices never notice: the CA they trust is the same.
 - each blob is a generic-password item in the login keychain, service `local.secure-local-loophole`, account `ca-<n>` or `device-signing`, ACL'd to the daemon's code signature (smgw's `CAKey.swift`). Not a file: the device-signing key gates enrollment, and with its blob in a file any local process could mint a device certificate without Touch ID;
 - one item per key, so the CAs and the device key stay independent;
 - after a rebuild the keychain asks once per item, and `install.sh` raises those dialogs in the terminal (`loophole keys`), not later from the LaunchAgent;
-- a lost key (Mac erased) means a new CA, or new device certificates.
+- a lost key (Mac erased) means a new CA, or new device certificates;
+- **when each key signs** (decided after step 9): a server CA's key from the first unlock after a boot on (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), the screen locked included, so a new address's certificate or a renewal never waits for someone to unlock the Mac, with that address's listeners shut until then. The device-signing key only while the Mac is unlocked (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`): it signs only for an enrollment, which starts with Touch ID at the Mac, so nothing waits, and a locked Mac can't mint a device certificate. The class is fixed when a key is made; the blobs are read once and kept in memory, so the login keychain's own lock doesn't matter after the start.
+
+**Signatures run off the daemon's actor** (decided after step 9). A server certificate, and a new CA's own certificate, are signed on a thread of their own with a deadline (10 s; the Secure Enclave answers in milliseconds), never on the actor: a Secure Enclave that stalls would otherwise stop every recompute, so listeners would stay open after their network goes, and the admin API would answer 503. A stall or a timeout leaves that CA with an issue problem (its listeners keep the old certificate while it's still good, else stay shut) and the 30 s retry signs again; a signature past its deadline isn't started a second time for the same CA until it ends. A new CA whose certificate times out refuses its trust step and leaves nothing behind. And at every recompute, listeners that are no longer wanted close before any signature starts.
 
 ## 4. Trusted networks and CAs
 
