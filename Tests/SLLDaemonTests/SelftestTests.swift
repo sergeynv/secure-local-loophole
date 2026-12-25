@@ -1,7 +1,7 @@
 // `loophole selftest --sockets` without its sockets (docs/PLAN.md step 9): the command line, the report, and how
 // s_client's output is read: the device signer named under TLS 1.3 and 1.2, LibreSSL's silence under TLS 1.3 as
-// inconclusive, the server certificate the server CA's and naming the address alone. The checks themselves open
-// sockets: the user runs them.
+// inconclusive, the server certificate the server CA's and naming the address alone; and that a tool it runs can't
+// hold it forever. The checks themselves open sockets: the user runs them.
 
 import Crypto
 import Foundation
@@ -64,6 +64,31 @@ final class SelftestTests: XCTestCase {
         let refused = "No client certificate CA names sent\nwrite:errno=54\n"
         XCTAssertEqual(Selftest.caNamesCheck(label: "TLS 1.3", output: refused, signerName: Self.signer, tool: "LibreSSL").outcome, .failed,
                        "no answer: nothing to be unsure about")
+    }
+
+    /// A tool that ignores SIGTERM is killed after the grace period, and the run ends: `waitUntilExit()` could wait
+    /// forever. Its output so far comes back.
+    func testAToolThatIgnoresSIGTERMIsKilled() throws {
+        let started = Date()
+        let out = try Selftest.run(
+            "/bin/sh", ["-c", "trap '' TERM; echo $$; exec /bin/sleep 30"], input: Data(), timeout: 0.3, grace: 0.3)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10)
+        let pid = try XCTUnwrap(Int32(out.trimmingCharacters(in: .whitespacesAndNewlines)), out)
+        XCTAssertEqual(kill(pid, 0), -1, "it's gone")
+        XCTAssertEqual(errno, ESRCH)
+    }
+
+    /// A grandchild holding the output open (the tool itself gone) doesn't hold the run past its deadline either.
+    func testTheRunHasAnOverallDeadline() throws {
+        let started = Date()
+        let out = try Selftest.run("/bin/sh", ["-c", "/bin/sleep 5 & echo started"], input: Data(), timeout: 0.3, grace: 0.3)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4, "not until the grandchild ends")
+        XCTAssertEqual(out, "started\n")
+    }
+
+    func testAToolThatEndsIsntSignalled() throws {
+        let out = try Selftest.run("/bin/cat", [], input: Data("hello".utf8), timeout: 5, grace: 0.3)
+        XCTAssertEqual(out, "hello")
     }
 
     func testTheServerCertificateIsTheServerCAsNamingTheAddressAlone() throws {
