@@ -23,6 +23,7 @@ public enum Contract {
 
     public struct Bad: Error, CustomStringConvertible {
         public let description: String
+        public init(description: String) { self.description = description }
     }
 
     /// The definition a fixture's path maps to, by the longest prefix in fixtures/v1/fixtures.json.

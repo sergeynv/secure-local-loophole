@@ -113,6 +113,18 @@ final class FixtureTests: XCTestCase {
         ]
     }
 
+    /// A real CA certificate's PEM, made once, for the tests that need one.
+    nonisolated(unsafe) static let samplePEMText: String? = {
+        let ca = try? ServerCA.create(
+            record: Samples.ca1, hostLabel: Samples.hostLabel, key: SoftwareSigningKey(P256.Signing.PrivateKey()), now: Samples.now)
+        return try? ca?.certificate.pem()
+    }()
+
+    static func samplePEM() throws -> String {
+        guard let pem = samplePEMText else { throw Contract.Bad(description: "no sample certificate") }
+        return pem
+    }
+
     func testTheFixturesAreWhatSwiftEncodes() throws {
         var made = try Self.made()
         for (name, value) in Self.requests {
