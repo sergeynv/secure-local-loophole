@@ -270,8 +270,8 @@ The daemon spawns the app only from the root-owned install (`TrustedPath`), with
 **Devices › Remove**, on the admin page:
 
 1. It needs no Touch ID, and there's no prompt, queue or rate limit to wait on. The page asks the browser's confirm first, against a stray click (decided in step 8); the daemon acts the moment the request arrives.
-2. The fingerprint leaves the in-memory list first, then `devices.json`.
-3. The daemon closes the device's open connections (`ConnectionRegistry.reauthorize`), idle keep-alives, SSE streams and WebSockets included. Only connections that are a device's: a setup connection made with a certificate the list doesn't know (a device re-enrolling with its old identity) stays.
+2. The fingerprint leaves the in-memory list first, and the daemon closes the device's open connections (`ConnectionRegistry.reauthorize`), idle keep-alives, SSE streams and WebSockets included. Only connections that are a device's: a setup connection made with a certificate the list doesn't know (a device re-enrolling with its old identity) stays.
+3. Then `devices.json` is written, with its fsync, which never stands between the removal and the connections (decided after step 9). A write that fails is tried again every 30 s, and the page says so; until it's written, the list in memory stays in force, so a reload on SIGHUP, which reads `devices.json` again, doesn't bring the device back. Only a restart before the write would.
 4. Its next connection fails at the handshake. A request on a connection that slipped through gets 403.
 
 **Expired** device certificates (825 days) are refused the same way; the home page warns 30 days ahead. The profile stays on the device until the user removes it, and does nothing.

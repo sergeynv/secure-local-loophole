@@ -1,7 +1,7 @@
 // The device list in memory (docs/DESIGN.md 3, 7): what the engine asks at every handshake and before every request,
 // under a lock, never the disk. Changes go to memory first, then to devices.json, written in order: a later change's
 // write always ends up on disk after an earlier one's. Removal never waits on anything: no Touch ID, no prompt, no
-// queue, no actor.
+// queue, no actor. Memory is what's in force: reading devices.json again never undoes a change it doesn't have yet.
 //
 // SLLProxy's `DeviceAuthorizer` is implemented here over SLLCore's `DeviceList.lookup`: `.allowed` is `.authorized`,
 // `.expired` is `.expired`, `.unknown` is `.unknown`.
@@ -47,14 +47,25 @@ public final class DeviceStore: Sendable {
 
     // MARK: Changing
 
-    /// The list as read at start: nothing to write.
-    func replace(with list: DeviceList) {
-        state.withLockedValue { s in
+    /// Counts the changes that aren't last-seen times: read it before reading devices.json, for `replace`.
+    var changes: UInt64 { state.withLockedValue { $0.changed } }
+
+    /// The list as read from devices.json (at start, on SIGHUP), with nothing to write; or nothing, if memory has moved
+    /// on: a change not written yet (a removal whose write failed), or one made since `readAt` (a removal while the file
+    /// was read), stays in force, so a reload never brings back a removed device. Returns whether it replaced.
+    @discardableResult
+    func replace(with list: DeviceList, readAt: UInt64? = nil) -> Bool {
+        let version = state.withLockedValue { s -> UInt64? in
+            if s.unsaved { return nil }
+            if let readAt, s.changed != readAt { return nil }
             s.list = list
             s.version += 1
-            s.unsaved = false
+            s.changed = s.version
+            return s.version
         }
-        writer.withLockedValue { $0 = state.withLockedValue { $0.version } }
+        guard let version else { return false }
+        writer.withLockedValue { $0 = max($0, version) }
+        return true
     }
 
     /// Adds an enrolled device to memory. Throws if the list refuses it (its id or certificate is listed already).

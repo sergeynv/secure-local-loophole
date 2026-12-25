@@ -307,14 +307,23 @@ public actor Gateway {
         } catch {
             throw StartupRefusal.config("\(error)")
         }
+        // The list in memory is what's in force: read again, devices.json replaces it only if it has no change the
+        // file lacks (a removal whose write failed, or one made meanwhile), so a reload never brings back a removed
+        // device.
+        let readAt = devices.changes
         let list: DeviceList
         do {
             list = try files.readDevices()
         } catch {
             throw StartupRefusal.devices("\(error)")
         }
-        let signer = try await loadSigner(hostLabel: config.hostLabel, hasDevices: !list.devices.isEmpty)
-        devices.replace(with: list)
+        let hasDevices = !list.devices.isEmpty || !devices.list.devices.isEmpty
+        let signer = try await loadSigner(hostLabel: config.hostLabel, hasDevices: hasDevices)
+        if !devices.replace(with: list, readAt: readAt) {
+            env.log.warning(
+                "devices.json read again, but the device list in memory stays in force: it has changes the file "
+                    + "doesn't have yet (written every 30 s until it can be)")
+        }
         if self.signer?.fingerprint != signer.fingerprint || enrollment == nil {
             built = [:]
             makeEnrollment(signer: signer)
@@ -337,6 +346,7 @@ public actor Gateway {
         signer = nil
         cas = [:]
         caProblems = [:]
+        // Emptied, unless it has changes not on disk yet: those stay for when the state loads again.
         devices.replace(with: DeviceList())
         directory.set([:])
         built = [:]
