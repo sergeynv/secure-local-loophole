@@ -101,7 +101,7 @@ Fill in ✅, ❌ or a short note. The notes' test numbers are in brackets.
 | B5 | [4] The sheet and the page under TLS 1.2; the Ethernet address under the same CA's second range | ✅ | | iOS takes a CA with two IP ranges: the Ethernet address (the second range) was accepted on :47282 |
 | B6 | Two CA profiles, each listener presenting its own | ✅ | | Both split CAs installed and trusted beside the main one; :47380 named its own subnet's CA on each address |
 | B7 | [5] `https://<address>/` with no port, on both interfaces at once, each by its own listener | ❌ | | Wi-Fi address: ✅, by `0.0.0.0:443 on en0`. Ethernet address, from the iPad on the Wi-Fi subnet: never loads; the Mac holds the connections in `SYN_RCVD`. The listener pinned to en8 doesn't scope its SYN-ACK, which leaves by the on-link route of the iPad's subnet (en0) with the Ethernet address as its source, and the network drops it. The per-address listeners on the same address, pinned the same way, work. So the home page stays on 8443, one listener per address |
-| B8 | [2] Each connection keeps working when the other is unplugged or off | | | Not run yet: needs the user at the Mac |
+| B8 | [2] Each connection keeps working when the other is unplugged or off | skipped | | Left to PLAN.md step 11, on the installed product ("unplugging Ethernet leaves the Wi-Fi address working, with no new server certificate"), where it matters |
 | B8b | Whether `serve` had to restart after replugging | | | |
 | B9 | The CA refused for a public name, a `.local` name and an outside address | ✅ | | "This Connection Is Not Private" on :47291, :47292 and :47293, while the CA's good leaf is accepted everywhere |
 
