@@ -1,0 +1,15 @@
+{
+  "name": "sll-web",
+  "private": true,
+  "description": "The admin page on localhost:9171 (web/ui), plain ES modules served as written, with its node tests and the screenshot tool. Dev tools only: nothing here is installed with the app.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-reporter=dot \"test/**/*.test.js\"",
+    "check": "tsc --noEmit -p jsconfig.json",
+    "types": "node tools/gen-types.mjs --write"
+  },
+  "devDependencies": {
+    "happy-dom": "21.0.4",
+    "typescript": "5.9.3"
+  }
+}
