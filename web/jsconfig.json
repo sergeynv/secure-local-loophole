@@ -1,3 +1,6 @@
+// The page's type check (npm run check, and test/typecheck.test.js): tsc over the page's modules, the tests, the tools,
+// the device pages' scripts and the API's types, each module opting in with // @ts-check. Copied from smgw's
+// web/jsconfig.json.
 {
   "compilerOptions": {
     "allowJs": true,
