@@ -4,7 +4,7 @@ Open the pages running on your Mac's `localhost` from your own iPad and iPhone, 
 
 Secure Localhost Loophole (SLL) is a small macOS daemon. It puts HTTPS and per-device certificates in front of plain HTTP services on `127.0.0.1`. And yes, the abbreviation is deliberate: it brings TLS to places that never had it.
 
-> **Status: being built.** This README describes the finished app. What exists so far is the design ([docs/DESIGN.md](docs/DESIGN.md)), the plan ([docs/PLAN.md](docs/PLAN.md)), the device spikes that checked the platform first ([spikes/README.md](spikes/README.md)), and the plan's steps 1 to 7: the config files, the certificates, the network, the engine, the daemon's core, trusting networks, and enrollment with its setup app. There's no admin page and no installer yet, so nothing to install.
+> **Status: built, not yet checked on the devices.** This README describes the finished app. The design ([docs/DESIGN.md](docs/DESIGN.md)), the plan ([docs/PLAN.md](docs/PLAN.md)) and the device spikes that checked the platform first ([spikes/README.md](spikes/README.md)) are here, and so are the plan's steps 1 to 10: the daemon, enrollment with its setup app, the admin page on `localhost:9171`, the home page on 8443, and the installer. What's left is step 11: the first real install, and the checks on the iPad and iPhone.
 
 ## Why
 

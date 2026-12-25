@@ -261,7 +261,7 @@ The daemon spawns the app only from the root-owned install (`TrustedPath`), with
 
 **Devices › Remove**, on the admin page:
 
-1. It needs no Touch ID, and there's no prompt, queue or rate limit to wait on.
+1. It needs no Touch ID, and there's no prompt, queue or rate limit to wait on. The page asks the browser's confirm first, against a stray click (decided in step 8); the daemon acts the moment the request arrives.
 2. The fingerprint leaves the in-memory list first, then `devices.json`.
 3. The daemon closes the device's open connections (`ConnectionRegistry.reauthorize`), idle keep-alives, SSE streams and WebSockets included. Only connections that are a device's: a setup connection made with a certificate the list doesn't know (a device re-enrolling with its old identity) stays.
 4. Its next connection fails at the handshake. A request on a connection that slipped through gets 403.

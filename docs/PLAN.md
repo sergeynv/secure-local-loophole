@@ -142,7 +142,10 @@ The setup app's protocol and the enrollment's edge cases are in [DESIGN.md](DESI
   - the code never in any answer or log.
 - **Done when** they pass and a setup runs in memory from start to "enrolled".
 
-## Step 8. The admin page and its API (`SLLAdmin`, `web/ui`)
+## Step 8. The admin page and its API (`SLLAdmin`, `web/ui`): done
+
+Built on 2026-12-25. The server, router, guards and peer lookup are `SLLAdmin`'s `AdminServer`, `AdminAPI` and `PeerLookup`; the JSON is `Wire` and `SocketsView`, from the typed answers of `AdminGateway`; the daemon starts the server before the state loads. The fixtures in `web/fixtures/v1/` are written by the Swift encoders (`SLL_WRITE_FIXTURES=1 swift test --filter FixtureTests`) and compared on every run, and both sides check them against the schema. Decided on the way ([DESIGN.md](DESIGN.md) section 8): the static files under `/ui/` are the peer rule's one exemption; the peer's uid is checked, not only libproc's view; the ETag carries a token of the daemon's run; certificate ids are a kind and a SHA-256, with no list route; the add-service body may leave the id to the daemon; the state is never a function of the clock. Not run yet: the page in Safari against a live daemon.
+
 
 - **Port:**
   - `LocalUIServer` and `PeerLookup`, the peer now checked on every request;
@@ -164,7 +167,10 @@ The setup app's protocol and the enrollment's edge cases are in [DESIGN.md](DESI
   - Expose sends `{name, port}`, and `websocket: true` only when ticked, never an `id`;
   - `web/test/uncovered.json` lists the schema properties no fixture shows; it isn't under `web/fixtures/v1/`, where the Swift contract test reads every file as an API body.
 
-## Step 9. The home page and the self-test
+## Step 9. The home page and the self-test: done
+
+Built on 2026-12-25: `SLLWeb`'s `HomeResponder` and `web/device/home.html`, over a board the daemon publishes at every recompute; `GET /ca/<n>.mobileconfig` for each CA's profile; `loophole selftest --sockets`. Decided on the way ([DESIGN.md](DESIGN.md) section 9): no refusal pages, since a device the list doesn't take fails the handshake; a service is a link where its listener is open, else the page says where it is; the self-test also refuses an identity from the signer that isn't enrolled, and checks the server certificate is a server CA's. Not run yet: `selftest --sockets` on the user's Mac, and the page on a device.
+
 
 - **Port:**
   - `HomeResponder`: on 8443, at each trusted address; links at the host the device used; every CA's profile over HTTPS;
@@ -175,7 +181,7 @@ The setup app's protocol and the enrollment's edge cases are in [DESIGN.md](DESI
 
 ## Step 10. Install and uninstall: done
 
-Built on 2026-12-25: `scripts/install.sh`, `uninstall.sh` and `lib/common.sh`, the `Support/` plists, and `scripts/test-install-scripts.sh` (142 checks, shellcheck clean). Decided on the way ([DESIGN.md](DESIGN.md) section 11): everything is assembled as the user in `.build/install/`, and root only copies that tree into a new folder and swaps it in; the agent is booted out and in without sudo; port 9171 counts as SLL's own only for the agent's pid; the keychain items are deleted by their service until none is left. Not run yet: a real install. `loophole status` answers only once step 8's admin server is in.
+Built on 2026-12-25: `scripts/install.sh`, `uninstall.sh` and `lib/common.sh`, the `Support/` plists, and `scripts/test-install-scripts.sh` (142 checks, shellcheck clean). Decided on the way ([DESIGN.md](DESIGN.md) section 11): everything is assembled as the user in `.build/install/`, and root only copies that tree into a new folder and swaps it in; the agent is booted out and in without sudo; port 9171 counts as SLL's own only for the agent's pid; the keychain items are deleted by their service until none is left. Not run yet: a real install.
 
 - **Port, cut down:** `scripts/install.sh` and `uninstall.sh`, with DESIGN.md section 11's steps; parts of `lib/install-common.sh`; `test-install-scripts.sh`; the LaunchAgent plist and the app's `Info.plist`.
 - **Tests:** dry runs in fake roots:
