@@ -106,11 +106,29 @@ It is not built to stop:
 
 ## Install
 
-*Not written yet: [docs/PLAN.md](docs/PLAN.md), step 10.* It will build as you, with the normal toolchain, and use `sudo` only to put the files in place:
+You need macOS 26 on an arm64 Mac, and Swift 6.2 or later (Xcode, or the Command Line Tools). In your own terminal, as yourself, from the checkout:
 
 ```sh
-scripts/install.sh            # build, sign, install, start
-scripts/uninstall.sh --purge  # and remove its state; then remove the profiles on each device
+scripts/install.sh --dry-run   # what it would do; runs nothing
+scripts/install.sh             # build, sign, install, start
 ```
 
-**If you used its predecessor, secure-mac-gateway:** first run `/usr/local/bin/smgw-uninstall --purge`, and on each device remove both of its profiles in Settings › General › VPN & Device Management. Its CA can vouch for every private address range, so it shouldn't stay trusted.
+It builds as you, with the normal toolchain, and uses `sudo` only to put the files in place. It prints every command before it runs it; those that start with `/usr/bin/sudo` run as root. It asks once, then:
+
+1. builds `loophole` and its setup app, and signs both;
+2. asks for your password, installs them root-owned into `/usr/local/libexec/secure-local-loophole/` with the web pages and a LaunchAgent, and lets `loophole` through the firewall;
+3. reads the keys once. After a rebuild, the keychain asks for your login password once per key: choose **Always Allow**;
+4. starts the daemon, and waits until `loophole status` answers.
+
+Then open `http://localhost:9171/`. Run it again after every change: it replaces the whole install and restarts the daemon. Uncommitted files get a warning, not a refusal.
+
+To remove it:
+
+```sh
+scripts/uninstall.sh           # the daemon, its files, its firewall entry and its keys
+scripts/uninstall.sh --purge   # and its state and logs
+```
+
+Then, on each device, remove its profiles in Settings › General › VPN & Device Management: one per CA, and the device's own.
+
+**If you used its predecessor, secure-mac-gateway:** before the first install, run `/usr/local/bin/smgw-uninstall --purge`, which stops it, frees port 9171, and removes its keychain items and firewall entry. On each device, remove both of its profiles in Settings › General › VPN & Device Management. Its CA can vouch for every private address range, so it shouldn't stay trusted. `install.sh` reminds you when it finds smgw, and won't go ahead while smgw still runs.
