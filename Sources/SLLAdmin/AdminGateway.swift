@@ -67,6 +67,66 @@ public protocol AdminGateway: Sendable {
     func sockets() async -> AdminResult<SocketTable>
     /// `GET /api/v1/log?n=`: the log's last lines, which hold no secrets.
     func logTail(_ n: Int) async -> [String]
+    /// `GET /api/v1/certificates/<id>`: a certificate the daemon holds now, found by its kind and SHA-256, never by a
+    /// path from the request; nil if it holds none such. Certificates only: no key is ever read for this.
+    func certificate(_ id: CertificateID) async -> HeldCertificate?
+}
+
+// MARK: Certificates
+
+/// A certificate's id on the API: its kind and its SHA-256, `ca-<64 hex>`, parsed strictly. The page builds it from
+/// the state's fingerprints.
+public struct CertificateID: Hashable, Sendable, CustomStringConvertible {
+    public enum Kind: String, Sendable, CaseIterable {
+        /// A server CA's certificate, the one each device trusts.
+        case ca
+        /// A CA's server certificate, which the listeners present.
+        case server
+        /// The device-signing issuer's: named in every CertificateRequest, never on a device.
+        case signer
+        /// An enrolled device's certificate.
+        case device
+    }
+
+    public let kind: Kind
+    public let sha256: SHA256Fingerprint
+
+    public init(kind: Kind, sha256: SHA256Fingerprint) {
+        self.kind = kind
+        self.sha256 = sha256
+    }
+
+    /// Exactly `<kind>-<64 lowercase hex>`, or nil.
+    public init?(_ text: String) {
+        guard text.utf8.count <= 71, let dash = text.firstIndex(of: "-"),
+            let kind = Kind(rawValue: String(text[..<dash]))
+        else { return nil }
+        let hex = String(text[text.index(after: dash)...])
+        guard hex.utf8.count == 64, hex.utf8.allSatisfy({ (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }),
+            let sha = try? SHA256Fingerprint(hex: hex)
+        else { return nil }
+        self.kind = kind
+        sha256 = sha
+    }
+
+    public var description: String { "\(kind.rawValue)-\(sha256.hex)" }
+}
+
+/// A certificate as the daemon holds it, for the certificate dialog.
+public struct HeldCertificate: Equatable, Sendable {
+    public let id: CertificateID
+    /// What the page calls it: "CA 1", "CA 1's server certificate", "Device signing", "My iPad".
+    public let label: String
+    public let pem: String
+    /// The file name a download gets: `sll-ca-1.pem`.
+    public let filename: String
+
+    public init(id: CertificateID, label: String, pem: String, filename: String) {
+        self.id = id
+        self.label = label
+        self.pem = pem
+        self.filename = filename
+    }
 }
 
 // MARK: The state
@@ -172,12 +232,14 @@ public struct GatewayState: Equatable, Sendable {
     public var devices: [DeviceEntry]
     /// The open setup's progress, as the page shows it: never the code.
     public var setup: SetupStatus?
+    /// The device-signing issuer's SHA-256, once it's loaded: for the certificate dialog.
+    public var deviceSigner: SHA256Fingerprint?
 
     public init(
         generation: UInt64 = 0, health: GatewayHealth = .starting, notices: [String] = [], hostLabel: String? = nil,
         homePort: Int = Ports.home, home: ServiceState = .off, interfaces: [InterfaceState] = [],
         rules: [NetworkRule] = [], cas: [CAState] = [], services: [ServiceView] = [], listeners: [ListenerState] = [],
-        devices: [DeviceEntry] = [], setup: SetupStatus? = nil
+        devices: [DeviceEntry] = [], setup: SetupStatus? = nil, deviceSigner: SHA256Fingerprint? = nil
     ) {
         self.generation = generation
         self.health = health
@@ -192,6 +254,7 @@ public struct GatewayState: Equatable, Sendable {
         self.listeners = listeners
         self.devices = devices
         self.setup = setup
+        self.deviceSigner = deviceSigner
     }
 }
 

@@ -112,11 +112,21 @@ let package = Package(
             dependencies: ["SLLSetup", "SLLCore"]
         ),
 
-        // What the admin page's API asks of the daemon (docs/PLAN.md steps 5 to 8): the seam. Step 8 adds the 9171
-        // server, the router, the guards and the peer lookup.
+        // The admin page and its API on 127.0.0.1:9171 (docs/PLAN.md step 8): the seam the daemon answers through, the
+        // server, the router, the guards, the peer lookup, the JSON of web/api/v1.
         .target(
             name: "SLLAdmin",
-            dependencies: ["SLLCore", "SLLCerts", "SLLNet"]
+            dependencies: ["SLLCore", "SLLCerts", "SLLNet"] + nio + [.product(name: "Crypto", package: "swift-crypto")]
+        ),
+        .testTarget(
+            name: "SLLAdminTests",
+            dependencies: ["SLLAdmin", "SLLSchemaCheck", "SLLCerts", "SLLNet", "SLLCore"] + nio + certificates
+                + [.product(name: "NIOEmbedded", package: "swift-nio")]
+        ),
+        // The JSON Schema profile of web/api/v1 and the web side's contract files, for the test targets only.
+        .target(
+            name: "SLLSchemaCheck",
+            path: "Tests/SLLSchemaCheck"
         ),
 
         // The daemon (docs/PLAN.md steps 5 to 7): the Gateway actor, the keys, the log, the CLI.
@@ -131,7 +141,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SLLDaemonTests",
-            dependencies: ["SLLDaemon", "SLLAdmin", "SLLSetup", "SLLWeb", "SLLProxy", "SLLNet", "SLLCerts", "SLLCore"]
+            dependencies: ["SLLDaemon", "SLLAdmin", "SLLSchemaCheck", "SLLSetup", "SLLWeb", "SLLProxy", "SLLNet", "SLLCerts", "SLLCore"]
                 + nio + certificates + [.product(name: "NIOEmbedded", package: "swift-nio")]
         ),
 

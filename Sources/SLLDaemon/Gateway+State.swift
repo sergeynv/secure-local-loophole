@@ -6,6 +6,7 @@ import SLLAdmin
 import SLLCerts
 import SLLCore
 import SLLNet
+import X509
 
 extension Gateway: AdminGateway {
     public func state() async -> GatewayState {
@@ -46,6 +47,7 @@ extension Gateway: AdminGateway {
         s.devices = devices.list.devices
         s.setup = setupStatus()
         s.notices = notices()
+        s.deviceSigner = signer?.fingerprint
         // The generation moves only when something changed.
         var unchanged = lastState
         unchanged?.generation = 0
@@ -56,6 +58,34 @@ extension Gateway: AdminGateway {
         s.generation = generation
         lastState?.generation = 0
         return s
+    }
+
+    /// A certificate held now, by kind and SHA-256: a loaded CA's, its server certificate, the device signer's, or an
+    /// enrolled device's from devices/<id>.pem (named by the device list's own id, never by the request).
+    public func certificate(_ id: CertificateID) async -> HeldCertificate? {
+        let sha = id.sha256
+        switch id.kind {
+        case .ca:
+            guard let c = cas.values.first(where: { $0.ca.fingerprint == sha }), let pem = try? c.ca.certificate.pem() else { return nil }
+            return HeldCertificate(id: id, label: "CA \(c.ca.number)", pem: pem, filename: "sll-ca-\(c.ca.number).pem")
+        case .server:
+            for n in cas.keys.sorted() {
+                guard let certificate = cas[n]?.identity?.certificate, (try? certificate.sha256()) == sha,
+                    let pem = try? certificate.pem()
+                else { continue }
+                return HeldCertificate(id: id, label: "CA \(n)'s server certificate", pem: pem, filename: "sll-server-\(n).pem")
+            }
+            return nil
+        case .signer:
+            guard let signer, signer.fingerprint == sha, let pem = try? signer.certificate.pem() else { return nil }
+            return HeldCertificate(id: id, label: "Device signing", pem: pem, filename: "sll-device-signing.pem")
+        case .device:
+            guard let entry = devices.list.devices.first(where: { $0.sha256 == sha }),
+                let pem = try? env.files.readText(env.files.paths.deviceCertificate(entry.id)),
+                let certificate = try? Certificate(pemEncoded: pem), (try? certificate.sha256()) == sha
+            else { return nil }
+            return HeldCertificate(id: id, label: entry.name, pem: pem, filename: "sll-device-\(entry.id).pem")
+        }
     }
 
     /// What the page says above everything else.
