@@ -31,7 +31,8 @@ final class TemplateTests: XCTestCase {
         XCTAssertEqual(Array(nc.permittedURIDomains), ["sll.invalid"])
         XCTAssertEqual(Array(nc.permittedIPRanges), [F.subnetA, F.subnetB].map(Templates.ipRange))
         XCTAssertEqual(Array(nc.excludedIPRanges).map { Array($0.bytes) }, [[UInt8](repeating: 0, count: 32)], "all of IPv6")
-        XCTAssertNil(try ext.extendedKeyUsage)
+        XCTAssertEqual(Array(try XCTUnwrap(try ext.extendedKeyUsage)), [.serverAuth], "the lock: serverAuth only")
+        XCTAssertEqual(ext[oid: .X509ExtensionID.extendedKeyUsage]?.critical, false, "as the device signer's")
         XCTAssertEqual(Templates.permittedIPv4Ranges(of: cert), [F.subnetA, F.subnetB])
         XCTAssertEqual(cert.notValidAfter.timeIntervalSince(cert.notValidBefore), 3650 * 86400 + 300, "10 years")
         XCTAssertEqual(cert.serialNumber.bytes.count, 16)
@@ -114,6 +115,41 @@ final class TemplateTests: XCTestCase {
         let signer = try F.signer(key: signerKey)
         XCTAssertThrowsError(try ServerCA(
             record: ca.record, certificatePEM: try signer.certificate.pem(), key: SoftwareSigningKey(signerKey), now: F.now))
+    }
+
+    /// A server CA is loaded only with its EKU lock: serverAuth, and nothing else.
+    func testAStoredCALoadsOnlyWithItsEKU() throws {
+        let key = P256.Signing.PrivateKey()
+        let record = CARecord(number: 1, ranges: [F.subnetA])
+        func ca(_ eku: [ExtendedKeyUsage.Usage]?) throws -> String {
+            let name = try DistinguishedName {
+                CommonName(Templates.caCommonName(hostLabel: F.hostLabel, number: 1))
+                OrganizationName(Templates.organization)
+            }
+            return try Certificate(
+                version: .v3, serialNumber: Templates.randomSerial(), publicKey: .init(key.publicKey),
+                notValidBefore: F.now, notValidAfter: F.now.addingTimeInterval(86400), issuer: name, subject: name,
+                signatureAlgorithm: .ecdsaWithSHA256,
+                extensions: try Certificate.Extensions {
+                    Critical(BasicConstraints.isCertificateAuthority(maxPathLength: 0))
+                    Critical(KeyUsage(keyCertSign: true, cRLSign: true))
+                    if let eku { try ExtendedKeyUsage(eku) }
+                    Critical(NameConstraints(
+                        permittedDNSDomains: [Templates.permittedDNSDomain], permittedIPRanges: [Templates.ipRange(F.subnetA)],
+                        excludedIPRanges: [Templates.allIPv6], permittedEmailAddresses: [Templates.permittedDNSDomain],
+                        permittedURIDomains: [Templates.permittedDNSDomain]))
+                },
+                issuerPrivateKey: .init(key)
+            ).pem()
+        }
+        XCTAssertNoThrow(try ServerCA(record: record, certificatePEM: try ca([.serverAuth]), key: SoftwareSigningKey(key), now: F.now),
+                         "the template's extensions, rebuilt: the control")
+        for eku: [ExtendedKeyUsage.Usage]? in [nil, [.clientAuth], [.serverAuth, .clientAuth], [.any]] {
+            XCTAssertThrowsError(try ServerCA(record: record, certificatePEM: try ca(eku), key: SoftwareSigningKey(key), now: F.now),
+                                 "\(String(describing: eku))") {
+                XCTAssertEqual($0 as? CAError, .notOurs("its EKU isn't serverAuth alone"))
+            }
+        }
     }
 
     func testAStoredDeviceSignerLoadsOnlyWithItsLocks() throws {

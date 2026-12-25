@@ -69,7 +69,7 @@ test("a link opens the dialog, taken apart; Esc closes it and gives focus back, 
   assert.deepEqual(snap.sections, ["Subject", "Issuer", "Certificate", "Validity", "Public key", "Extensions", "Signature", "Fingerprints", "PEM"]);
   assert.deepEqual(snap.extensions, [
     "Basic constraints | critical | 2.5.29.19", "Key usage | critical | 2.5.29.15", "Subject key identifier | 2.5.29.14",
-    "Name constraints | critical | 2.5.29.30",
+    "Extended key usage | 2.5.29.37", "Name constraints | critical | 2.5.29.30",
   ]);
   const fingerprints = snap.rows.at(-1);
   assert.deepEqual(fingerprints, ["SHA-256", pairs(c.fingerprints.sha256), "SHA-1", pairs(c.fingerprints.sha1)]);

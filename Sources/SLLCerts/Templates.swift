@@ -1,7 +1,8 @@
 // The certificate templates (docs/DESIGN.md 3), as the device spikes checked them on the iPad: the spike's
 // spikes/SpikeKit/Templates.swift with the design's names and validity. Adapted from smgw's SMGCerts/SMGCertificates.swift.
 //
-//   server CA       "<host label>, SLL CA <n>"            10 years; names the subnets it may vouch for, and sll.invalid
+//   server CA       "<host label>, SLL CA <n>"            10 years; names the subnets it may vouch for, and sll.invalid;
+//                                                         EKU serverAuth
 //     server leaf   "<host label>, SLL server"            397 days; EKU serverAuth; SANs: the Mac's addresses in its ranges
 //   device signing  "<host label>, SLL device signing"    10 years; signs device certificates only; never on a device
 //     device leaf   "<host label>, SLL device (<name>)"   825 days; EKU clientAuth; no SANs
@@ -70,7 +71,9 @@ public enum Templates {
     /// A server CA for one or more subnets: self-signed, critical CA:TRUE pathlen 0 and keyCertSign, and critical name
     /// constraints that permit only `subnets` among IP addresses (one permitted iPAddress range each), and only
     /// `sll.invalid` among DNS names, email addresses and URIs. All IPv6 is excluded: the iPAddress ranges are IPv4
-    /// blocks, and a verifier that keeps IPv4 and IPv6 apart would leave IPv6 open.
+    /// blocks, and a verifier that keeps IPv4 and IPv6 apart would leave IPv6 open. EKU serverAuth only, a lock as the
+    /// device signer's clientAuth is: a verifier that checks EKUs along the chain refuses anything it issues for another
+    /// purpose (a client certificate, code signing, S/MIME).
     public static func serverCA(
         subnets: [IPv4CIDR], number: Int, hostLabel: String, key: Certificate.PrivateKey,
         days: Int = caValidityDays, now: Date = Date()
@@ -101,6 +104,7 @@ public enum Templates {
                 Critical(BasicConstraints.isCertificateAuthority(maxPathLength: 0))
                 Critical(KeyUsage(keyCertSign: true, cRLSign: true))
                 SubjectKeyIdentifier(hash: key.publicKey)
+                try ExtendedKeyUsage([.serverAuth])
                 Critical(constraints)
             },
             issuerPrivateKey: key

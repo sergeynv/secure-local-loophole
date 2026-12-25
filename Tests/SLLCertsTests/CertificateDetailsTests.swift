@@ -65,6 +65,9 @@ final class CertificateDetailsTests: XCTestCase {
             .init(oid: "2.5.29.19", name: "Basic constraints", critical: true, value: .basicConstraints(ca: true, pathLength: 0)),
             .init(oid: "2.5.29.15", name: "Key usage", critical: true, value: .keyUsage(["Certificate Signing", "CRL Signing"])),
             .init(oid: "2.5.29.14", name: "Subject key identifier", critical: false, value: .subjectKeyIdentifier(ski)),
+            .init(oid: "2.5.29.37", name: "Extended key usage", critical: false, value: .extendedKeyUsage([
+                .init(oid: "1.3.6.1.5.5.7.3.1", name: "TLS server authentication"),
+            ])),
             .init(oid: "2.5.29.30", name: "Name constraints", critical: true, value: .nameConstraints(
                 permitted: [
                     .init(type: "dns", value: "sll.invalid"),
@@ -216,9 +219,10 @@ final class CertificateDetailsTests: XCTestCase {
         ])
         let extensions = try XCTUnwrap(json["extensions"] as? [[String: Any]])
         let values = extensions.compactMap { $0["value"] as? [String: Any] }
-        XCTAssertEqual(values.map { $0["kind"] as? String }, ["basic-constraints", "key-usage", "key-identifier", "name-constraints"])
+        XCTAssertEqual(values.map { $0["kind"] as? String },
+                       ["basic-constraints", "key-usage", "key-identifier", "extended-key-usage", "name-constraints"])
         XCTAssertEqual(values[0]["path_length"] as? Int, 0)
-        XCTAssertEqual(((values[3]["permitted"] as? [[String: String]])?[1])?["value"], "10.20.30.0/23")
+        XCTAssertEqual(((values[4]["permitted"] as? [[String: String]])?[1])?["value"], "10.20.30.0/23")
         XCTAssertEqual((json["validity"] as? [String: Any])?["days_left"] as? Int, 3650)
     }
 }
