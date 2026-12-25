@@ -208,6 +208,8 @@ final class SetupController {
         current = controller
         window.onCancel = { runner.userCancelled() }
         window.onChoose = { runner.userChose($0) }
+        window.onApprove = { runner.userApproved() }
+        window.onReject = { runner.userRejected() }
         window.onDone = { controller.exitNow() }
         window.show(runner.snapshot())
 

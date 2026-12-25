@@ -30,6 +30,7 @@ final class WebAssetsTests: XCTestCase {
         let assets = try SourceWeb.assets()
         // A first device, so the second setup sees an old identity with a name.
         XCTAssertEqual(h.redeem(on: try h.connect())?.status, 200)
+        XCTAssertTrue(h.setup.approve())
         let first = try XCTUnwrap(h.issuer.contents.enrolled.first)
         let old = try XCTUnwrap(h.issuer.contents.identities[first.deviceID.rawValue])
         try h.startSetup()
@@ -179,7 +180,7 @@ final class WebAssetsTests: XCTestCase {
             }
         }
         let enrollJS = try text("enroll.js")
-        for kind in ["wrong", "used", "expired", "closed", "busy", "failed", "network"] {
+        for kind in ["wrong", "used", "expired", "closed", "busy", "failed", "network", "rejected", "not_approved"] {
             XCTAssertTrue(try text("enroll.html").contains(#"id="err-\#(kind)""#), kind)
             XCTAssertTrue(enrollJS.contains(#""\#(kind)""#), kind)
         }

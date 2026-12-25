@@ -164,7 +164,8 @@ public struct StateWire: Encodable, Sendable {
     public struct Setup: Encodable, Sendable {
         let address: String
         let expires: Date
-        /// `open`, `ca_downloaded`, `ca_trusted`, `redeemed`, `profile_fetched`, `closed`.
+        /// `open`, `ca_downloaded`, `ca_trusted`, `redeemed` (waiting for the setup window's Approve), `approved`,
+        /// `profile_fetched`, `closed`.
         let stage: String
         let wrongCodes: Int
         let redeemedBy: String?

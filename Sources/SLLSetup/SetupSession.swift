@@ -5,6 +5,10 @@
 // The code is made here, after Touch ID, and lives only here: in this struct, the QR the window draws from
 // `qrPayload`, and nowhere else. The daemon gets its SHA-256 in `started`, and the code itself only from the device at
 // redemption. Once the daemon says it was redeemed, the session drops it and the QR goes.
+//
+// A redemption issues nothing until the user approves it here (docs/DESIGN.md 6): the window shows who redeemed the
+// code, from where, and which addresses downloaded the CA profile, and asks Approve or Reject. No answer within
+// 5 minutes closes the setup.
 
 import Foundation
 import SLLCore
@@ -15,28 +19,58 @@ public struct SetupSession: Sendable, CustomStringConvertible, CustomDebugString
     public static let presenceReason = "enroll a new device"
     /// How long the sheet waits before it's withdrawn.
     public static let presenceTimeout: TimeInterval = 60
-    /// After redemption, how long the identity profile may wait to be downloaded (the daemon's own limit too).
+    /// After redemption, how long the window waits for the user's Approve or Reject (the daemon's own limit too).
+    public static let approvalTimeout: TimeInterval = 300
+    /// After approval, how long the identity profile may wait to be downloaded (the daemon's own limit too).
     public static let profileTimeout: TimeInterval = 600
     /// After the new certificate's first request, how long the window stays to show it.
     public static let enrolledGrace: TimeInterval = 30
     /// The `closed` reason of a setup that enrolled its device.
     public static let enrolledReason = "enrolled"
+    /// The `closed` reason of a redemption the user rejected.
+    public static let rejectedReason = "rejected on this Mac"
 
     /// What the window lists, in order.
     public enum Step: String, CaseIterable, Sendable {
         case caDownloaded = "CA profile downloaded"
         case caTrusted = "CA trusted on the device"
-        case certificateIssued = "Certificate issued"
+        case codeRedeemed = "Code redeemed"
+        case approved = "Approved on this Mac"
         case profileFetched = "Identity profile downloaded"
         case enrolled = "Enrolled"
     }
 
-    /// Who redeemed the code, as the daemon reports it. Display only.
+    /// Who redeemed the code, as the daemon reports it, and which addresses downloaded the CA profile.
     public struct Redemption: Equatable, Sendable {
         public let name: String
         public let model: String
         public let from: IPv4Address
+        /// The addresses that downloaded the CA profile during this setup, as the daemon saw them.
+        public let caFrom: [IPv4Address]
         public let at: Date
+
+        /// Why this redemption deserves a second look, or nil: the redeemer isn't the one address that downloaded the
+        /// CA profile. Someone else may have read the code off the device's page.
+        public var warning: String? {
+            let list = caFrom.map(\.description).joined(separator: ", ")
+            if caFrom.isEmpty {
+                return "No device downloaded the CA profile during this setup. Approve only if this device already "
+                    + "trusts the CA because it's enrolling again."
+            }
+            if !caFrom.contains(from) {
+                return "The CA profile was downloaded from \(list), not from \(from). Reject unless you know why."
+            }
+            if caFrom.count > 1 {
+                return "The CA profile was downloaded from \(caFrom.count) addresses: \(list). Reject unless you know why."
+            }
+            return nil
+        }
+    }
+
+    /// The user's answer to the redemption.
+    public enum Decision: Equatable, Sendable {
+        case approved(at: Date)
+        case rejected
     }
 
     /// The code, kept out of reflection: `dump` and mirrors see no bytes.
@@ -54,6 +88,7 @@ public struct SetupSession: Sendable, CustomStringConvertible, CustomDebugString
     private var secret: Secret?
     public private(set) var done: Set<Step> = []
     public private(set) var redemption: Redemption?
+    public private(set) var decision: Decision?
     public private(set) var enrolledPort: Int?
     private var enrolledAt: Date?
     /// Why the session ended, once it has.
@@ -107,17 +142,18 @@ public struct SetupSession: Sendable, CustomStringConvertible, CustomDebugString
         switch e {
         case .caDownloaded: done.insert(.caDownloaded)
         case .caTrusted: done.insert(.caTrusted)
-        case .redeemed(let name, let model, let from):
+        case .redeemed(let name, let model, let from, let caFrom):
             guard redemption == nil else { return }
             redemption = Redemption(
-                name: DisplayText.clean(name, max: 40), model: DisplayText.clean(model, max: 16), from: from, at: now)
-            done.insert(.certificateIssued)
+                name: DisplayText.clean(name, max: 40), model: DisplayText.clean(model, max: 16), from: from,
+                caFrom: caFrom, at: now)
+            done.insert(.codeRedeemed)
             // The code is spent: forget it.
             secret = nil
         case .profileFetched:
-            if redemption != nil { done.insert(.profileFetched) }
+            if isApproved { done.insert(.profileFetched) }
         case .enrolled(let port):
-            guard redemption != nil, enrolledAt == nil else { return }
+            guard isApproved, enrolledAt == nil else { return }
             done.insert(.enrolled)
             enrolledPort = port
             enrolledAt = now
@@ -140,7 +176,11 @@ public struct SetupSession: Sendable, CustomStringConvertible, CustomDebugString
         guard closed == nil else { return true }
         if redemption == nil, now >= expires {
             close("the code expired")
-        } else if let r = redemption, !done.contains(.profileFetched), now >= r.at.addingTimeInterval(Self.profileTimeout) {
+        } else if let r = redemption, decision == nil, now >= r.at.addingTimeInterval(Self.approvalTimeout) {
+            close("nobody approved the device within 5 minutes")
+        } else if case .approved(let at)? = decision, !done.contains(.profileFetched),
+            now >= at.addingTimeInterval(Self.profileTimeout)
+        {
             close("the identity profile wasn't downloaded within 10 minutes")
         } else if let e = enrolledAt, now >= e.addingTimeInterval(Self.enrolledGrace) {
             close(Self.enrolledReason)
@@ -156,6 +196,29 @@ public struct SetupSession: Sendable, CustomStringConvertible, CustomDebugString
     }
 
     // MARK: From the user
+
+    /// Whether the user approved the redemption.
+    public var isApproved: Bool {
+        if case .approved? = decision { return true }
+        return false
+    }
+
+    /// Whether the window asks Approve or Reject now: redeemed, no answer yet, still open.
+    public var awaitsDecision: Bool { closed == nil && redemption != nil && decision == nil }
+
+    /// Approve: the daemon may list the device and hand it its identity. Only while the window asks.
+    public mutating func approve(at now: Date) throws(SetupAppError) {
+        guard awaitsDecision else { throw SetupAppError(.badRequest, "there's no redemption to approve now") }
+        decision = .approved(at: now)
+        done.insert(.approved)
+    }
+
+    /// Reject: nothing is issued, and the session ends. Only while the window asks.
+    public mutating func reject() throws(SetupAppError) {
+        guard awaitsDecision else { throw SetupAppError(.badRequest, "there's no redemption to reject now") }
+        decision = .rejected
+        close(Self.rejectedReason)
+    }
 
     /// Points the QR at another choice, before redemption: the code stays, its host changes. Returns whether the
     /// address changed.
@@ -177,8 +240,8 @@ public struct SetupSession: Sendable, CustomStringConvertible, CustomDebugString
         let steps = Step.allCases.map { step -> SetupSnapshot.StepState in
             var detail: String?
             switch step {
-            case .certificateIssued:
-                detail = redemption.map { "to “\($0.name)” (\($0.model)), from \($0.from)" }
+            case .codeRedeemed:
+                detail = redemption.map { "by “\($0.name)” (\($0.model)), from \($0.from)" }
             case .enrolled:
                 detail = enrolledPort.map { "its first request, on port \($0)" }
             default: break
@@ -198,6 +261,16 @@ public struct SetupSession: Sendable, CustomStringConvertible, CustomDebugString
                 sha256: [groups.prefix(8).joined(separator: " "), groups.dropFirst(8).joined(separator: " ")]),
             qrPayload: qrPayload, displayURL: displayURL, secondsLeft: left,
             countdown: open ? String(format: "The code is valid for %d:%02d", left / 60, left % 60) : nil,
+            approval: awaitsDecision ? redemption.map { r in
+                let wait = max(0, Int(r.at.addingTimeInterval(Self.approvalTimeout).timeIntervalSince(now).rounded(.down)))
+                return SetupSnapshot.Approval(
+                    who: "“\(r.name)” (\(r.model)) redeemed the code from \(r.from).",
+                    downloads: r.caFrom.isEmpty
+                        ? "No address downloaded the CA profile during this setup."
+                        : "The CA profile was downloaded from \(r.caFrom.map(\.description).joined(separator: ", ")).",
+                    warning: r.warning,
+                    countdown: String(format: "Approve or reject within %d:%02d", wait / 60, wait % 60))
+            } : nil,
             steps: steps, closed: closed,
             closedLine: closed.map { $0 == Self.enrolledReason ? "Enrolled." : "This setup has ended: \($0)." })
     }
@@ -214,7 +287,7 @@ public struct SetupSession: Sendable, CustomStringConvertible, CustomDebugString
             self,
             children: [
                 "request": request, "started": started, "address": address, "done": done, "redemption": redemption as Any,
-                "closed": closed as Any,
+                "decision": decision as Any, "closed": closed as Any,
             ], displayStyle: .struct)
     }
 }
@@ -227,6 +300,22 @@ public struct SetupSnapshot: Equatable, Sendable, CustomStringConvertible, Custo
     public static let screenWarning = "Don't share your screen while this is open."
     /// The QR view's text when there's no code.
     public static let noCode = "No code: this setup has used it, or is over."
+    /// The approval box's heading and advice.
+    public static let approvalTitle = "Approve this device?"
+    public static let approvalAdvice =
+        "Approve only if this is the device you're setting up. Nothing is issued to it until you do."
+
+    /// A redemption waiting for the user's answer: who, from where, the CA profile's downloads, and a warning when
+    /// they don't match.
+    public struct Approval: Equatable, Sendable {
+        /// "“My iPad” (iPad) redeemed the code from 10.20.30.40."
+        public let who: String
+        /// "The CA profile was downloaded from 10.20.30.40."
+        public let downloads: String
+        public let warning: String?
+        /// "Approve or reject within 4:59".
+        public let countdown: String
+    }
 
     public struct Choice: Equatable, Sendable {
         public let address: IPv4Address
@@ -264,6 +353,8 @@ public struct SetupSnapshot: Equatable, Sendable, CustomStringConvertible, Custo
     public let secondsLeft: Int
     /// "The code is valid for 9:59", until the code is redeemed or the session is over.
     public let countdown: String?
+    /// While the window asks Approve or Reject.
+    public let approval: Approval?
     public let steps: [StepState]
     public let closed: String?
     /// "Enrolled." or "This setup has ended: <why>."
@@ -274,11 +365,13 @@ public struct SetupSnapshot: Equatable, Sendable, CustomStringConvertible, Custo
         [hostLabel, displayURL, ca.name, ca.ranges, Self.compareAdvice, Self.screenWarning, Self.noCode] + ca.sha256
             + choices.map(\.title) + steps.flatMap { [$0.title] + ($0.detail.map { [$0] } ?? []) }
             + [countdown, closed, closedLine].compactMap { $0 }
+            + (approval.map { [Self.approvalTitle, Self.approvalAdvice, $0.who, $0.downloads, $0.countdown] + ($0.warning.map { [$0] } ?? []) } ?? [])
     }
 
     public var description: String {
         "SetupSnapshot(address: \(address), qr: \(qrPayload == nil ? "none" : "shown"), "
-            + "steps done: \(steps.filter(\.done).count), closed: \(closed ?? "no"))"
+            + "steps done: \(steps.filter(\.done).count), approval: \(approval == nil ? "no" : "asked"), "
+            + "closed: \(closed ?? "no"))"
     }
 
     public var customMirror: Mirror {
@@ -286,7 +379,7 @@ public struct SetupSnapshot: Equatable, Sendable, CustomStringConvertible, Custo
             self,
             children: [
                 "hostLabel": hostLabel, "address": address, "choices": choices, "ca": ca, "displayURL": displayURL,
-                "secondsLeft": secondsLeft, "steps": steps, "closed": closed as Any,
+                "secondsLeft": secondsLeft, "approval": approval as Any, "steps": steps, "closed": closed as Any,
             ], displayStyle: .struct)
     }
 }
@@ -396,6 +489,22 @@ public final class SetupRunner: Sendable {
         update { s, _ in
             let moved = (try? s.choose(address)) ?? false
             return moved ? [.address(address)] : []
+        }
+    }
+
+    /// Approve: `approve`, if the window was asking.
+    public func userApproved() {
+        update { s, t in
+            guard (try? s.approve(at: t)) != nil else { return [] }
+            return [.approve]
+        }
+    }
+
+    /// Reject: `reject`, then `closed`, if the window was asking.
+    public func userRejected() {
+        update { s, _ in
+            guard (try? s.reject()) != nil else { return [] }
+            return [.reject]
         }
     }
 

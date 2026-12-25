@@ -320,7 +320,7 @@ export type ServiceStatus = {
 export type Setup = {
   address: IPv4;
   expires: Date;
-  stage: "open" | "ca_downloaded" | "ca_trusted" | "redeemed" | "profile_fetched" | "closed";
+  stage: "open" | "ca_downloaded" | "ca_trusted" | "redeemed" | "approved" | "profile_fetched" | "closed";
   wrong_codes: number;
   redeemed_by?: string;
   enrolled: boolean;

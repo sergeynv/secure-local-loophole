@@ -7,12 +7,17 @@
 //   tree. Elsewhere the window shows the URL without the code.
 // - `sharingType = .none` keeps the window out of screenshots and screen sharing where macOS honours it.
 // - No copy, no drag, no Copy button: any local process can read the clipboard.
-// - Nothing in the window widens access: Cancel and the address picker only end or move the setup. So driving it
-//   with synthetic events gains nothing.
+// - Cancel, Reject and the address picker only end or move the setup. Approve lets one redemption through, one the
+//   daemon has already checked against the code's hash; a process that could click it runs as the user, which the
+//   threat model leaves out (docs/DESIGN.md 1).
 //
 // What protects the device: the covering CA's name, ranges and SHA-256, prominent, with the advice to compare it with
 // the device before turning on the CA's trust. The first download is plain HTTP; the comparison is what rules out a
 // swapped profile.
+//
+// What protects the Mac from a stolen code (docs/DESIGN.md 6): after redemption, nothing is issued until the user
+// approves it here. The box names the redeemer, its address and the addresses that downloaded the CA profile, and
+// warns when they don't match. Neither button is the default, so Return approves nothing.
 
 import AppKit
 import SLLCore
@@ -72,6 +77,8 @@ final class QRView: NSView {
 final class SetupWindow: NSObject, NSWindowDelegate {
     var onCancel: () -> Void = {}
     var onChoose: (IPv4Address) -> Void = { _ in }
+    var onApprove: () -> Void = {}
+    var onReject: () -> Void = {}
     /// The Close button, once the session is over.
     var onDone: () -> Void = {}
 
@@ -87,6 +94,15 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     private let fingerprint = SetupWindow.label("", font: .monospacedSystemFont(ofSize: 13, weight: .semibold))
     private let advice = SetupWindow.label(SetupSnapshot.compareAdvice, font: .boldSystemFont(ofSize: 12))
     private var stepLabels: [NSTextField] = []
+    private let approvalBox = NSStackView()
+    private let approvalTitle = SetupWindow.label(SetupSnapshot.approvalTitle, font: .boldSystemFont(ofSize: 14))
+    private let approvalWho = SetupWindow.label("", font: .systemFont(ofSize: 12))
+    private let approvalDownloads = SetupWindow.label("", font: .systemFont(ofSize: 12))
+    private let approvalWarning = SetupWindow.label("", font: .boldSystemFont(ofSize: 12))
+    private let approvalAdvice = SetupWindow.label(SetupSnapshot.approvalAdvice, font: .systemFont(ofSize: 11))
+    private let approvalCountdown = SetupWindow.label("", font: .monospacedDigitSystemFont(ofSize: 11, weight: .regular))
+    private let approve = NSButton(title: "Approve", target: nil, action: nil)
+    private let reject = NSButton(title: "Reject", target: nil, action: nil)
     private let closedLabel = SetupWindow.label("", font: .boldSystemFont(ofSize: 12))
     private let warning = SetupWindow.label(SetupSnapshot.screenWarning, font: .systemFont(ofSize: 11))
     private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
@@ -123,6 +139,31 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         cancel.target = self
         cancel.action = #selector(cancelOrClose)
         cancel.keyEquivalent = "\u{1b}"
+        approve.target = self
+        approve.action = #selector(approveClicked)
+        reject.target = self
+        reject.action = #selector(rejectClicked)
+        approvalWarning.textColor = .systemRed
+        approvalAdvice.textColor = .secondaryLabelColor
+
+        for l in [approvalTitle, approvalWho, approvalDownloads, approvalWarning, approvalAdvice, approvalCountdown] {
+            l.preferredMaxLayoutWidth = Self.width - 60
+        }
+        let buttons = NSStackView(views: [reject, approve])
+        buttons.orientation = .horizontal
+        buttons.spacing = 12
+        for v in [approvalTitle, approvalWho, approvalDownloads, approvalWarning, approvalAdvice, approvalCountdown, buttons] {
+            approvalBox.addArrangedSubview(v)
+        }
+        approvalBox.orientation = .vertical
+        approvalBox.alignment = .leading
+        approvalBox.spacing = 6
+        approvalBox.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        approvalBox.wantsLayer = true
+        approvalBox.layer?.borderWidth = 2
+        approvalBox.layer?.borderColor = NSColor.systemBlue.cgColor
+        approvalBox.layer?.cornerRadius = 6
+        approvalBox.isHidden = true
 
         for l in [caTitle, caRanges, fingerprint, advice] { l.preferredMaxLayoutWidth = Self.width - 60 }
         let ca = NSStackView(views: [caTitle, caRanges, fingerprint, advice])
@@ -145,7 +186,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
             steps.addArrangedSubview(l)
         }
 
-        let stack = NSStackView(views: [heading, qr, addressPopup, countdown, ca, steps, closedLabel, warning, cancel])
+        let stack = NSStackView(views: [heading, qr, addressPopup, countdown, approvalBox, ca, steps, closedLabel, warning, cancel])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 10
@@ -181,6 +222,17 @@ final class SetupWindow: NSObject, NSWindowDelegate {
             label.textColor = step.done ? .labelColor : .secondaryLabelColor
         }
 
+        let wasAsking = !approvalBox.isHidden
+        if let a = s.approval {
+            approvalWho.stringValue = a.who
+            approvalDownloads.stringValue = a.downloads
+            approvalWarning.stringValue = a.warning ?? ""
+            approvalWarning.isHidden = a.warning == nil
+            approvalCountdown.stringValue = a.countdown
+        }
+        approvalBox.isHidden = s.approval == nil
+        qr.isHidden = s.approval != nil
+
         closedLabel.stringValue = s.closedLine ?? ""
         closedLabel.isHidden = s.closedLine == nil
         cancel.title = s.closed == nil ? "Cancel" : "Close"
@@ -192,7 +244,25 @@ final class SetupWindow: NSObject, NSWindowDelegate {
             panel.center()
             NSApp.activate()
             panel.makeKeyAndOrderFront(nil)
+        } else if wasAsking != (s.approval != nil) {
+            // The box replaces the QR, or goes: the window takes its new size, and comes forward to ask.
+            panel.layoutIfNeeded()
+            panel.setContentSize(panel.contentView!.fittingSize)
+            if s.approval != nil {
+                NSApp.activate()
+                panel.makeKeyAndOrderFront(nil)
+            }
         }
+    }
+
+    @objc private func approveClicked() {
+        guard snapshot?.approval != nil else { return }
+        onApprove()
+    }
+
+    @objc private func rejectClicked() {
+        guard snapshot?.approval != nil else { return }
+        onReject()
     }
 
     @objc private func choose() {

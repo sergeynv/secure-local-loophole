@@ -1,8 +1,9 @@
 // Enrollment through the daemon (docs/PLAN.md step 7), end to end in memory: a fake setup app answers Touch ID with
 // the code's hash; the setup listener opens on the QR's address under its CA; a device downloads the CA profile over
-// plain http, probes over https, redeems the code, downloads its identity once, and makes its first request with it;
-// the device list is written, and the setup closes 30 s later. Also: Touch ID declined, the window's Cancel, the
-// network gone, the CAs changed, a setup closed before its profile was handed over.
+// plain http, probes over https, redeems the code; the window approves it; the device list is written; the device
+// downloads its identity once and makes its first request with it, and the setup closes 30 s later. Also: Touch ID
+// declined, the window's Cancel and Reject, the network gone, the CAs changed, a setup closed before its profile was
+// handed over, one setup at a time, an old window's late events.
 
 import Crypto
 import Foundation
@@ -37,7 +38,9 @@ final class FakeSetupApp: SetupAppService, @unchecked Sendable {
     var refusal: SetupAppError?
     private(set) var requests: [EnrollRequest] = []
     private(set) var handles: [Handle] = []
-    private(set) var onEvent: (@Sendable (AppEvent) -> Void)?
+    /// Each started app's callbacks, in order: what the real app's reader thread calls.
+    private(set) var onEvents: [@Sendable (AppEvent) -> Void] = []
+    private(set) var onEnds: [@Sendable (SetupAppError?) -> Void] = []
 
     func start(
         _ request: EnrollRequest, onEvent: @escaping @Sendable (AppEvent) -> Void,
@@ -45,10 +48,18 @@ final class FakeSetupApp: SetupAppService, @unchecked Sendable {
     ) -> Result<(any SetupAppHandle, Started), SetupAppError> {
         requests.append(request)
         if let refusal { return .failure(refusal) }
-        self.onEvent = onEvent
+        onEvents.append(onEvent)
+        onEnds.append(onEnd)
         let handle = Handle()
         handles.append(handle)
         return .success((handle, Started(codeSHA256: code.sha256, address: request.address)))
+    }
+}
+
+extension Gateway {
+    /// An event from the window that shows the open setup, as its app's callback delivers it.
+    func window(_ event: AppEvent) async {
+        await appEvent(event, from: setupEvents.currentSerial ?? 0)
     }
 }
 
@@ -154,6 +165,35 @@ final class EnrollmentTests: XCTestCase {
         try XCTUnwrap(g.directory.listener(for: binding(.setup, o, port: Ports.setup, ca: ca)))
     }
 
+    /// The device's side up to redemption, on Wi-Fi: the CA profile, the enroll page, the POST. Returns its https
+    /// connection and the identity profile's path.
+    func redeem(_ g: Gateway, _ app: FakeSetupApp, name: String = "My iPad") throws -> (SetupConnection, String) {
+        let listener = try setupListener(g, wifi, ca: 1)
+        let plain = try SetupConnection(listener, address: wifi.ipv4!, tls: false)
+        XCTAssertEqual(plain.request("GET", "/setup/ca.mobileconfig")?.status, 200)
+        let secure = try SetupConnection(listener, address: wifi.ipv4!, tls: true)
+        let enroll = String(decoding: try XCTUnwrap(secure.request("GET", "/enroll/")).body, as: UTF8.self)
+        let csrfStart = try XCTUnwrap(enroll.range(of: #"<meta name="sll-csrf" content=""#))
+        let csrf = String(enroll[csrfStart.upperBound...].prefix { $0 != "\"" })
+        let origin = "https://\(wifi.ipv4!):\(Ports.setup)"
+        let redeemed = try XCTUnwrap(secure.request(
+            "POST", "/enroll/redeem",
+            headers: ["Content-Type: application/json", "Origin: \(origin)", "X-SLL-CSRF: \(csrf)", "Sec-Fetch-Site: same-origin"],
+            body: #"{"code":"\#(app.code.base64url)","name":"\#(name)","model":"iPad"}"#))
+        XCTAssertEqual(redeemed.status, 200)
+        let answer = try XCTUnwrap(try JSONSerialization.jsonObject(with: redeemed.body) as? [String: Any])
+        return (secure, try XCTUnwrap(answer["profile"] as? String))
+    }
+
+    /// Waits for what the app's callbacks set off: they reach the actor in tasks of their own.
+    func until(_ what: String, timeout: TimeInterval = 10, _ condition: () async -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !(await condition()) {
+            guard Date() < deadline else { return XCTFail("timed out waiting for \(what)") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     /// The identity profile's key and certificate, as the device installs them.
     func identity(in profile: Data) throws -> (Certificate, P256.Signing.PrivateKey) {
         let plist = try XCTUnwrap(try PropertyListSerialization.propertyList(from: profile, format: nil) as? [String: Any])
@@ -218,6 +258,19 @@ final class EnrollmentTests: XCTestCase {
         XCTAssertEqual(redeemed.status, 200)
         let answer = try XCTUnwrap(try JSONSerialization.jsonObject(with: redeemed.body) as? [String: Any])
         let profilePath = try XCTUnwrap(answer["profile"] as? String)
+        let handle = try XCTUnwrap(app.handles.first)
+        XCTAssertEqual(
+            handle.seen.last, .redeemed(name: "My iPad", model: "iPad", from: Net.ip("10.20.30.40"), caFrom: [Net.ip("10.20.30.40")]))
+
+        // Nothing is listed until the window approves.
+        XCTAssertTrue(try t.files.readDevices().devices.isEmpty)
+        XCTAssertTrue(g.devices.list.devices.isEmpty)
+        XCTAssertEqual(secure.request("GET", profilePath, headers: ["Sec-Fetch-Site: same-origin"])?.status, 409)
+        var waiting = await g.state()
+        XCTAssertEqual(waiting.setup?.stage, .redeemed)
+        await g.window(.approve)
+        waiting = await g.state()
+        XCTAssertEqual(waiting.setup?.stage, .approved)
 
         // The device list, in memory and on disk.
         let listed = try XCTUnwrap(try t.files.readDevices().devices.first)
@@ -236,11 +289,11 @@ final class EnrollmentTests: XCTestCase {
         XCTAssertEqual(try certificate.sha256(), listed.sha256)
         let signedIn = try SetupConnection(listener, address: wifi.ipv4!, tls: true, identity: (certificate, key))
         XCTAssertEqual(signedIn.request("GET", "/enroll/")?.status, 200, "the pages answer through the 30 s grace")
-        let handle = try XCTUnwrap(app.handles.first)
         XCTAssertEqual(
             handle.seen,
-            [.caDownloaded, .caTrusted, .redeemed(name: "My iPad", model: "iPad", from: Net.ip("10.20.30.40")), .profileFetched,
-             .enrolled(port: Ports.setup)])
+            [.caDownloaded, .caTrusted,
+             .redeemed(name: "My iPad", model: "iPad", from: Net.ip("10.20.30.40"), caFrom: [Net.ip("10.20.30.40")]),
+             .profileFetched, .enrolled(port: Ports.setup)])
 
         // 30 s later the setup closes, and its listener with it.
         t.clock.advance(31)
@@ -271,7 +324,7 @@ final class EnrollmentTests: XCTestCase {
         let app = FakeSetupApp()
         let (_, g) = try await daemon(app: app)
         _ = await g.startSetup(address: nil)
-        await g.appEvent(.cancel)
+        await g.window(.cancel)
         var opened = await g.open()
         XCTAssertFalse(opened.contains { $0.service == .setup })
         XCTAssertEqual(app.handles[0].seen.last, .closed(why: "cancelled"))
@@ -288,7 +341,7 @@ final class EnrollmentTests: XCTestCase {
         let (_, g) = try await daemon(app: app)
         _ = await g.startSetup(address: nil)
         let ethernet = Net.ethernet()
-        await g.appEvent(.address(ethernet.ipv4!))
+        await g.window(.address(ethernet.ipv4!))
         let opened = await g.open()
         XCTAssertTrue(opened.contains(binding(.setup, ethernet, port: Ports.setup, ca: 2)), "under CA 2 now")
         XCTAssertFalse(opened.contains(binding(.setup, wifi, port: Ports.setup, ca: 1)))
@@ -319,6 +372,93 @@ final class EnrollmentTests: XCTestCase {
         }
         let state = await g.state()
         XCTAssertEqual(state.setup?.closed, SetupCloseReason.casChanged.rawValue)
+    }
+
+    // MARK: Approve and Reject (docs/DESIGN.md 6)
+
+    func testTheWindowsRejectListsNothingAndClosesTheSetup() async throws {
+        let app = FakeSetupApp()
+        let (t, g) = try await daemon(app: app)
+        _ = await g.startSetup(address: nil)
+        let (secure, profilePath) = try redeem(g, app, name: "Not mine")
+        await g.window(.reject)
+        XCTAssertTrue(g.devices.list.devices.isEmpty)
+        XCTAssertTrue(((try? t.files.readDevices())?.devices ?? []).isEmpty)
+        let opened = await g.open()
+        XCTAssertFalse(opened.contains { $0.service == .setup })
+        XCTAssertEqual(app.handles[0].seen.last, .closed(why: SetupCloseReason.rejected.rawValue))
+        XCTAssertTrue(app.handles[0].isClosed)
+        let state = await g.state()
+        XCTAssertEqual(state.setup?.closed, "rejected")
+        XCTAssertEqual(t.lines("rejected in its window: nothing issued").count, 1)
+        XCTAssertEqual(t.lines("waiting for the window's Approve").count, 1, "the redemption is logged")
+        // The window can't take it back: its setup is over, and it no longer shows one.
+        await g.window(.approve)
+        XCTAssertTrue(g.devices.list.devices.isEmpty)
+        _ = secure
+        _ = profilePath
+    }
+
+    /// The reviewer's case (L1): an old window that closes late must not close the setup open now. And a second setup
+    /// can't start while one is open.
+    func testOneSetupAtATimeAndAnOldWindowsLateEventsChangeNothing() async throws {
+        let app = FakeSetupApp()
+        let (t, g) = try await daemon(app: app)
+        guard case .success = await g.startSetup(address: nil) else { return XCTFail("A") }
+        guard case .failure(let busy) = await g.startSetup(address: nil) else { return XCTFail("a second one refused") }
+        XCTAssertEqual(busy.status, 409)
+        XCTAssertEqual(busy.code, "setup-open")
+        XCTAssertEqual(app.requests.count, 1, "no second app, no second Touch ID")
+        XCTAssertFalse(app.handles[0].isClosed, "A goes on")
+
+        // A's setup cancelled on the page, and B started; only then does A, told it closed, write and exit.
+        guard case .success = await g.cancelSetup() else { return XCTFail("cancelled") }
+        guard case .success = await g.startSetup(address: nil) else { return XCTFail("B") }
+        app.onEvents[0](.cancel)
+        app.onEvents[0](.approve)
+        app.onEvents[0](.closed(why: "loophole ended the setup"))
+        app.onEnds[0](nil)
+        try await until("A's four callbacks, ignored") {
+            t.lines("of a setup window that no longer shows the setup").count == 4
+        }
+        let open = await g.open().contains { $0.service == .setup }
+        XCTAssertTrue(open, "B survives A's window closing")
+        let status = await g.setupStatus()
+        XCTAssertNil(status?.closed)
+        XCTAssertFalse(app.handles[1].isClosed)
+
+        // B's own window is heard.
+        app.onEvents[1](.cancel)
+        try await until("B's cancel") { await g.setupStatus()?.closed == "cancelled" }
+    }
+
+    func testAnApprovedDeviceWhoseProfileNeverLeftIsRemovedWhenTheSetupCloses() async throws {
+        let app = FakeSetupApp()
+        let (t, g) = try await daemon(app: app)
+        _ = await g.startSetup(address: nil)
+        _ = try redeem(g, app)
+        await g.window(.approve)
+        let listed = try XCTUnwrap(g.devices.list.devices.first)
+        t.clock.advance(600)
+        await g.tick()
+        let state = await g.state()
+        XCTAssertEqual(state.setup?.closed, "profile_not_fetched")
+        XCTAssertNil(g.devices.device(id: listed.id), "nobody holds its key")
+        XCTAssertEqual(t.lines("closed before its profile was downloaded").count, 1)
+
+        // Once its profile has left, it stays when the setup times out.
+        let app2 = FakeSetupApp()
+        let (t2, g2) = try await daemon(app: app2)
+        _ = await g2.startSetup(address: nil)
+        let (secure, profilePath) = try redeem(g2, app2)
+        await g2.window(.approve)
+        XCTAssertEqual(secure.request("GET", profilePath, headers: ["Sec-Fetch-Site: same-origin"])?.status, 200)
+        let kept = try XCTUnwrap(g2.devices.list.devices.first)
+        t2.clock.advance(600)
+        await g2.tick()
+        let state2 = await g2.state()
+        XCTAssertEqual(state2.setup?.closed, "no_sign_in")
+        XCTAssertNotNil(g2.devices.device(id: kept.id))
     }
 
     func testADeviceListedForASetupThatClosedBeforeItsProfileIsRemoved() async throws {

@@ -73,8 +73,8 @@ final class SetupAppClientTests: XCTestCase {
         let (session, got, ends) = try run(script)
         XCTAssertEqual(try session.waitForStart(timeout: 10).get(), started)
         let sent: [DaemonEvent] = [
-            .caDownloaded, .caTrusted, .redeemed(name: "My iPad", model: "iPad", from: F.ipad), .profileFetched,
-            .enrolled(port: 8443), .closed(why: "enrolled"),
+            .caDownloaded, .caTrusted, .redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad]),
+            .profileFetched, .enrolled(port: 8443), .closed(why: "enrolled"),
         ]
         for e in sent { try session.send(e) }
         session.close()
@@ -193,6 +193,56 @@ final class SetupAppClientTests: XCTestCase {
         (session, _, ends) = try run("read -r l; printf '%s%s%s' '\(startedLine)' '\(closed)' '\(F.line(AppEvent.cancel))'; exec sleep 30")
         XCTAssertTrue(eventually { session.hasEnded })
         XCTAssertTrue(ends.all.first??.message.contains("after closed") ?? false, "\(ends.all)")
+    }
+
+    func testADecisionPassesOnlyOnceAndOnlyAfterRedeemed() throws {
+        let redeemed = DaemonEvent.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad])
+        let closed = F.line(AppEvent.closed(why: "enrolled"))
+        // In turn: the app answers `redeemed` with `approve`, once.
+        var (session, got, ends) = try run("""
+            read -r l; printf '%s' '\(startedLine)'
+            read -r l; printf '%s' '\(F.line(AppEvent.approve))'
+            read -r l; printf '%s' '\(closed)'
+            """)
+        XCTAssertEqual(try session.waitForStart(timeout: 10).get(), started)
+        try session.send(redeemed)
+        XCTAssertTrue(eventually { got.all == [.approve] })
+        try session.send(.profileFetched)
+        XCTAssertTrue(eventually { ends.all.count == 1 })
+        XCTAssertEqual(got.all, [.approve, .closed(why: "enrolled")])
+        XCTAssertNil(ends.all.first ?? nil, "no fault")
+
+        // `reject` too, then `closed`.
+        (session, got, ends) = try run("""
+            read -r l; printf '%s' '\(startedLine)'
+            read -r l; printf '%s%s' '\(F.line(AppEvent.reject))' '\(F.line(AppEvent.closed(why: "rejected on this Mac")))'
+            """)
+        _ = session.waitForStart(timeout: 10)
+        try session.send(redeemed)
+        XCTAssertTrue(eventually { ends.all.count == 1 })
+        XCTAssertEqual(got.all, [.reject, .closed(why: "rejected on this Mac")])
+        XCTAssertNil(ends.all.first ?? nil, "no fault")
+
+        // Before `redeemed`: out of turn, and the session ends with nothing delivered.
+        for decision in [AppEvent.approve, .reject] {
+            (session, got, ends) = try run("read -r l; printf '%s' '\(startedLine)'; read -r l; printf '%s' '\(F.line(decision))'; exec sleep 30")
+            _ = session.waitForStart(timeout: 10)
+            try session.send(.caTrusted)
+            XCTAssertTrue(eventually { ends.all.count == 1 })
+            XCTAssertEqual(got.all, [], "\(decision) isn't delivered")
+            XCTAssertTrue(ends.all.first??.message.contains("\(decision.name) out of turn") ?? false, "\(ends.all)")
+        }
+
+        // A second decision: out of turn, after the first was delivered.
+        (session, got, ends) = try run("""
+            read -r l; printf '%s' '\(startedLine)'
+            read -r l; printf '%s%s' '\(F.line(AppEvent.approve))' '\(F.line(AppEvent.reject))'; exec sleep 30
+            """)
+        _ = session.waitForStart(timeout: 10)
+        try session.send(redeemed)
+        XCTAssertTrue(eventually { ends.all.count == 1 })
+        XCTAssertEqual(got.all, [.approve])
+        XCTAssertTrue(ends.all.first??.message.contains("reject out of turn") ?? false, "\(ends.all)")
     }
 
     func testAnAppThatExitsWithoutAnswering() throws {

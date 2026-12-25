@@ -1310,9 +1310,11 @@
             "ca_downloaded",
             "ca_trusted",
             "redeemed",
+            "approved",
             "profile_fetched",
             "closed"
-          ]
+          ],
+          "description": "redeemed: waiting for the Approve in the setup window on the Mac; approved: the device is listed and its profile waits for it."
         },
         "wrong_codes": {
           "type": "integer",

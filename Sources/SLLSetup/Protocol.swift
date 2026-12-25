@@ -13,10 +13,14 @@
 //                                                  or {"type":"error","error":<code>,"message"} and exit 1
 //   {"type":"event","event":...} the steps    ──►
 //                                              ◄── {"type":"event","event":"cancel"} or "address", from the window
+//   {"type":"event","event":"redeemed",...}   ──►
+//                                              ◄── {"type":"event","event":"approve"} or "reject": once, and only
+//                                                  after "redeemed"; anything else out of turn ends the session
 //   EOF, or "closed"             the end      ──►
 //                                              ◄── {"type":"event","event":"closed","why"}, once, last; then it exits
 //
-// The code never crosses: the app sends only its SHA-256, and the device brings the code itself at redemption.
+// The code never crosses: the app sends only its SHA-256, and the device brings the code itself at redemption. Nothing
+// is issued for a redemption until the user approves it in the window (docs/DESIGN.md 6).
 
 import Foundation
 import SLLCore
@@ -292,9 +296,11 @@ public enum DaemonEvent: Codable, Equatable, Sendable {
     case caDownloaded
     /// The device's HTTPS probe succeeded: it trusts the CA.
     case caTrusted
-    /// The code was redeemed: a certificate was issued to `name` (typed on the device), a `model`, from `from`. The app
+    /// The code was redeemed by `name` (typed on the device), a `model`, from `from`. Nothing is issued yet: the window
+    /// asks the user to approve or reject it. `caFrom` holds the addresses that downloaded the CA profile during this
+    /// setup, at most `maxCAFrom`, in order: a redeemer not among them, or more than one, is worth a warning. The app
     /// drops the code.
-    case redeemed(name: String, model: String, from: IPv4Address)
+    case redeemed(name: String, model: String, from: IPv4Address, caFrom: [IPv4Address])
     /// The device downloaded its identity profile.
     case profileFetched
     /// The new certificate's first request, on `port`.
@@ -305,6 +311,8 @@ public enum DaemonEvent: Codable, Equatable, Sendable {
     case closed(why: String)
 
     public static let type = "event"
+    /// The most addresses `redeemed` names as having downloaded the CA profile.
+    public static let maxCAFrom = 8
 
     public var name: String {
         switch self {
@@ -318,7 +326,7 @@ public enum DaemonEvent: Codable, Equatable, Sendable {
         }
     }
 
-    static let keys = ["type", "event", "name", "model", "from", "port", "address", "why"]
+    static let keys = ["type", "event", "name", "model", "from", "ca_from", "port", "address", "why"]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.strictKeys(Self.keys, type: Self.type)
@@ -332,8 +340,12 @@ public enum DaemonEvent: Codable, Equatable, Sendable {
             try only()
             self = .caTrusted
         case "redeemed":
-            try only("name", "model", "from")
-            self = .redeemed(name: try c.decode("name"), model: try c.decode("model"), from: try c.decode("from"))
+            try only("name", "model", "from", "ca_from")
+            let caFrom: [IPv4Address] = try c.decode("ca_from")
+            try c.check(caFrom.count <= Self.maxCAFrom, "ca_from", "names more than \(Self.maxCAFrom) addresses")
+            try c.check(Set(caFrom).count == caFrom.count, "ca_from", "names an address twice")
+            self = .redeemed(
+                name: try c.decode("name"), model: try c.decode("model"), from: try c.decode("from"), caFrom: caFrom)
         case "profile-fetched":
             try only()
             self = .profileFetched
@@ -360,10 +372,11 @@ public enum DaemonEvent: Codable, Equatable, Sendable {
         try c.encode(name, "event")
         switch self {
         case .caDownloaded, .caTrusted, .profileFetched: break
-        case .redeemed(let name, let model, let from):
+        case .redeemed(let name, let model, let from, let caFrom):
             try c.encode(name, "name")
             try c.encode(model, "model")
             try c.encode(from, "from")
+            try c.encode(caFrom, "ca_from")
         case .enrolled(let port): try c.encode(port, "port")
         case .address(let a): try c.encode(a, "address")
         case .closed(let why): try c.encode(why, "why")
@@ -408,6 +421,12 @@ public enum AppEvent: Codable, Equatable, Sendable {
     case cancel
     /// The user picked another choice, before redemption: move the setup listener there. The code stays the same.
     case address(IPv4Address)
+    /// The user approved the redemption the daemon reported: the device may be listed and get its identity. Once, and
+    /// only after `redeemed`.
+    case approve
+    /// The user rejected the redemption: nothing is issued, and the setup closes. Once, and only after `redeemed`;
+    /// `closed` follows.
+    case reject
     /// The session is over, `why`; the app exits. Sent once, last.
     case closed(why: String)
 
@@ -417,9 +436,14 @@ public enum AppEvent: Codable, Equatable, Sendable {
         switch self {
         case .cancel: return "cancel"
         case .address: return "address"
+        case .approve: return "approve"
+        case .reject: return "reject"
         case .closed: return "closed"
         }
     }
+
+    /// The user's answer to a redemption: in turn only after `redeemed`, and only once.
+    public var isDecision: Bool { self == .approve || self == .reject }
 
     static let keys = ["type", "event", "address", "why"]
 
@@ -434,6 +458,12 @@ public enum AppEvent: Codable, Equatable, Sendable {
         case "address":
             try only("address")
             self = .address(try c.decode("address"))
+        case "approve":
+            try only()
+            self = .approve
+        case "reject":
+            try only()
+            self = .reject
         case "closed":
             try only("why")
             self = .closed(why: try c.decode("why"))
@@ -448,7 +478,7 @@ public enum AppEvent: Codable, Equatable, Sendable {
         try c.encode(Self.type, "type")
         try c.encode(name, "event")
         switch self {
-        case .cancel: break
+        case .cancel, .approve, .reject: break
         case .address(let a): try c.encode(a, "address")
         case .closed(let why): try c.encode(why, "why")
         }

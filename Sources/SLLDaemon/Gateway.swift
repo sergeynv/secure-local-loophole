@@ -796,7 +796,7 @@ public actor Gateway {
     public func shutdown() async {
         stopped = true
         closeSetup(.cancelled)
-        if let app = setupEvents.attach(nil) {
+        if let app = setupEvents.detach() {
             app.send(.closed(why: "the daemon stopped"))
             app.close()
         }

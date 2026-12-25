@@ -6,9 +6,11 @@
 //                      ─► EnrollmentSetup.start: the code's hash, the QR's address, every active CA ─► recompute: the
 //                         setup listener on <address>:9171, presenting the covering CA's certificate
 //   EnrollmentSetup's events ─► the log, and the app's window (CA downloaded, trusted, redeemed, profile, enrolled)
-//   redemption ─► DeviceEnroller: key, certificate (the device signer), PKCS#12, profile; the device list, memory
-//                 first, then devices.json
-//   the window ─► cancel, another address, closed
+//   redemption ─► the window asks Approve or Reject; nothing is issued yet
+//   Approve ─► DeviceEnroller: key, certificate (the device signer), PKCS#12, profile; the device list, memory first,
+//              then devices.json
+//   the window ─► cancel, another address, approve, reject, closed: only from the app whose window shows the open
+//                 setup; a replaced or refused app's events are ignored
 
 import Foundation
 import NIOConcurrencyHelpers
@@ -76,8 +78,9 @@ public struct LaunchedSetupApp: SetupAppService {
 
 // MARK: The device list's side of redemption
 
-/// SLLWeb's `EnrollmentIssuer`: what redeeming the code makes, and the device list updated. Runs off the event loop,
-/// on the setup's own thread; openssl is bounded by SpawnedTool's deadline, the setup's by its issuing timeout.
+/// SLLWeb's `EnrollmentIssuer`: what an approved redemption makes, and the device list updated. Runs off the event
+/// loop and the actor, on the setup's own thread; openssl is bounded by SpawnedTool's deadline, the setup's by its
+/// issuing timeout.
 struct DeviceEnroller: EnrollmentIssuer {
     let signer: DeviceSigner
     let devices: DeviceStore
@@ -120,9 +123,11 @@ struct DeviceEnroller: EnrollmentIssuer {
 /// hears of it, to close the setup listener.
 final class SetupEvents: SetupEventSink {
     let log: GatewayLog
-    private let app = NIOLockedValueBox<(any SetupAppHandle)?>(nil)
-    /// A device listed by the issuer whose profile the setup hasn't taken yet: if the setup closes first (cancelled,
-    /// or past its issuing time), that device can never get its key, and the daemon removes it.
+    /// The app whose window shows the open setup, and the serial its callbacks carry.
+    private let app = NIOLockedValueBox<(handle: any SetupAppHandle, serial: UInt64)?>(nil)
+    private let serials = NIOLockedValueBox<UInt64>(0)
+    /// A device listed by the issuer whose profile hasn't left the Mac: if the setup closes first (cancelled, past its
+    /// issuing time, or the profile never fetched), nobody can ever hold its key, and the daemon removes it.
     private let pending = NIOLockedValueBox<DeviceID?>(nil)
 
     func noteIssued(_ id: DeviceID) { pending.withLockedValue { $0 = id } }
@@ -140,16 +145,39 @@ final class SetupEvents: SetupEventSink {
 
     init(log: GatewayLog) { self.log = log }
 
-    /// The app whose window shows the open setup; returns the one it replaces.
-    @discardableResult
-    func attach(_ handle: (any SetupAppHandle)?) -> (any SetupAppHandle)? {
-        app.withLockedValue { a in
-            defer { a = handle }
-            return a
+    /// A serial for the next app's callbacks: only the attached app's are heard.
+    func nextSerial() -> UInt64 {
+        serials.withLockedValue { n in
+            n += 1
+            return n
         }
     }
 
-    var current: (any SetupAppHandle)? { app.withLockedValue { $0 } }
+    /// The app whose window shows the open setup, with its callbacks' serial; returns the one it replaces.
+    @discardableResult
+    func attach(_ handle: any SetupAppHandle, serial: UInt64) -> (any SetupAppHandle)? {
+        app.withLockedValue { a in
+            defer { a = (handle, serial) }
+            return a?.handle
+        }
+    }
+
+    /// No app shows the setup any more; returns the one that did.
+    @discardableResult
+    func detach() -> (any SetupAppHandle)? {
+        app.withLockedValue { a in
+            defer { a = nil }
+            return a?.handle
+        }
+    }
+
+    var current: (any SetupAppHandle)? { app.withLockedValue { $0?.handle } }
+
+    /// Whether `serial` is the attached app's: an event from any other (replaced, refused, or gone) is ignored.
+    func isCurrent(_ serial: UInt64) -> Bool { app.withLockedValue { $0?.serial == serial } }
+
+    /// The attached app's serial, for the tests.
+    var currentSerial: UInt64? { app.withLockedValue { $0?.serial } }
 
     func whenClosed(_ body: @escaping @Sendable (SetupCloseReason) -> Void) { onClosed.withLockedValue { $0 = body } }
 
@@ -162,11 +190,19 @@ final class SetupEvents: SetupEventSink {
         case .caTrusted:
             log.event("setup: the device trusts the CA")
             app?.send(.caTrusted)
-        case .redeemed(let name, let model, let from):
-            pending.withLockedValue { $0 = nil }
-            log.event("setup: the code redeemed by “\(name)” (\(model)) from \(from)")
-            if let address = try? IPv4Address(from) { app?.send(.redeemed(name: name, model: model, from: address)) }
+        case .redeemed(let name, let model, let from, let caFrom):
+            let odd = caFrom != [from]
+            log.event(
+                "setup: the code redeemed by “\(name)” (\(model)) from \(from), waiting for the window's Approve; "
+                    + (caFrom.isEmpty ? "no address downloaded the CA profile" : "the CA profile downloaded from "
+                        + caFrom.joined(separator: ", ")) + (odd ? " (the window warns)" : ""))
+            if let address = try? IPv4Address(from) {
+                let downloads = caFrom.compactMap { try? IPv4Address($0) }.prefix(DaemonEvent.maxCAFrom)
+                app?.send(.redeemed(name: name, model: model, from: address, caFrom: Array(downloads)))
+            }
         case .profileFetched:
+            // The key has left: the device is no longer an orphan if the setup closes.
+            pending.withLockedValue { $0 = nil }
             log.event("setup: the identity profile downloaded")
             app?.send(.profileFetched)
         case .firstSeen(let port):
@@ -175,7 +211,7 @@ final class SetupEvents: SetupEventSink {
         case .closed(let reason):
             log.event("setup closed (\(reason.rawValue))")
             // A replaced setup's window is closed by whoever replaced it.
-            if reason != .replaced, let app = attach(nil) {
+            if reason != .replaced, let app = detach() {
                 app.send(.closed(why: reason.rawValue))
                 app.close()
             }
@@ -248,10 +284,10 @@ extension Gateway {
 
     func tickSetup(now: Date) { enrollment?.setup.checkDeadlines() }
 
-    /// A device listed for a setup that closed before handing over its profile: removed, since it can't be used.
+    /// A device listed for a setup that closed before its profile left the Mac: removed, since nobody holds its key.
     func removeOrphan() {
         guard setupEvents.hasPending, !(enrollment?.setup.isOpen ?? false), let id = setupEvents.takePending() else { return }
-        env.log.event("device \(id) was listed for a setup that closed before its profile was made: removing it")
+        env.log.event("device \(id) was listed for a setup that closed before its profile was downloaded: removing it")
         _ = removeDevice(id: id)
     }
 
@@ -294,6 +330,10 @@ extension Gateway {
         guard !setupStarting else {
             return .failure(AdminRefusal(409, "busy", "a setup is starting already: answer the Touch ID dialog, or cancel it"))
         }
+        // One setup at a time: a second one would replace the first under its window's feet.
+        guard !enrollment.setup.isOpen else {
+            return .failure(AdminRefusal(409, "setup-open", "a setup is open already: finish it, or cancel it first"))
+        }
         let places = (plan ?? config.exposurePlan(interfaces: observations)).places.filter { cas[$0.ca]?.tls != nil }
         let place: Place
         if let address {
@@ -325,16 +365,18 @@ extension Gateway {
             return .failure(AdminRefusal(500, "internal", "the CA profiles can't be made: \(error)"))
         }
 
-        // Touch ID is the app's. The actor goes on serving meanwhile.
+        // Touch ID is the app's. The actor goes on serving meanwhile. The app's callbacks carry its serial: only the
+        // app attached below is heard, never one replaced or refused.
         setupStarting = true
         let app = env.setupApp
+        let serial = setupEvents.nextSerial()
         let started: Result<(any SetupAppHandle, Started), SetupAppError>
         do {
             started = try await DedicatedThread.run("the setup app", timeout: SetupAppLauncher.startTimeout + 30) {
                 app.start(
                     request,
-                    onEvent: { [weak self] event in Task { await self?.appEvent(event) } },
-                    onEnd: { [weak self] _ in Task { await self?.appEnded() } })
+                    onEvent: { [weak self] event in Task { await self?.appEvent(event, from: serial) } },
+                    onEnd: { [weak self] _ in Task { await self?.appEnded(from: serial) } })
             }
         } catch {
             started = .failure(SetupAppError(.timedOut, "\(error)"))
@@ -351,7 +393,7 @@ extension Gateway {
             return .failure(Self.refusal(e))
         }
         // The state may have moved on during Touch ID.
-        guard case .ready = health, self.enrollment?.setup === enrollment.setup,
+        guard case .ready = health, self.enrollment?.setup === enrollment.setup, !enrollment.setup.isOpen,
             (plan?.places ?? []).contains(where: { $0.address == answer.address }), context.covering(answer.address) != nil
         else {
             handle.send(.closed(why: "the Mac's networks changed during Touch ID"))
@@ -367,7 +409,7 @@ extension Gateway {
             return .failure(AdminRefusal(500, "internal", "the setup couldn't start: \(error)"))
         }
         // A setup still open was closed just now, as replaced: its window goes too.
-        if let old = setupEvents.attach(handle) {
+        if let old = setupEvents.attach(handle, serial: serial) {
             old.send(.closed(why: "replaced by a new setup"))
             old.close()
         }
@@ -400,12 +442,30 @@ extension Gateway {
 
     // MARK: The window
 
-    func appEvent(_ event: AppEvent) async {
+    /// One of the window's events, from the app whose callbacks carry `serial`. Only the app attached to the open setup
+    /// is heard: a replaced app closing its window, or a refused one's late event, changes nothing.
+    func appEvent(_ event: AppEvent, from serial: UInt64) async {
+        guard setupEvents.isCurrent(serial) else {
+            env.log.event("ignored the \(event.name) event of a setup window that no longer shows the setup")
+            return
+        }
         guard let setup = enrollment?.setup, setup.isOpen else { return }
         switch event {
         case .cancel:
             env.log.event("setup cancelled in its window")
             setup.cancel(.cancelled)
+        case .approve:
+            if setup.approve() {
+                env.log.event("setup: approved in its window: issuing the device's certificate")
+            } else {
+                env.log.warning("the setup's window approved, but no redemption is waiting for an answer")
+            }
+        case .reject:
+            if setup.reject() {
+                env.log.event("setup: rejected in its window: nothing issued")
+            } else {
+                env.log.warning("the setup's window rejected, but no redemption is waiting for an answer")
+            }
         case .closed:
             setup.cancel(.windowClosed)
         case .address(let a):
@@ -420,7 +480,11 @@ extension Gateway {
         await recompute()
     }
 
-    func appEnded() async {
+    func appEnded(from serial: UInt64) async {
+        guard setupEvents.isCurrent(serial) else {
+            env.log.event("ignored the end of a setup window that no longer shows the setup")
+            return
+        }
         guard let setup = enrollment?.setup, setup.isOpen else { return }
         env.log.event("the setup's window is gone")
         setup.cancel(.windowClosed)

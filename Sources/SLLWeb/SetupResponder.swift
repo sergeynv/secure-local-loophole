@@ -5,14 +5,18 @@
 //
 //   http    GET /setup/                     the setup page: the covering CA's name, ranges and fingerprint, the steps
 //           GET /setup/setup.js             the trust probe's script
-//           GET /setup/ca.mobileconfig      the covering CA's profile                          (event: ca-downloaded)
-//   https   GET /setup/probe                200 {"ca_sha256"}, CORS for the http page only      (event: ca-trusted)
+//           GET /setup/ca.mobileconfig      the covering CA's profile               (event: ca-downloaded; notes who)
+//   https   GET /setup/probe                200 {"ca_sha256"}, CORS for the http page only
+//           any request                     from an address that downloaded the CA profile:   (event: ca-trusted)
 //           GET /enroll/                    the enroll page, with its CSRF token and the other CAs
 //           GET /enroll/enroll.js           its script
 //           GET /enroll/ca/<n>.mobileconfig a CA's profile, under the CA the device already trusts
-//           POST /enroll/redeem             {code, name, model} ─► {ticket, profile, status, profile_name, device} or {error}
-//           GET /enroll/profile?t=          the identity profile, once, to the address that redeemed; 410 after
-//           GET /enroll/status?t=           {fetched, installed}
+//           POST /enroll/redeem             {code, name, model} ─► {ticket, profile, status, profile_name} or {error};
+//                                           nothing issued yet: the Mac's setup window asks Approve or Reject
+//           GET /enroll/profile?t=          the identity profile, once, to the address that redeemed, once approved;
+//                                           409 before, 410 after
+//           GET /enroll/status?t=           {approved, ready, fetched, installed}; 410 {"error":"rejected"} or
+//                                           {"error":"not_approved"} when the Mac said no or didn't answer
 //   both    anything else                   404
 //
 // The engine has checked the Host and the target, and the certificate if one was presented (the setup listener asks
@@ -59,7 +63,7 @@ public struct SetupResponder: LocalResponder {
             return eventLoop.makeSucceededFuture(page(.notFound, title: "No setup is running", Pages.noSetup, nil))
         }
         if request.isTLS {
-            setup.noteTrusted()
+            setup.noteTrusted(from: request.remoteIP ?? "?")
             // The new certificate, back on this listener: a sign-in like any other.
             if request.device != nil, let fingerprint = request.client.fingerprint,
                 let sha = try? SHA256Fingerprint(bytes: fingerprint.bytes)
@@ -83,14 +87,12 @@ public struct SetupResponder: LocalResponder {
         if let closed = view.closed { return closedPage(request, closed, view) }
         switch target.path {
         case "/setup/":
-            guard view.stage != .redeemed, view.stage != .profileFetched else {
-                return page(.gone, title: "This code has been used", Pages.used, view)
-            }
+            guard !view.redeemed else { return page(.gone, title: "This code has been used", Pages.used, view) }
             return setupPage(request, view)
         case "/setup/setup.js":
             return Reply.script(assets.setupScript)
         default:
-            if request.head.method == .GET { setup.noteCADownloaded() }
+            if request.head.method == .GET { setup.noteCADownloaded(from: request.remoteIP ?? "?") }
             return Reply.profile(view.ca.profile, filename: "sll-ca-\(view.ca.number).mobileconfig")
         }
     }
@@ -144,10 +146,12 @@ public struct SetupResponder: LocalResponder {
         case "/enroll/status":
             guard request.isGetOrHead else { return done(Reply.methodNotAllowed("GET, HEAD")) }
             guard Self.sameOriginOrUnmarked(request) else { return done(Reply.error(.forbidden, "origin")) }
-            guard let ticket = target.query["t"], let status = setup.ticketStatus(ticket) else {
-                return done(Reply.error(.notFound, "closed"))
+            switch setup.ticketStatus(target.query["t"] ?? "") {
+            case .status(let status): return done(Reply.json(.ok, status))
+            case .ended(.rejected): return done(Reply.error(.gone, "rejected"))
+            case .ended(.notApproved): return done(Reply.error(.gone, "not_approved"))
+            case .ended, .unknown: return done(Reply.error(.notFound, "closed"))
             }
-            return done(Reply.json(.ok, status))
         default:
             if let number = Self.caNumber(inPath: target.path), let ca = view.context.ca(number: number) {
                 guard request.isGetOrHead else { return done(Reply.methodNotAllowed("GET, HEAD")) }
@@ -239,15 +243,13 @@ public struct SetupResponder: LocalResponder {
     }
 
     private struct Redeemed: Encodable {
-        struct Device: Encodable { let id: String; let name: String }
         let ticket: String
         let profile: String
         let status: String
         let profileName: String
-        let device: Device
 
         enum CodingKeys: String, CodingKey {
-            case ticket, profile, status, device
+            case ticket, profile, status
             case profileName = "profile_name"
         }
     }
@@ -271,19 +273,17 @@ public struct SetupResponder: LocalResponder {
         let attempt = EnrollmentSetup.RedeemAttempt(
             code: body.code, name: name, model: model, from: request.remoteIP ?? "?",
             replaces: oldIdentity(request, view)?.id)
-        return setup.redeem(attempt, on: eventLoop).map { outcome in
-            switch outcome {
-            case .issued(let issued):
-                let query = "?t=\(issued.ticket)"
-                return Reply.json(.ok, Redeemed(
-                    ticket: issued.ticket, profile: "/enroll/profile" + query, status: "/enroll/status" + query,
-                    profileName: issued.profileName, device: .init(id: issued.deviceID, name: issued.name)))
-            case .refused(let refusal):
-                switch refusal {
-                case .busy: return Reply.error(.tooManyRequests, refusal.rawValue)
-                case .failed: return Reply.error(.internalServerError, refusal.rawValue)
-                case .wrong, .used, .expired, .closed: return Reply.error(.forbidden, refusal.rawValue)
-                }
+        switch setup.redeem(attempt) {
+        case .redeemed(let redeemed):
+            let query = "?t=\(redeemed.ticket)"
+            return eventLoop.makeSucceededFuture(Reply.json(.ok, Redeemed(
+                ticket: redeemed.ticket, profile: "/enroll/profile" + query, status: "/enroll/status" + query,
+                profileName: redeemed.profileName)))
+        case .refused(let refusal):
+            switch refusal {
+            case .busy: return refuse(.tooManyRequests, refusal.rawValue)
+            case .failed: return refuse(.internalServerError, refusal.rawValue)
+            case .wrong, .used, .expired, .closed: return refuse(.forbidden, refusal.rawValue)
             }
         }
     }
@@ -320,6 +320,8 @@ public struct SetupResponder: LocalResponder {
         switch setup.takeProfile(ticket: target.query["t"] ?? "", from: request.remoteIP ?? "?") {
         case .profile(let data):
             return Reply.profile(data, filename: "sll-device.mobileconfig")
+        case .notReady:
+            return page(.conflict, title: "Not approved yet", Pages.notReady, view)
         case .gone:
             return page(.gone, title: "Already downloaded", Pages.profileGone, view)
         case .closed:
@@ -343,6 +345,8 @@ public struct SetupResponder: LocalResponder {
         case .networkUntrusted: return page(.gone, title: ended, Pages.networkUntrusted, view)
         case .casChanged: return page(.gone, title: ended, Pages.casChanged, view)
         case .enrollmentFailed: return page(.gone, title: ended, Pages.failed, view)
+        case .rejected: return page(.gone, title: ended, Pages.rejected, view)
+        case .notApproved: return page(.gone, title: ended, Pages.notApproved, view)
         case .cancelled, .windowClosed, .replaced: return page(.gone, title: ended, Pages.cancelled, view)
         case .profileNotFetched, .noSignIn: return page(.gone, title: ended, Pages.timedOut, view)
         }
@@ -370,9 +374,17 @@ enum Pages {
     static let casChanged: Markup = "<p>The Mac's certificate authorities changed, so the setup closed.</p>" + startOnMac
     static let failed: Markup = "<p>Something went wrong on the Mac.</p>" + startOnMac
     static let closed: Markup = "<p>This setup was closed on the Mac, or it timed out.</p>" + startOnMac
+    static let rejected: Markup = "<p>The Mac rejected this device, so the setup closed.</p>" + startOnMac
+    static let notApproved: Markup = "<p>Nobody approved this device on the Mac within 5 minutes, so the setup closed.</p>"
+        + startOnMac
+    static let notReady: Markup = """
+        <p>This device's certificate isn't ready: approve the device in the setup window on the Mac first.</p>\
+        <p>Then go back to the setup page on this device and tap Download.</p>
+        """
     static let used: Markup = """
         <p>This setup's code has already been used.</p>\
-        <p>If that wasn't you, remove the device on the Mac: <b>localhost:9171</b> › Devices › Remove.</p>
+        <p>If that wasn't you, choose Reject in the setup window on the Mac. If it was approved already, remove the \
+        device there: <b>localhost:9171</b> › Devices › Remove.</p>
         """
     static let profileGone: Markup = """
         <p>This device's certificate was already downloaded. It can be downloaded only once.</p>\

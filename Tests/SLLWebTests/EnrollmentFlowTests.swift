@@ -65,29 +65,43 @@ final class EnrollmentFlowTests: XCTestCase {
         XCTAssertTrue(enroll.header("content-security-policy")?.contains("connect-src 'self'") ?? false)
         XCTAssertTrue(enroll.text.contains(#"<span id="profileName">Example MacBook Pro, SLL device (…)</span>"#))
 
-        // Redemption: the issuer called once, with the cleaned name and the model.
+        // Redemption: the code checked, a ticket, the cleaned name; nothing issued until the Mac approves.
         let redeemed = try XCTUnwrap(h.redeem(on: secure, name: "Office's iPad <b>"))
         XCTAssertEqual(redeemed.status, 200, redeemed.text)
         let json = try XCTUnwrap(redeemed.json)
         let ticket = try XCTUnwrap(json["ticket"] as? String)
+        XCTAssertEqual(Set(json.keys), ["ticket", "profile", "status", "profile_name"])
         XCTAssertEqual(json["profile"] as? String, "/enroll/profile?t=\(ticket)")
         XCTAssertEqual(json["status"] as? String, "/enroll/status?t=\(ticket)")
-        XCTAssertEqual(json["profile_name"] as? String, "Example MacBook Pro, SLL device (Offices iPad b)")
-        let device = try XCTUnwrap(json["device"] as? [String: Any])
-        XCTAssertEqual(device["name"] as? String, "Offices iPad b", "cleaned to [A-Za-z0-9 ._-]")
+        XCTAssertEqual(json["profile_name"] as? String, "Example MacBook Pro, SLL device (Offices iPad b)", "cleaned")
+        XCTAssertEqual(h.issuer.contents.requests, [], "nothing issued before the Mac approves")
+        XCTAssertEqual(h.setup.progress?.stage, .redeemed)
+        XCTAssertNil(h.setup.progress?.device)
+        XCTAssertEqual(h.setup.progress?.redeemedBy, .init(name: "Offices iPad b", model: "iPad", from: MacFixture.device))
+        progresses.append(h.setup.progress)
+
+        // Waiting for the setup window: the status says so, and the profile isn't there.
+        var status = secure.get("/enroll/status?t=\(ticket)", headers: ["Sec-Fetch-Site: same-origin"])
+        XCTAssertEqual(status?.json as? NSDictionary, ["approved": false, "ready": false, "fetched": false, "installed": false])
+        let early = try XCTUnwrap(secure.get("/enroll/profile?t=\(ticket)", headers: ["Sec-Fetch-Site: same-origin"]))
+        XCTAssertEqual(early.status, 409)
+        XCTAssertTrue(early.text.contains("approve the device in the setup window on the Mac first"), early.text)
+
+        // The window's Approve: the issuer called once, with the cleaned name and the model.
+        XCTAssertTrue(h.setup.approve())
+        XCTAssertFalse(h.setup.approve(), "once")
+        XCTAssertFalse(h.setup.reject(), "answered already")
         XCTAssertEqual(h.issuer.contents.requests, [
             EnrollmentRequest(name: "Offices iPad b", model: "iPad", from: MacFixture.device, replaces: nil),
         ])
         let enrolled = try XCTUnwrap(h.issuer.contents.enrolled.first)
-        XCTAssertEqual(device["id"] as? String, enrolled.deviceID.rawValue)
-        XCTAssertEqual(h.setup.progress?.stage, .redeemed)
+        XCTAssertEqual(enrolled.name, "Offices iPad b", "cleaned to [A-Za-z0-9 ._-]")
+        XCTAssertEqual(h.setup.progress?.stage, .approved)
         XCTAssertEqual(h.setup.progress?.device, enrolled.deviceID.rawValue)
-        XCTAssertEqual(h.setup.progress?.redeemedBy, .init(name: "Offices iPad b", model: "iPad", from: MacFixture.device))
         progresses.append(h.setup.progress)
 
-        let status = secure.get("/enroll/status?t=\(ticket)", headers: ["Sec-Fetch-Site: same-origin"])
-        XCTAssertEqual(status?.json?["fetched"] as? Bool, false)
-        XCTAssertEqual(status?.json?["installed"] as? Bool, false)
+        status = secure.get("/enroll/status?t=\(ticket)", headers: ["Sec-Fetch-Site: same-origin"])
+        XCTAssertEqual(status?.json as? NSDictionary, ["approved": true, "ready": true, "fetched": false, "installed": false])
 
         // The identity profile, once.
         let download = try XCTUnwrap(secure.get("/enroll/profile?t=\(ticket)", headers: ["Sec-Fetch-Site: same-origin"]))
@@ -136,7 +150,8 @@ final class EnrollmentFlowTests: XCTestCase {
         XCTAssertTrue(done.text.contains("This device is set up."))
 
         XCTAssertEqual(h.events.all, [
-            .caDownloaded, .caTrusted, .redeemed(name: "Offices iPad b", model: "iPad", from: MacFixture.device),
+            .caDownloaded, .caTrusted,
+            .redeemed(name: "Offices iPad b", model: "iPad", from: MacFixture.device, caFrom: [MacFixture.device]),
             .profileFetched, .firstSeen(port: 8443), .closed(.enrolled),
         ])
         XCTAssertEqual(h.issuer.contents.requests.count, 1)
@@ -209,6 +224,7 @@ final class EnrollmentFlowTests: XCTestCase {
         let h = try WebHarness()
         XCTAssertEqual(try h.connect(tls: false).get("/setup/probe")?.status, 404, "never over plain http")
         XCTAssertEqual(h.events.all, [])
+        XCTAssertEqual(try h.connect(tls: false).get("/setup/ca.mobileconfig")?.status, 200)
         let c = try h.connect()
         let probe = try XCTUnwrap(c.get("/setup/probe", headers: ["Origin: http://10.20.30.15:9171"]))
         XCTAssertEqual(probe.status, 200)
@@ -218,7 +234,7 @@ final class EnrollmentFlowTests: XCTestCase {
         XCTAssertNil(probe.header("access-control-allow-credentials"))
         XCTAssertNil(probe.header("cross-origin-resource-policy"), "the http page reads it")
         XCTAssertEqual(h.setup.progress?.stage, .caTrusted)
-        XCTAssertEqual(h.events.all, [.caTrusted])
+        XCTAssertEqual(h.events.all, [.caDownloaded, .caTrusted])
         // A foreign origin gets the same fixed header, which names only the http page: the browser refuses it.
         let foreign = try XCTUnwrap(c.get("/setup/probe", headers: ["Origin: https://elsewhere.example"]))
         XCTAssertEqual(foreign.header("access-control-allow-origin"), "http://10.20.30.15:9171")
@@ -250,10 +266,11 @@ final class EnrollmentFlowTests: XCTestCase {
         let second = try XCTUnwrap(h.redeem(on: try h.connect(from: "10.20.30.99")))
         XCTAssertEqual(second.status, 403)
         XCTAssertEqual(second.json?["error"] as? String, "used")
-        XCTAssertEqual(h.issuer.contents.requests.count, 1)
+        XCTAssertTrue(h.issuer.contents.requests.isEmpty, "nothing issued before the Mac approves")
         let page = try XCTUnwrap(try h.connect(tls: false).get("/setup/"))
         XCTAssertEqual(page.status, 410)
         XCTAssertTrue(page.text.contains("already been used"))
+        XCTAssertTrue(page.text.contains("choose Reject in the setup window on the Mac"))
         XCTAssertTrue(page.text.contains("Devices › Remove"))
     }
 
@@ -286,7 +303,7 @@ final class EnrollmentFlowTests: XCTestCase {
         XCTAssertEqual(answers, ["wrong", "wrong", "wrong", "wrong", "wrong"])
         XCTAssertEqual(h.setup.progress?.closed, .tooManyWrongCodes)
         XCTAssertEqual(h.setup.progress?.wrongCodes, 5)
-        XCTAssertEqual(h.events.all, [.caTrusted, .closed(.tooManyWrongCodes)])
+        XCTAssertEqual(h.events.all, [.closed(.tooManyWrongCodes)], "no CA download from them, so no trust tick")
         // The right code is no use now.
         let late = try XCTUnwrap(h.redeem(on: try h.connect(from: "10.20.30.200")))
         XCTAssertEqual(late.json?["error"] as? String, "closed")
@@ -307,7 +324,7 @@ final class EnrollmentFlowTests: XCTestCase {
         XCTAssertEqual(busy.status, 429)
         XCTAssertEqual(busy.json?["error"] as? String, "busy")
         XCTAssertEqual(h.setup.progress?.wrongCodes, 3, "a refused attempt never compares a code")
-        XCTAssertEqual(h.setup.progress?.stage, .caTrusted, "the right code, refused unseen: still unredeemed")
+        XCTAssertEqual(h.setup.progress?.stage, .open, "the right code, refused unseen: still unredeemed")
         // Another source isn't held up; the first one is again after the window.
         XCTAssertEqual(h.redeem(on: try h.connect(from: "10.20.30.41"), code: "x")?.json?["error"] as? String, "wrong")
         h.clock.advance(limits.attemptWindow + 1)
@@ -343,7 +360,7 @@ final class EnrollmentFlowTests: XCTestCase {
             XCTAssertEqual(r.json?["error"] as? String, error, what)
         }
         XCTAssertEqual(h.setup.progress?.wrongCodes, 0)
-        XCTAssertEqual(h.setup.progress?.stage, .caTrusted)
+        XCTAssertEqual(h.setup.progress?.stage, .open)
         XCTAssertTrue(h.issuer.contents.requests.isEmpty)
         // The same request, as the page sends it, goes through; JSON with a charset is still JSON.
         let page = ["Content-Type: application/json; charset=utf-8", "X-SLL-CSRF: \(token)", "Origin: \(origin)",
@@ -386,8 +403,10 @@ final class EnrollmentFlowTests: XCTestCase {
         let h = try WebHarness()
         let ticket = try XCTUnwrap(h.redeem(on: try h.connect())?.json?["ticket"] as? String)
         let other = try h.connect(from: "10.20.30.99")
+        XCTAssertEqual(other.get("/enroll/profile?t=\(ticket)")?.status, 404, "before approval too")
+        XCTAssertTrue(h.setup.approve())
         XCTAssertEqual(other.get("/enroll/profile?t=\(ticket)")?.status, 404)
-        XCTAssertEqual(h.setup.progress?.stage, .redeemed, "not spent by the wrong address")
+        XCTAssertEqual(h.setup.progress?.stage, .approved, "not spent by the wrong address")
         XCTAssertEqual(try h.connect().get("/enroll/profile?t=\(ticket)")?.status, 200)
     }
 
@@ -395,6 +414,7 @@ final class EnrollmentFlowTests: XCTestCase {
         let h = try WebHarness()
         let c = try h.connect()
         let ticket = try XCTUnwrap(h.redeem(on: c)?.json?["ticket"] as? String)
+        XCTAssertTrue(h.setup.approve())
         XCTAssertEqual(c.get("/enroll/profile?t=\(Token.random())")?.status, 404)
         XCTAssertEqual(c.get("/enroll/profile")?.status, 404)
         XCTAssertEqual(c.get("/enroll/profile?t=\(ticket)&t=\(ticket)")?.status, 404, "a repeated key is ambiguous")
@@ -407,7 +427,7 @@ final class EnrollmentFlowTests: XCTestCase {
         XCTAssertEqual(c.get("/enroll/profile?t=\(ticket)", headers: ["Sec-Fetch-Site: cross-site"])?.status, 403)
         XCTAssertEqual(c.get("/enroll/status?t=\(Token.random())")?.status, 404)
         XCTAssertEqual(c.get("/enroll/status?t=\(ticket)", headers: ["Sec-Fetch-Site: cross-site"])?.status, 403)
-        XCTAssertEqual(h.setup.progress?.stage, .redeemed, "nothing spent yet")
+        XCTAssertEqual(h.setup.progress?.stage, .approved, "nothing spent yet")
         XCTAssertEqual(c.get("/enroll/profile?t=\(ticket)", headers: ["Sec-Fetch-Site: same-origin"])?.status, 200)
         let gone = try XCTUnwrap(c.get("/enroll/profile?t=\(ticket)"))
         XCTAssertEqual(gone.status, 410)
@@ -419,7 +439,9 @@ final class EnrollmentFlowTests: XCTestCase {
         let h = try WebHarness()
         let c = try h.connect()
         let ticket = try XCTUnwrap(h.redeem(on: c)?.json?["ticket"] as? String)
-        XCTAssertEqual(h.setup.nextDeadline, h.clock.now.addingTimeInterval(600))
+        h.clock.advance(120)
+        XCTAssertTrue(h.setup.approve())
+        XCTAssertEqual(h.setup.nextDeadline, h.clock.now.addingTimeInterval(600), "10 minutes from the approval")
         h.clock.advance(600)
         let r = try XCTUnwrap(c.get("/enroll/profile?t=\(ticket)"))
         XCTAssertEqual(r.status, 410)
@@ -431,6 +453,7 @@ final class EnrollmentFlowTests: XCTestCase {
         let h = try WebHarness()
         let c = try h.connect()
         let ticket = try XCTUnwrap(h.redeem(on: c)?.json?["ticket"] as? String)
+        XCTAssertTrue(h.setup.approve())
         XCTAssertEqual(c.get("/enroll/profile?t=\(ticket)")?.status, 200)
         h.clock.advance(h.setup.limits.signInWait)
         h.setup.checkDeadlines()
@@ -443,29 +466,32 @@ final class EnrollmentFlowTests: XCTestCase {
         let h = try WebHarness()
         let r = try XCTUnwrap(h.redeem(on: try h.connect(), name: "  ☃️ ", model: "iPhone"))
         XCTAssertEqual(r.status, 200)
-        XCTAssertEqual((r.json?["device"] as? [String: Any])?["name"] as? String, "iPhone")
+        XCTAssertEqual(r.json?["profile_name"] as? String, "Example MacBook Pro, SLL device (iPhone)")
+        XCTAssertEqual(h.events.all.last, .redeemed(name: "iPhone", model: "iPhone", from: MacFixture.device, caFrom: []))
+        XCTAssertTrue(h.setup.approve())
         XCTAssertEqual(h.issuer.contents.requests, [
             EnrollmentRequest(name: "iPhone", model: "iPhone", from: MacFixture.device, replaces: nil),
         ])
-        XCTAssertEqual(h.events.all.last, .redeemed(name: "iPhone", model: "iPhone", from: MacFixture.device))
 
         let other = try WebHarness()
         XCTAssertEqual(other.redeem(on: try other.connect(), model: "Mac")?.status, 400, "only iPad and iPhone")
         XCTAssertTrue(other.issuer.contents.requests.isEmpty)
         let long = String(repeating: "n", count: 60)
         XCTAssertEqual(other.redeem(on: try other.connect(), name: long)?.status, 200)
+        XCTAssertTrue(other.setup.approve())
         XCTAssertEqual(other.issuer.contents.requests.first?.name, String(repeating: "n", count: 40))
     }
 
     func testAThrowingIssuerClosesTheSetupAsEnrollmentFailed() throws {
         let h = try WebHarness()
         h.issuer.change { $0.fail = true }
-        let r = try XCTUnwrap(h.redeem(on: try h.connect()))
-        XCTAssertEqual(r.status, 500)
-        XCTAssertEqual(r.json?["error"] as? String, "failed")
+        let c = try h.connect()
+        let ticket = try XCTUnwrap(h.redeem(on: c)?.json?["ticket"] as? String, "the code is good")
+        XCTAssertTrue(h.setup.approve())
         XCTAssertEqual(h.setup.progress?.closed, .enrollmentFailed)
         XCTAssertEqual(h.events.all.last, .closed(.enrollmentFailed))
-        XCTAssertFalse(h.events.all.contains { if case .redeemed = $0 { return true } else { return false } })
+        XCTAssertEqual(c.get("/enroll/status?t=\(ticket)")?.json?["error"] as? String, "closed")
+        XCTAssertEqual(c.get("/enroll/profile?t=\(ticket)")?.status, 410)
         h.issuer.change { $0.fail = false }
         XCTAssertEqual(h.redeem(on: try h.connect(from: "10.20.30.99"))?.json?["error"] as? String, "closed", "single use")
         XCTAssertEqual(h.issuer.contents.requests.count, 1)
@@ -481,14 +507,105 @@ final class EnrollmentFlowTests: XCTestCase {
         let setup = EnrollmentSetup(issuer: h.issuer, events: h.events, now: { clock.now }, offload: { later.append($0) })
         let code = EnrollmentCode.random()
         try setup.start(codeSHA256: code.sha256, address: MacFixture.wifi, context: h.context)
-        let future = setup.redeem(
-            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil), on: h.loop)
+        guard case .redeemed(let redeemed) = setup.redeem(
+            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil))
+        else { return XCTFail("redeemed") }
+        XCTAssertTrue(setup.approve())
         setup.cancel()
         later.drain()
-        XCTAssertEqual(try future.wait(), .refused(.closed))
         XCTAssertEqual(h.issuer.contents.requests.count, 1)
-        XCTAssertEqual(h.events.all, [.closed(.cancelled)], "no redeemed event")
+        XCTAssertEqual(h.events.all, [
+            .redeemed(name: "My iPad", model: "iPad", from: MacFixture.device, caFrom: []), .closed(.cancelled),
+        ])
         XCTAssertNil(setup.progress?.device)
+        XCTAssertEqual(setup.takeProfile(ticket: redeemed.ticket, from: MacFixture.device), .closed)
+    }
+
+    // MARK: The Mac's approval (docs/DESIGN.md 6)
+
+    /// A stolen code gets nothing on its own: the redemption waits for the setup window, and Reject issues nothing.
+    func testARejectedRedemptionIssuesNothing() throws {
+        let h = try WebHarness()
+        let thief = try h.connect(from: "10.20.30.66")
+        let ticket = try XCTUnwrap(h.redeem(on: thief, name: "Not mine")?.json?["ticket"] as? String)
+        XCTAssertEqual(h.events.all, [.redeemed(name: "Not mine", model: "iPad", from: "10.20.30.66", caFrom: [])])
+        XCTAssertEqual(thief.get("/enroll/profile?t=\(ticket)")?.status, 409)
+        XCTAssertTrue(h.setup.reject())
+        XCTAssertFalse(h.setup.approve(), "too late")
+        XCTAssertFalse(h.setup.reject(), "once")
+        XCTAssertEqual(h.setup.progress?.closed, .rejected)
+        XCTAssertNil(h.setup.address, "the setup listener closes")
+        XCTAssertTrue(h.issuer.contents.requests.isEmpty, "never listed, never issued")
+        let status = try XCTUnwrap(thief.get("/enroll/status?t=\(ticket)"))
+        XCTAssertEqual(status.status, 410)
+        XCTAssertEqual(status.json?["error"] as? String, "rejected")
+        let profile = try XCTUnwrap(thief.get("/enroll/profile?t=\(ticket)"))
+        XCTAssertEqual(profile.status, 410)
+        XCTAssertTrue(profile.text.contains("This setup was closed on the Mac"), profile.text)
+        // The real device, with the real code, is told the code was used: the user starts again.
+        XCTAssertEqual(h.redeem(on: try h.connect())?.json?["error"] as? String, "closed")
+        XCTAssertEqual(h.events.all.last, .closed(.rejected))
+    }
+
+    func testNoAnswerWithinFiveMinutesClosesTheSetupAsNotApproved() throws {
+        let h = try WebHarness()
+        let c = try h.connect()
+        h.clock.advance(100)
+        let ticket = try XCTUnwrap(h.redeem(on: c)?.json?["ticket"] as? String)
+        XCTAssertEqual(h.setup.nextDeadline, h.clock.now.addingTimeInterval(300), "5 minutes to approve")
+        h.clock.advance(299)
+        XCTAssertEqual(c.get("/enroll/status?t=\(ticket)")?.json?["approved"] as? Bool, false)
+        h.clock.advance(1)
+        let status = try XCTUnwrap(c.get("/enroll/status?t=\(ticket)"))
+        XCTAssertEqual(status.status, 410)
+        XCTAssertEqual(status.json?["error"] as? String, "not_approved")
+        XCTAssertEqual(h.setup.progress?.closed, .notApproved)
+        XCTAssertFalse(h.setup.approve(), "too late")
+        XCTAssertTrue(h.issuer.contents.requests.isEmpty)
+        // Past the code's 10 minutes, the redeemed setup's own clock is what counts.
+        XCTAssertEqual(h.events.all.last, .closed(.notApproved))
+    }
+
+    // MARK: Progress per address (review L9)
+
+    /// Anyone on the network can make an https request, trusting nothing: only an address that downloaded the CA
+    /// profile ticks "trusted". Every address that downloads it is noted, for the setup window's warning.
+    func testTheTrustTickAndTheRedemptionNameTheAddressesThatDownloadedTheCAProfile() throws {
+        let h = try WebHarness()
+        XCTAssertEqual(try h.connect(from: "10.20.30.66").get("/setup/probe")?.status, 200)
+        XCTAssertEqual(h.setup.progress?.stage, .open, "an https request alone ticks nothing")
+        XCTAssertEqual(try h.connect(tls: false).get("/setup/ca.mobileconfig")?.status, 200)
+        XCTAssertEqual(h.setup.progress?.stage, .caDownloaded)
+        XCTAssertEqual(try h.connect(from: "10.20.30.66").get("/setup/probe")?.status, 200)
+        XCTAssertEqual(h.setup.progress?.stage, .caDownloaded, "not the address that downloaded the profile")
+        XCTAssertEqual(try h.connect().get("/setup/probe")?.status, 200)
+        XCTAssertEqual(h.setup.progress?.stage, .caTrusted)
+        XCTAssertEqual(h.events.all, [.caDownloaded, .caTrusted])
+
+        // More downloads are noted, the first 8 addresses only, and a HEAD isn't a download.
+        _ = try h.connect(tls: false, from: "10.20.30.66").request("HEAD /setup/ca.mobileconfig HTTP/1.1\r\nHost: 10.20.30.15:9171\r\n\r\n")
+        for i in 0..<10 {
+            XCTAssertEqual(try h.connect(tls: false, from: "10.20.31.\(i)").get("/setup/ca.mobileconfig")?.status, 200)
+        }
+        XCTAssertEqual(h.redeem(on: try h.connect(from: "10.20.30.66"))?.status, 200)
+        XCTAssertEqual(h.events.all.last, .redeemed(
+            name: "My iPad", model: "iPad", from: "10.20.30.66",
+            caFrom: [MacFixture.device] + (0..<7).map { "10.20.31.\($0)" }))
+        XCTAssertEqual(h.events.all.filter { $0 == .caDownloaded }.count, 1, "the first download ticks, once")
+    }
+
+    func testMovingUnderAnotherCAForgetsTheOtherCAsDownloads() throws {
+        let h = try WebHarness()
+        XCTAssertEqual(try h.connect(tls: false).get("/setup/ca.mobileconfig")?.status, 200)
+        XCTAssertTrue(h.setup.move(to: MacFixture.ethernet), "the same CA")
+        XCTAssertEqual(try h.connect(local: MacFixture.ethernet).get("/setup/probe")?.status, 200)
+        XCTAssertEqual(h.setup.progress?.stage, .caTrusted, "CA 1's download still counts under CA 1")
+        XCTAssertTrue(h.setup.move(to: MacFixture.office))
+        XCTAssertEqual(h.setup.progress?.stage, .open)
+        XCTAssertEqual(try h.connect(local: MacFixture.office).get("/setup/probe")?.status, 200)
+        XCTAssertEqual(h.setup.progress?.stage, .open, "CA 1's download isn't CA 2's")
+        XCTAssertEqual(h.redeem(on: try h.connect(local: MacFixture.office))?.status, 200)
+        XCTAssertEqual(h.events.all.last, .redeemed(name: "My iPad", model: "iPad", from: MacFixture.device, caFrom: []))
     }
 
     // MARK: Closes
@@ -505,6 +622,8 @@ final class EnrollmentFlowTests: XCTestCase {
             (.noSignIn, "timed out"),
             (.tooManyWrongCodes, "Too many wrong codes"),
             (.enrollmentFailed, "Something went wrong"),
+            (.rejected, "The Mac rejected this device"),
+            (.notApproved, "Nobody approved this device on the Mac within 5 minutes"),
         ]
         for (reason, text) in cases {
             let h = try WebHarness()
@@ -631,6 +750,7 @@ final class EnrollmentFlowTests: XCTestCase {
         let h = try WebHarness()
         // A first enrollment, then a second setup for the same device.
         XCTAssertEqual(h.redeem(on: try h.connect(), name: "My iPad")?.status, 200)
+        XCTAssertTrue(h.setup.approve())
         let first = try XCTUnwrap(h.issuer.contents.enrolled.first)
         let old = try XCTUnwrap(h.issuer.contents.identities[first.deviceID.rawValue])
         try h.startSetup()
@@ -644,6 +764,7 @@ final class EnrollmentFlowTests: XCTestCase {
         XCTAssertTrue(page.text.contains("VPN &amp; Device Management › Example MacBook Pro, SLL device (My iPad)</span>"))
 
         XCTAssertEqual(h.redeem(on: c, name: "My iPad 2")?.status, 200)
+        XCTAssertTrue(h.setup.approve())
         XCTAssertEqual(h.issuer.contents.requests.last?.replaces, first.deviceID.rawValue, "the daemon learns which")
 
         // A certificate from this Mac's signer that the device list doesn't know still gets the card, without a name.
@@ -654,6 +775,8 @@ final class EnrollmentFlowTests: XCTestCase {
         XCTAssertFalse(unnamed.text.contains("(as "))
         XCTAssertTrue(unnamed.text.contains("Example MacBook Pro, SLL device (…)"))
         XCTAssertEqual(h.redeem(on: loose)?.status, 200)
+        XCTAssertTrue(h.setup.approve())
+        XCTAssertEqual(h.issuer.contents.requests.count, 3)
         XCTAssertNil(h.issuer.contents.requests.last?.replaces)
     }
 
@@ -661,6 +784,7 @@ final class EnrollmentFlowTests: XCTestCase {
         let h = try WebHarness()
         let c = try h.connect()
         let ticket = try XCTUnwrap(h.redeem(on: c)?.json?["ticket"] as? String)
+        XCTAssertTrue(h.setup.approve())
         XCTAssertEqual(c.get("/enroll/profile?t=\(ticket)")?.status, 200)
         let enrolled = try XCTUnwrap(h.issuer.contents.enrolled.first)
         let identity = try XCTUnwrap(h.issuer.contents.identities[enrolled.deviceID.rawValue])
@@ -688,6 +812,8 @@ final class EnrollmentFlowTests: XCTestCase {
         }
         responses.append(("redeem", h.redeem(on: secure, code: "wrong")))
         let ticket = try XCTUnwrap(h.redeem(on: secure)?.json?["ticket"] as? String)
+        responses.append(("profile before the approval", secure.get("/enroll/profile?t=\(ticket)")))
+        XCTAssertTrue(h.setup.approve())
         responses.append(("profile", secure.get("/enroll/profile?t=\(ticket)")))
         responses.append(("used page", try h.connect(tls: false).get("/setup/")))
         for (what, response) in responses {
@@ -719,6 +845,9 @@ final class EnrollmentFlowTests: XCTestCase {
         _ = plain.request(plain.post("/enroll/redeem", body: #"{"code":"\#(code)"}"#, headers: []))
         let ticket = try XCTUnwrap(h.redeem(on: secure)?.json?["ticket"] as? String)
         _ = h.redeem(on: try h.connect(from: "10.20.30.99"))  // used
+        _ = secure.get("/enroll/status?t=\(ticket)")
+        _ = secure.get("/enroll/profile?t=\(ticket)")  // not approved yet
+        XCTAssertTrue(h.setup.approve())
         _ = secure.get("/enroll/status?t=\(ticket)")
         _ = secure.get("/enroll/profile?t=\(ticket)")
         _ = secure.get("/enroll/profile?t=\(ticket)")

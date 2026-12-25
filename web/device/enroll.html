@@ -27,7 +27,12 @@
 <p class="note">Letters, digits, spaces and . _ - only. The Mac shows this name in its device list.</p>
 <button class="button" type="submit">Get this device's certificate</button>
 </form>
-<p id="working" class="card" role="status" hidden>Making the certificate…</p>
+<p id="working" class="card" role="status" hidden>Checking the code…</p>
+<div id="approval" class="card warn" role="status" hidden>
+<h2>Approve this device on the Mac</h2>
+<p>The Mac's setup window shows this device's name and address, and asks to approve it. Nothing is issued until it's approved there.</p>
+<p id="approvalText">Waiting for the Mac…</p>
+</div>
 <div id="download" hidden>
 <ol>
 <li>Tap <b>Download</b>. Safari asks to allow it: tap Allow.
@@ -43,11 +48,13 @@
 <p>Safari asks to use the certificate: tap Continue. It asks once per address and port.</p>
 </div>
 <div id="err-wrong" class="card bad" hidden><p>That code isn't right. Scan the QR code on the Mac again.</p></div>
-<div id="err-used" class="card bad" hidden><p>This code has already been used. If that wasn't you, remove the device on the Mac: localhost:9171 › Devices › Remove.</p></div>
+<div id="err-used" class="card bad" hidden><p>This code has already been used. If that wasn't you, choose Reject in the setup window on the Mac.</p></div>
 <div id="err-expired" class="card bad" hidden><p>This setup has expired. Start a new one on the Mac.</p></div>
 <div id="err-closed" class="card bad" hidden><p>This setup has ended. Start a new one on the Mac.</p></div>
 <div id="err-busy" class="card bad" hidden><p>Too many tries. Wait a minute, then try again.</p></div>
 <div id="err-failed" class="card bad" hidden><p>Something went wrong on the Mac. Start a new setup there.</p></div>
+<div id="err-rejected" class="card bad" hidden><p>The Mac rejected this device. If that was a mistake, start a new setup there.</p></div>
+<div id="err-not_approved" class="card bad" hidden><p>Nobody approved this device on the Mac within 5 minutes. Start a new setup there.</p></div>
 <div id="err-network" class="card bad" hidden><p>The Mac didn't answer. Check the network, then try again.</p>
 <button id="retry" class="button" type="button">Try again</button></div>
 <div id="nocode" class="card bad" hidden><p>This page needs the link from the QR code. Scan the QR code on the Mac again.</p></div>

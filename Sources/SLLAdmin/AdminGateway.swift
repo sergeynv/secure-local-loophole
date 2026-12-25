@@ -270,7 +270,8 @@ extension InterfaceState {
 /// A setup's progress for the page (docs/DESIGN.md 6): never the code.
 public struct SetupStatus: Equatable, Sendable {
     public enum Stage: String, Sendable {
-        case open, caDownloaded = "ca_downloaded", caTrusted = "ca_trusted", redeemed
+        /// `redeemed`: waiting for the setup window's Approve; `approved`: the device listed, its profile waiting.
+        case open, caDownloaded = "ca_downloaded", caTrusted = "ca_trusted", redeemed, approved
         case profileFetched = "profile_fetched", closed
     }
 

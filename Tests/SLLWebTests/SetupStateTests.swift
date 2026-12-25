@@ -117,15 +117,17 @@ final class SetupStateTests: XCTestCase {
         XCTAssertEqual(s.nextDeadline, t0.addingTimeInterval(600), "10 minutes unredeemed")
 
         clock.advance(60)
-        let outcome = try s.redeem(
-            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil),
-            on: EmbeddedEventLoop()
-        ).wait()
-        guard case .issued(let issued) = outcome else { return XCTFail("\(outcome)") }
-        XCTAssertEqual(s.nextDeadline, t0.addingTimeInterval(660), "10 minutes to fetch the profile")
+        let outcome = s.redeem(
+            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil))
+        guard case .redeemed(let redeemed) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(s.nextDeadline, t0.addingTimeInterval(360), "5 minutes to approve")
 
-        clock.advance(100)
-        guard case .profile = s.takeProfile(ticket: issued.ticket, from: MacFixture.device) else { return XCTFail() }
+        clock.advance(40)
+        XCTAssertTrue(s.approve())
+        XCTAssertEqual(s.nextDeadline, t0.addingTimeInterval(700), "10 minutes from the approval to fetch the profile")
+
+        clock.advance(60)
+        guard case .profile = s.takeProfile(ticket: redeemed.ticket, from: MacFixture.device) else { return XCTFail() }
         XCTAssertEqual(s.nextDeadline, t0.addingTimeInterval(760), "10 minutes to sign in")
 
         clock.advance(10)
@@ -168,15 +170,17 @@ final class SetupStateTests: XCTestCase {
             offload: { later.append($0) })
         let code = EnrollmentCode.random()
         try s.start(codeSHA256: code.sha256, address: MacFixture.wifi, context: try mac.context())
-        let future = s.redeem(
-            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil),
-            on: EmbeddedEventLoop())
+        guard case .redeemed(let redeemed) = s.redeem(
+            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil))
+        else { return XCTFail("redeemed") }
+        XCTAssertTrue(s.approve())
         XCTAssertEqual(s.nextDeadline, clock.now.addingTimeInterval(120), "120 s to issue")
         clock.advance(120)
         s.checkDeadlines()
-        XCTAssertEqual(events.all, [.closed(.enrollmentFailed)])
+        XCTAssertEqual(events.all.last, .closed(.enrollmentFailed))
         later.drain()
-        XCTAssertEqual(try future.wait(), .refused(.failed))
+        XCTAssertEqual(s.takeProfile(ticket: redeemed.ticket, from: MacFixture.device), .closed, "no profile")
+        XCTAssertNil(s.progress?.device)
     }
 
     // MARK: The progress
@@ -186,22 +190,16 @@ final class SetupStateTests: XCTestCase {
         let s = setup(clock)
         let code = EnrollmentCode.random()
         try s.start(codeSHA256: code.sha256, address: MacFixture.wifi, context: try mac.context())
-        _ = try s.redeem(
-            .init(code: "wrong", name: "x", model: "iPad", from: MacFixture.device, replaces: nil),
-            on: EmbeddedEventLoop()
-        ).wait()
-        _ = try s.redeem(
-            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil),
-            on: EmbeddedEventLoop()
-        ).wait()
+        _ = s.redeem(.init(code: "wrong", name: "x", model: "iPad", from: MacFixture.device, replaces: nil))
+        _ = s.redeem(.init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let progress = try XCTUnwrap(s.progress)
         let json = try XCTUnwrap(
             try JSONSerialization.jsonObject(with: try encoder.encode(progress)) as? [String: Any])
-        XCTAssertEqual(Set(json.keys), ["id", "address", "expires", "stage", "wrong_codes", "redeemed_by", "device",
-                                        "installed"])
+        XCTAssertEqual(Set(json.keys), ["id", "address", "expires", "stage", "wrong_codes", "redeemed_by", "installed"],
+                       "no device before the approval")
         XCTAssertEqual(json["address"] as? String, "10.20.30.15")
         XCTAssertEqual(json["expires"] as? String, "2026-12-24T08:10:00Z")
         XCTAssertEqual(json["stage"] as? String, "redeemed")
@@ -211,6 +209,12 @@ final class SetupStateTests: XCTestCase {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         XCTAssertEqual(try decoder.decode(SetupProgress.self, from: try encoder.encode(progress)), progress)
+
+        XCTAssertTrue(s.approve())
+        let approved = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: try encoder.encode(s.progress)) as? [String: Any])
+        XCTAssertEqual(approved["stage"] as? String, "approved")
+        XCTAssertNotNil(approved["device"] as? String)
 
         s.cancel(.windowClosed)
         let closed = try XCTUnwrap(
@@ -222,14 +226,16 @@ final class SetupStateTests: XCTestCase {
     func testTheCloseReasonsAndStagesSpellings() {
         let reasons: [SetupCloseReason] = [
             .enrolled, .cancelled, .windowClosed, .networkUntrusted, .expired, .profileNotFetched, .noSignIn,
-            .tooManyWrongCodes, .enrollmentFailed, .replaced, .casChanged,
+            .tooManyWrongCodes, .enrollmentFailed, .rejected, .notApproved, .replaced, .casChanged,
         ]
         XCTAssertEqual(reasons.map(\.rawValue), [
             "enrolled", "cancelled", "window_closed", "network_untrusted", "expired", "profile_not_fetched", "no_sign_in",
-            "too_many_wrong_codes", "enrollment_failed", "replaced", "cas_changed",
+            "too_many_wrong_codes", "enrollment_failed", "rejected", "not_approved", "replaced", "cas_changed",
         ])
-        let stages: [SetupStage] = [.open, .caDownloaded, .caTrusted, .redeemed, .profileFetched, .closed]
-        XCTAssertEqual(stages.map(\.rawValue), ["open", "ca_downloaded", "ca_trusted", "redeemed", "profile_fetched", "closed"])
+        let stages: [SetupStage] = [.open, .caDownloaded, .caTrusted, .redeemed, .approved, .profileFetched, .closed]
+        XCTAssertEqual(stages.map(\.rawValue), [
+            "open", "ca_downloaded", "ca_trusted", "redeemed", "approved", "profile_fetched", "closed",
+        ])
     }
 
     // MARK: The default offload
@@ -252,14 +258,78 @@ final class SetupStateTests: XCTestCase {
         let s = EnrollmentSetup(issuer: issuer)
         let code = EnrollmentCode.random()
         try s.start(codeSHA256: code.sha256, address: MacFixture.wifi, context: try mac.context())
-        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
-        defer { try? group.syncShutdownGracefully() }
-        let outcome = try s.redeem(
-            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil),
-            on: group.next()
-        ).wait()
-        guard case .issued = outcome else { return XCTFail("\(outcome)") }
+        let outcome = s.redeem(
+            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil))
+        guard case .redeemed = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(s.approve())
+        let deadline = Date().addingTimeInterval(10)
+        while s.progress?.device == nil, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        XCTAssertNotNil(s.progress?.device, "issued")
         XCTAssertEqual(issuer.name, "loophole: enrollment")
         XCTAssertFalse(issuer.isMain)
+    }
+
+    // MARK: Approval
+
+    func testApprovalComesOnlyAfterRedemptionAndOnce() throws {
+        let clock = TestClock()
+        let events = RecordingEvents()
+        let issuer = FakeIssuer(mac: mac, authorizer: FakeAuthorizer())
+        let s = setup(clock, events: events, issuer: issuer)
+        XCTAssertFalse(s.approve(), "no setup")
+        XCTAssertFalse(s.reject())
+        let code = EnrollmentCode.random()
+        try s.start(codeSHA256: code.sha256, address: MacFixture.wifi, context: try mac.context())
+        XCTAssertFalse(s.approve(), "not redeemed")
+        XCTAssertFalse(s.reject(), "not redeemed")
+        XCTAssertTrue(s.isOpen)
+        guard case .redeemed(let r) = s.redeem(
+            .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil))
+        else { return XCTFail("redeemed") }
+        XCTAssertEqual(r.name, "My iPad")
+        XCTAssertEqual(r.profileName, "Example MacBook Pro, SLL device (My iPad)")
+        XCTAssertTrue(issuer.contents.requests.isEmpty)
+        XCTAssertEqual(s.ticketStatus(r.ticket), .status(.init(approved: false, ready: false, fetched: false, installed: false)))
+        XCTAssertEqual(s.ticketStatus(Token.random()), .unknown)
+        XCTAssertEqual(s.takeProfile(ticket: r.ticket, from: MacFixture.device), .notReady)
+        XCTAssertTrue(s.approve())
+        XCTAssertFalse(s.approve())
+        XCTAssertFalse(s.reject())
+        XCTAssertEqual(issuer.contents.requests.count, 1)
+        XCTAssertEqual(s.ticketStatus(r.ticket), .status(.init(approved: true, ready: true, fetched: false, installed: false)))
+        XCTAssertEqual(events.all, [.redeemed(name: "My iPad", model: "iPad", from: MacFixture.device, caFrom: [])])
+    }
+
+    func testRejectAndNoAnswerCloseWithNothingIssued() throws {
+        for reject in [true, false] {
+            let clock = TestClock()
+            let events = RecordingEvents()
+            let issuer = FakeIssuer(mac: mac, authorizer: FakeAuthorizer())
+            let s = setup(clock, events: events, issuer: issuer)
+            let code = EnrollmentCode.random()
+            try s.start(codeSHA256: code.sha256, address: MacFixture.wifi, context: try mac.context())
+            guard case .redeemed(let r) = s.redeem(
+                .init(code: code.base64url, name: "My iPad", model: "iPad", from: MacFixture.device, replaces: nil))
+            else { return XCTFail("redeemed") }
+            let why: SetupCloseReason
+            if reject {
+                XCTAssertTrue(s.reject())
+                why = .rejected
+            } else {
+                clock.advance(299)
+                s.checkDeadlines()
+                XCTAssertTrue(s.isOpen)
+                clock.advance(1)
+                s.checkDeadlines()
+                why = .notApproved
+            }
+            XCTAssertFalse(s.isOpen)
+            XCTAssertEqual(s.progress?.closed, why)
+            XCTAssertEqual(events.all.last, .closed(why))
+            XCTAssertFalse(s.approve(), "\(why): too late")
+            XCTAssertTrue(issuer.contents.requests.isEmpty, "\(why)")
+            XCTAssertEqual(s.ticketStatus(r.ticket), .ended(why))
+            XCTAssertEqual(s.takeProfile(ticket: r.ticket, from: MacFixture.device), .closed)
+        }
     }
 }

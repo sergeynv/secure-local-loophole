@@ -28,24 +28,28 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(try SetupWire.decodeLine(EnrollRequest.self, from: try SetupWire.encodeLine(request)), request)
 
         let events: [DaemonEvent] = [
-            .caDownloaded, .caTrusted, .redeemed(name: "My iPad", model: "iPad", from: F.ipad), .profileFetched,
+            .caDownloaded, .caTrusted, .redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad]),
+            .redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: []), .profileFetched,
             .enrolled(port: 8443), .address(F.ethernet), .closed(why: "the network is no longer trusted"),
         ]
         for e in events {
             XCTAssertEqual(try SetupWire.decodeLine(DaemonEvent.self, from: try SetupWire.encodeLine(e)), e)
         }
         XCTAssertEqual(
-            F.line(DaemonEvent.redeemed(name: "My iPad", model: "iPad", from: F.ipad)),
-            #"{"event":"redeemed","from":"10.20.30.40","model":"iPad","name":"My iPad","type":"event"}"# + "\n")
+            F.line(DaemonEvent.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad])),
+            #"{"ca_from":["10.20.30.40"],"event":"redeemed","from":"10.20.30.40","model":"iPad","name":"My iPad","type":"event"}"#
+                + "\n")
         XCTAssertEqual(F.line(DaemonEvent.enrolled(port: 8443)), #"{"event":"enrolled","port":8443,"type":"event"}"# + "\n")
         XCTAssertEqual(F.line(DaemonEvent.caDownloaded), #"{"event":"ca-downloaded","type":"event"}"# + "\n")
 
         let started = Started(codeSHA256: SHA256Fingerprint(of: Data("code".utf8)), address: F.wifi)
         let outputs: [AppOutput] = [
-            .started(started), .event(.cancel), .event(.address(F.ethernet)), .event(.closed(why: "cancelled")),
-            .failure(SetupAppError(.denied, "authentication failed")),
+            .started(started), .event(.cancel), .event(.address(F.ethernet)), .event(.approve), .event(.reject),
+            .event(.closed(why: "cancelled")), .failure(SetupAppError(.denied, "authentication failed")),
         ]
         for o in outputs { XCTAssertEqual(try AppOutput.decode(try o.line()), o) }
+        XCTAssertEqual(F.line(AppEvent.approve), #"{"event":"approve","type":"event"}"# + "\n")
+        XCTAssertEqual(F.line(AppEvent.reject), #"{"event":"reject","type":"event"}"# + "\n")
         XCTAssertEqual(
             String(decoding: try AppOutput.started(started).line(), as: UTF8.self),
             #"{"address":"10.20.30.15","code_sha256":"\#(started.codeSHA256.hex)","type":"started"}"# + "\n")
@@ -87,6 +91,18 @@ final class ProtocolTests: XCTestCase {
         XCTAssertSetupError(
             try AppOutput.decode(data(#"{"type":"event","event":"cancel","address":"10.20.40.15"}"#)), .badRequest,
             "doesn't take address")
+        XCTAssertSetupError(
+            try AppOutput.decode(data(#"{"type":"event","event":"reject","why":"not mine"}"#)), .badRequest, "doesn't take why")
+        XCTAssertSetupError(
+            try AppOutput.decode(data(#"{"type":"event","event":"approve","address":"10.20.30.40"}"#)), .badRequest,
+            "doesn't take address")
+        // The daemon's fields aren't the app's at all.
+        for l in [#"{"type":"event","event":"approve","from":"10.20.30.40"}"#, #"{"type":"event","event":"approve","ca_from":[]}"#] {
+            XCTAssertSetupError(try AppOutput.decode(data(l)), .badRequest, "unknown key")
+        }
+        XCTAssertSetupError(
+            try SetupWire.decodeLine(DaemonEvent.self, from: data(#"{"type":"event","event":"ca-trusted","ca_from":[]}"#)),
+            .badRequest, "doesn't take ca_from")
     }
 
     func testAWrongTypeOrEventIsRefused() {
@@ -100,13 +116,26 @@ final class ProtocolTests: XCTestCase {
         XCTAssertSetupError(try AppOutput.decode(try SetupWire.encodeLine(DaemonEvent.caTrusted)), .badRequest, "no event")
         XCTAssertSetupError(
             try SetupWire.decodeLine(DaemonEvent.self, from: try SetupWire.encodeLine(AppEvent.cancel)), .badRequest, "no event")
+        for e in [AppEvent.approve, .reject] {
+            XCTAssertSetupError(
+                try SetupWire.decodeLine(DaemonEvent.self, from: try SetupWire.encodeLine(e)), .badRequest, "no event")
+        }
         XCTAssertSetupError(try AppOutput.decode(data(#"{"type":"error","error":"no-key","message":"x"}"#)), .badRequest)
         XCTAssertSetupError(try AppOutput.decode(data(#"{"type":7}"#)), .badRequest, "wrong type")
     }
 
     func testAMissingFieldOrABadValueIsRefused() {
         let cases: [(String, String)] = [
-            (#"{"type":"event","event":"redeemed","name":"My iPad","model":"iPad"}"#, "missing from"),
+            (#"{"type":"event","event":"redeemed","name":"My iPad","model":"iPad","ca_from":[]}"#, "missing from"),
+            (#"{"type":"event","event":"redeemed","name":"My iPad","model":"iPad","from":"10.20.30.40"}"#, "missing ca_from"),
+            (#"{"type":"event","event":"redeemed","name":"My iPad","model":"iPad","from":"10.20.30.40","ca_from":"10.20.30.40"}"#,
+             "wrong type"),
+            (#"{"type":"event","event":"redeemed","name":"My iPad","model":"iPad","from":"10.20.30.40","ca_from":["10.20.30"]}"#,
+             "ca_from"),
+            (#"{"type":"event","event":"redeemed","name":"My iPad","model":"iPad","from":"10.20.30.40","#
+                + #""ca_from":["10.20.30.40","10.20.30.40"]}"#, "names an address twice"),
+            (#"{"type":"event","event":"redeemed","name":"My iPad","model":"iPad","from":"10.20.30.40","ca_from":["#
+                + (1...9).map { #""10.20.30.\#($0)""# }.joined(separator: ",") + "]}", "more than 8"),
             (#"{"type":"event","event":"enrolled"}"#, "missing port"),
             (#"{"type":"event","event":"enrolled","port":70000}"#, "isn't a TCP port"),
             (#"{"type":"event","event":"enrolled","port":"8443"}"#, "wrong type"),

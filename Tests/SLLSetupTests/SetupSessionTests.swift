@@ -82,9 +82,10 @@ final class SetupSessionTests: XCTestCase {
         XCTAssertEqual(snap.countdown, "The code is valid for 10:00")
         XCTAssertTrue(snap.canChooseAddress)
         XCTAssertEqual(snap.steps.map(\.title), [
-            "CA profile downloaded", "CA trusted on the device", "Certificate issued", "Identity profile downloaded",
-            "Enrolled",
+            "CA profile downloaded", "CA trusted on the device", "Code redeemed", "Approved on this Mac",
+            "Identity profile downloaded", "Enrolled",
         ])
+        XCTAssertNil(snap.approval)
     }
 
     // MARK: The code appears nowhere but the payload
@@ -107,7 +108,11 @@ final class SetupSessionTests: XCTestCase {
         clock.advance(30)
         r.tick()
         look()
-        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad)))
+        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.lab])))
+        look()
+        XCTAssertNotNil(snapshots.last?.approval, "the approval box, with its warning, holds no code either")
+        XCTAssertNotNil(snapshots.last?.approval?.warning)
+        r.userApproved()
         look()
         r.receive(line(.enrolled(port: 8443)))
         r.userCancelled()
@@ -130,7 +135,7 @@ final class SetupSessionTests: XCTestCase {
             XCTAssertFalse(l.contains(code))
             XCTAssertFalse(l.contains(sCode))
         }
-        XCTAssertEqual(emitted.all.count, 3, "address, cancel, closed")
+        XCTAssertEqual(emitted.all, [.address(F.ethernet), .approve, .cancel, .closed(why: "cancelled")])
     }
 
     func testTheSessionsDescriptionsHideTheCode() throws {
@@ -171,14 +176,14 @@ final class SetupSessionTests: XCTestCase {
 
     func testNoOtherChoiceAfterRedemption() throws {
         let (r, _, emitted, _) = try runner()
-        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad)))
+        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad])))
         r.userChose(F.ethernet)
         XCTAssertEqual(emitted.all, [])
         let snap = r.snapshot()
         XCTAssertEqual(snap.address, F.wifi)
         XCTAssertFalse(snap.canChooseAddress)
         var s = try begin()
-        s.handle(.redeemed(name: "My iPad", model: "iPad", from: F.ipad), at: F.start)
+        s.handle(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad]), at: F.start)
         XCTAssertSetupError(try s.choose(F.ethernet), .badRequest, "can't change now")
     }
 
@@ -196,53 +201,154 @@ final class SetupSessionTests: XCTestCase {
         let (r, clock, emitted, _) = try runner()
         r.receive(line(.caDownloaded))
         r.receive(line(.caTrusted))
-        XCTAssertEqual(r.snapshot().steps.map(\.done), [true, true, false, false, false])
+        XCTAssertEqual(r.snapshot().steps.map(\.done), [true, true, false, false, false, false])
+        XCTAssertEqual(r.snapshot().steps.map(\.title), [
+            "CA profile downloaded", "CA trusted on the device", "Code redeemed", "Approved on this Mac",
+            "Identity profile downloaded", "Enrolled",
+        ])
         XCTAssertNotNil(r.snapshot().qrPayload)
         clock.advance(100)
-        r.receive(line(.redeemed(name: "My\u{202E}iPad\n", model: "iPad", from: F.ipad)))
+        r.receive(line(.redeemed(name: "My\u{202E}iPad\n", model: "iPad", from: F.ipad, caFrom: [F.ipad])))
         var snap = r.snapshot()
         XCTAssertNil(snap.qrPayload, "no QR once redeemed")
         XCTAssertNil(snap.countdown)
-        XCTAssertEqual(snap.steps[2].detail, "to “MyiPad” (iPad), from 10.20.30.40", "no format or control characters")
+        XCTAssertEqual(snap.steps[2].detail, "by “MyiPad” (iPad), from 10.20.30.40", "no format or control characters")
+        XCTAssertEqual(snap.approval?.who, "“MyiPad” (iPad) redeemed the code from 10.20.30.40.")
         // A second redemption changes nothing.
-        r.receive(line(.redeemed(name: "Other", model: "iPhone", from: F.lab)))
-        XCTAssertEqual(r.snapshot().steps[2].detail, "to “MyiPad” (iPad), from 10.20.30.40")
-        // Past the code's expiry, a redeemed setup goes on.
+        r.receive(line(.redeemed(name: "Other", model: "iPhone", from: F.lab, caFrom: [])))
+        XCTAssertEqual(r.snapshot().steps[2].detail, "by “MyiPad” (iPad), from 10.20.30.40")
+        // Nothing after redemption counts until the user approves.
+        r.receive(line(.profileFetched))
+        XCTAssertEqual(r.snapshot().steps.map(\.done), [true, true, true, false, false, false])
+        r.userApproved()
+        XCTAssertNil(r.snapshot().approval)
+        // Past the code's expiry, an approved setup goes on.
         clock.advance(550)
         r.tick()
         XCTAssertFalse(r.isFinished)
         r.receive(line(.profileFetched))
         r.receive(line(.enrolled(port: 8443)))
         snap = r.snapshot()
-        XCTAssertEqual(snap.steps.map(\.done), [true, true, true, true, true])
-        XCTAssertEqual(snap.steps[4].detail, "its first request, on port 8443")
+        XCTAssertEqual(snap.steps.map(\.done), [true, true, true, true, true, true])
+        XCTAssertEqual(snap.steps[5].detail, "its first request, on port 8443")
         clock.advance(29)
         r.tick()
         XCTAssertFalse(r.isFinished)
         clock.advance(1)
         r.tick()
-        XCTAssertEqual(emitted.all, [.closed(why: "enrolled")])
+        XCTAssertEqual(emitted.all, [.approve, .closed(why: "enrolled")])
         XCTAssertEqual(r.snapshot().closedLine, "Enrolled.")
     }
 
-    func testStepsAfterRedemptionNeedARedemption() throws {
+    func testStepsAfterRedemptionNeedARedemptionAndItsApproval() throws {
         var s = try begin()
         s.handle(.profileFetched, at: F.start)
         s.handle(.enrolled(port: 8443), at: F.start)
         XCTAssertEqual(s.done, [])
         XCTAssertNotNil(s.qrPayload)
+        XCTAssertSetupError(try s.approve(at: F.start), .badRequest, "no redemption to approve")
+        XCTAssertSetupError(try s.reject(), .badRequest, "no redemption to reject")
+        s.handle(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad]), at: F.start)
+        s.handle(.profileFetched, at: F.start)
+        s.handle(.enrolled(port: 8443), at: F.start)
+        XCTAssertEqual(s.done, [.codeRedeemed], "not approved yet")
+        XCTAssertTrue(s.awaitsDecision)
     }
 
-    func testTheIdentityProfileMustFollowWithinTenMinutes() throws {
+    func testTheIdentityProfileMustFollowWithinTenMinutesOfTheApproval() throws {
         let (r, clock, emitted, _) = try runner()
         clock.advance(100)
-        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad)))
+        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad])))
+        clock.advance(200)
+        r.userApproved()
         clock.advance(599)
         r.tick()
         XCTAssertFalse(r.isFinished)
         clock.advance(1)
         r.tick()
-        XCTAssertEqual(emitted.all, [.closed(why: "the identity profile wasn't downloaded within 10 minutes")])
+        XCTAssertEqual(emitted.all, [.approve, .closed(why: "the identity profile wasn't downloaded within 10 minutes")])
+    }
+
+    // MARK: Approve or Reject
+
+    func testTheWindowAsksOnlyAfterRedemptionAndTakesOneAnswer() throws {
+        let (r, _, emitted, _) = try runner()
+        XCTAssertNil(r.snapshot().approval)
+        r.userApproved()
+        r.userRejected()
+        XCTAssertEqual(emitted.all, [], "nothing to answer before redemption")
+
+        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad])))
+        let asked = try XCTUnwrap(r.snapshot().approval)
+        XCTAssertEqual(asked.who, "“My iPad” (iPad) redeemed the code from 10.20.30.40.")
+        XCTAssertEqual(asked.downloads, "The CA profile was downloaded from 10.20.30.40.")
+        XCTAssertNil(asked.warning, "the one address that downloaded the CA profile redeemed")
+        XCTAssertEqual(asked.countdown, "Approve or reject within 5:00")
+        XCTAssertTrue(r.snapshot().texts.contains(SetupSnapshot.approvalTitle))
+
+        r.userApproved()
+        r.userApproved()
+        r.userRejected()
+        XCTAssertEqual(emitted.all, [.approve], "one answer")
+        XCTAssertNil(r.snapshot().approval)
+        XCTAssertTrue(r.snapshot().steps[3].done)
+        XCTAssertFalse(r.isFinished)
+    }
+
+    func testRejectEmitsRejectThenClosed() throws {
+        let (r, _, emitted, _) = try runner()
+        r.receive(line(.redeemed(name: "Not mine", model: "iPhone", from: F.lab, caFrom: [F.ipad])))
+        r.userRejected()
+        XCTAssertEqual(emitted.all, [.reject, .closed(why: SetupSession.rejectedReason)])
+        let snap = r.snapshot()
+        XCTAssertNil(snap.approval)
+        XCTAssertEqual(snap.closedLine, "This setup has ended: rejected on this Mac.")
+        XCTAssertFalse(snap.steps[3].done)
+        r.userApproved()
+        r.receive(line(.profileFetched))
+        XCTAssertEqual(emitted.all.count, 2, "nothing after the end")
+    }
+
+    func testNoAnswerWithinFiveMinutesClosesTheSetup() throws {
+        let (r, clock, emitted, _) = try runner()
+        clock.advance(100)
+        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad])))
+        clock.advance(61)
+        r.tick()
+        XCTAssertEqual(r.snapshot().approval?.countdown, "Approve or reject within 3:59")
+        clock.advance(238)
+        r.tick()
+        XCTAssertFalse(r.isFinished)
+        clock.advance(1)
+        r.tick()
+        XCTAssertEqual(emitted.all, [.closed(why: "nobody approved the device within 5 minutes")])
+        r.userApproved()
+        XCTAssertEqual(emitted.all.count, 1, "too late")
+    }
+
+    func testTheWarningWhenTheRedeemerIsntTheOneAddressThatDownloadedTheCAProfile() throws {
+        func redemption(_ caFrom: [IPv4Address]) -> SetupSession.Redemption {
+            SetupSession.Redemption(name: "My iPad", model: "iPad", from: F.ipad, caFrom: caFrom, at: F.start)
+        }
+        XCTAssertNil(redemption([F.ipad]).warning)
+        XCTAssertEqual(
+            redemption([]).warning,
+            "No device downloaded the CA profile during this setup. Approve only if this device already trusts the CA "
+                + "because it's enrolling again.")
+        XCTAssertEqual(
+            redemption([F.lab]).warning,
+            "The CA profile was downloaded from 10.20.60.9, not from 10.20.30.40. Reject unless you know why.")
+        XCTAssertEqual(
+            redemption([F.ipad, F.lab]).warning,
+            "The CA profile was downloaded from 2 addresses: 10.20.30.40, 10.20.60.9. Reject unless you know why.")
+
+        // In the window: the box says where the CA profile came from, and warns.
+        let (r, _, _, _) = try runner()
+        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [])))
+        let asked = try XCTUnwrap(r.snapshot().approval)
+        XCTAssertEqual(asked.downloads, "No address downloaded the CA profile during this setup.")
+        XCTAssertEqual(asked.warning, redemption([]).warning)
+        XCTAssertTrue(r.snapshot().texts.contains(asked.warning!))
     }
 
     // MARK: The app's own expiry
@@ -261,8 +367,9 @@ final class SetupSessionTests: XCTestCase {
         XCTAssertEqual(snap.closedLine, "This setup has ended: the code expired.")
         XCTAssertEqual(emitted.all, [.closed(why: "the code expired")])
         // A redemption arriving late changes nothing.
-        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad)))
+        r.receive(line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad])))
         XCTAssertEqual(r.snapshot().steps[2].done, false)
+        XCTAssertNil(r.snapshot().approval)
     }
 
     // MARK: `closed`, exactly once
@@ -276,6 +383,15 @@ final class SetupSessionTests: XCTestCase {
             ("expiry", { r, c in c.advance(600); r.tick() }, [.closed(why: "the code expired")]),
             ("a malformed line", { r, _ in r.receive(Data(#"{"type":"event","event":"ca-trusted","x":1}"#.utf8)) },
              [.closed(why: "loophole sent a line this app can't read (x: unknown key x)")]),
+            ("reject", { r, _ in
+                r.receive(self.line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad])))
+                r.userRejected()
+             }, [.reject, .closed(why: "rejected on this Mac")]),
+            ("no answer", { r, c in
+                r.receive(self.line(.redeemed(name: "My iPad", model: "iPad", from: F.ipad, caFrom: [F.ipad])))
+                c.advance(300)
+                r.tick()
+             }, [.closed(why: "nobody approved the device within 5 minutes")]),
         ]
         for (what, close, expected) in closers {
             let (r, clock, emitted, _) = try runner()
@@ -289,6 +405,8 @@ final class SetupSessionTests: XCTestCase {
             clock.advance(3600)
             r.tick()
             r.userChose(F.ethernet)
+            r.userApproved()
+            r.userRejected()
             r.receive(line(.caTrusted))
             XCTAssertEqual(emitted.all, expected, what)
             XCTAssertEqual(r.snapshot().steps[1].done, false, "\(what): nothing changes once closed")

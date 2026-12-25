@@ -3,26 +3,28 @@
 // its signature, the code-derived key or the signed device record (docs/DESIGN.md 15): the setup app makes the code
 // after Touch ID, and the daemon passes only its SHA-256.
 //
-//   idle ─start(code's SHA-256, address)─► open ─CA profile GET─► ca-downloaded ─https request─► ca-trusted
-//                                            └──────────────── redeem: the right code ─────────────┤
-//                                                                                                  ▼
-//   closed ◄─ first sign-in + 30 s │ cancel │ timeouts │ 5 wrong codes ──── redeemed ─profile GET─► profile-fetched
+//   idle ─start(code's SHA-256, address)─► open ─CA profile GET─► ca-downloaded ─https request, same address─► ca-trusted
+//                                            └──────────────────── redeem: the right code ─────────────────────┤
+//                                                                                                              ▼
+//   closed ◄─ reject │ 5 min ─────────────────────────────────────────────────────────────────────────── redeemed
+//                                                                                    approve (the setup window) │
+//   closed ◄─ first sign-in + 30 s │ cancel │ timeouts │ 5 wrong codes ──── profile-fetched ◄─profile GET─ approved
 //
-// What it keeps: the SHA-256 of the code (never the code), and after redemption the identity profile, under the SHA-256
-// of a ticket, in memory only, until one GET or 10 minutes. Every check that guards the code runs under one lock, so
-// two redemptions can't both pass; the slow part (the daemon's key, certificate, PKCS#12, profile and device list)
-// runs off the event loop, after the setup is already marked redeemed.
+// What it keeps: the SHA-256 of the code (never the code); the addresses that downloaded the CA profile; after
+// redemption, the SHA-256 of a ticket; after approval, the identity profile, in memory only, until one GET or
+// 10 minutes. Every check that guards the code runs under one lock, so two redemptions can't both pass. A redemption
+// issues nothing (docs/DESIGN.md 6): the setup window shows who redeemed and from where, and only its Approve runs the
+// issuer (the daemon's key, certificate, PKCS#12, profile and device list), off the caller's thread.
 
 import Foundation
 import NIOConcurrencyHelpers
-import NIOCore
 import SLLCerts
 import SLLCore
 
 // MARK: What the daemon plugs in
 
-/// The daemon's part of redemption (docs/DESIGN.md 6). Blocking: openssl and the files, so never called on an event
-/// loop. It makes a fresh key, the certificate from the device signer, the PKCS#12 and the identity profile
+/// The daemon's part of an approved redemption (docs/DESIGN.md 6). Blocking: openssl and the files, so never called on
+/// an event loop. It makes a fresh key, the certificate from the device signer, the PKCS#12 and the identity profile
 /// (`DeviceSigner.issueDeviceIdentity`), and adds the device to the device list, memory first, then `devices.json`.
 /// From its return on, the device is enrolled. Throwing fails the enrollment: the device gets "something went wrong",
 /// and the code stays used.
@@ -90,10 +92,13 @@ public struct DiscardingSetupEvents: SetupEventSink {
 public enum SetupEvent: Equatable, Sendable {
     /// The CA profile was downloaded over plain http.
     case caDownloaded
-    /// An https request completed its handshake on the setup listener: the device trusts the CA.
+    /// An https request completed its handshake on the setup listener, from an address that downloaded the CA profile:
+    /// the device trusts the CA.
     case caTrusted
-    /// The code was redeemed, and the issuer enrolled the device.
-    case redeemed(name: String, model: String, from: String)
+    /// The code was redeemed by `name` (a `model`) from `from`. Nothing is issued until the Mac approves (`approve()`).
+    /// `caFrom`: the addresses that downloaded the CA profile during this setup, in order, at most
+    /// `SetupLimits.maxCAFrom`; a redeemer not among them, or more than one, is worth a warning.
+    case redeemed(name: String, model: String, from: String, caFrom: [String])
     /// The identity profile was downloaded.
     case profileFetched
     /// The new certificate signed in, on this port.
@@ -117,8 +122,12 @@ public enum SetupCloseReason: String, Codable, Sendable {
     /// The profile was fetched, but its certificate didn't sign in within the wait.
     case noSignIn = "no_sign_in"
     case tooManyWrongCodes = "too_many_wrong_codes"
-    /// The issuer failed, or took too long, after the code was marked used.
+    /// The issuer failed, or took too long, after the redemption was approved.
     case enrollmentFailed = "enrollment_failed"
+    /// The setup window's Reject: nothing was issued.
+    case rejected
+    /// Nobody answered the setup window within 5 minutes of redemption: nothing was issued.
+    case notApproved = "not_approved"
     /// Another setup started.
     case replaced
     /// The CAs in use changed (trusted, replaced or removed): the pages would name the wrong ones.
@@ -130,7 +139,10 @@ public enum SetupStage: String, Codable, Sendable {
     case open
     case caDownloaded = "ca_downloaded"
     case caTrusted = "ca_trusted"
+    /// The code redeemed: waiting for the Mac's Approve.
     case redeemed
+    /// Approved: the identity profile is made, then waits for the device.
+    case approved
     case profileFetched = "profile_fetched"
     case closed
 }
@@ -176,9 +188,13 @@ public struct SetupLimits: Sendable {
     public var attemptWindow: TimeInterval = 60
     /// Sources tracked at once; a new one beyond this gets "busy" (fail closed).
     public var maxTrackedSources = 256
-    /// After redemption: the identity profile must be fetched within this.
+    /// The addresses noted as having downloaded the CA profile; more are left out.
+    public var maxCAFrom = 8
+    /// After redemption: the setup window's Approve or Reject must come within this.
+    public var approvalTimeout: TimeInterval = 300
+    /// After approval: the identity profile must be fetched within this.
     public var profileLifetime: TimeInterval = 600
-    /// After redemption: the issuer must have returned within this.
+    /// After approval: the issuer must have returned within this.
     public var issuingTimeout: TimeInterval = 120
     /// After the profile is fetched: the certificate must sign in within this.
     public var signInWait: TimeInterval = 600
@@ -252,16 +268,46 @@ public final class EnrollmentSetup: Sendable {
 
     /// Moves the open setup to another of the Mac's addresses, as the user picked in the QR window. Only before
     /// redemption, and only to an address a CA of the setup's context covers: the pages answer there from then on,
-    /// and nowhere else. Moving under another CA starts the steps over, since the device needs that CA's profile.
+    /// and nowhere else. Moving under another CA starts the steps over, since the device needs that CA's profile: the
+    /// downloads of the other one no longer count.
     /// False if there's no setup to move, or the address can't take it.
     @discardableResult
     public func move(to address: IPv4Address) -> Bool {
         update { s, _ -> Bool in
             guard s.closed == nil, s.redeemedAt == nil, let ca = s.context.covering(address) else { return false }
-            if ca.number != s.context.covering(s.address)?.number, s.stage == .caDownloaded || s.stage == .caTrusted {
-                s.stage = .open
+            if ca.number != s.context.covering(s.address)?.number {
+                if s.stage == .caDownloaded || s.stage == .caTrusted { s.stage = .open }
+                s.caFrom = []
             }
             s.address = address
+            return true
+        } ?? false
+    }
+
+    /// The setup window's Approve: the redemption goes through, and the issuer runs (off the caller's thread) to list
+    /// the device and make its identity profile. False, and nothing happens, unless the setup is open and its code
+    /// redeemed with no answer yet.
+    @discardableResult
+    public func approve() -> Bool {
+        let now = self.now()
+        let job: Job? = update { s, _ -> Job? in
+            guard s.closed == nil, s.redeemedAt != nil, s.approvedAt == nil, let request = s.request else { return nil }
+            s.approvedAt = now
+            s.stage = .approved
+            return Job(session: s.serial, request: request)
+        } ?? nil
+        guard let job else { return false }
+        offload { _ = self.issue(job) }
+        return true
+    }
+
+    /// The setup window's Reject: nothing is issued, and the setup closes. False unless the setup is open and its code
+    /// redeemed with no answer yet.
+    @discardableResult
+    public func reject() -> Bool {
+        update { s, emitted -> Bool in
+            guard s.closed == nil, s.redeemedAt != nil, s.approvedAt == nil else { return false }
+            Self.close(&s, .rejected, &emitted)
             return true
         } ?? false
     }
@@ -314,6 +360,8 @@ public final class EnrollmentSetup: Sendable {
     struct View {
         let address: IPv4Address
         let stage: SetupStage
+        /// The code has been redeemed: the plain page says so.
+        let redeemed: Bool
         let closed: SetupCloseReason?
         let csrf: String
         let context: SetupContext
@@ -327,24 +375,29 @@ public final class EnrollmentSetup: Sendable {
         update { s, _ -> View? in
             guard let ca = s.context.covering(s.address) else { return nil }
             return View(
-                address: s.address, stage: s.stage, closed: s.closed, csrf: s.csrf, context: s.context, ca: ca,
-                newDevice: s.device?.fingerprint)
+                address: s.address, stage: s.stage, redeemed: s.redeemedAt != nil, closed: s.closed, csrf: s.csrf,
+                context: s.context, ca: ca, newDevice: s.device?.fingerprint)
         } ?? nil
     }
 
-    /// The CA profile was served over plain http.
-    func noteCADownloaded() {
+    /// The CA profile was served over plain http to `from`. The first download ticks "downloaded"; every address that
+    /// downloads it is noted (up to `maxCAFrom`), for the trust tick and for the setup window's warning.
+    func noteCADownloaded(from: String) {
+        let limits = self.limits
         update { s, emitted in
-            guard s.closed == nil, s.stage == .open else { return }
+            guard s.closed == nil, s.redeemedAt == nil else { return }
+            if !s.caFrom.contains(from), s.caFrom.count < limits.maxCAFrom { s.caFrom.append(from) }
+            guard s.stage == .open else { return }
             s.stage = .caDownloaded
             emitted.append(.caDownloaded)
         }
     }
 
-    /// An https request on the setup listener completed its handshake: the device trusts the CA.
-    func noteTrusted() {
+    /// An https request from `from` completed its handshake on the setup listener. It ticks "trusted" only for an
+    /// address that downloaded the CA profile: anyone on the network can make an https request, trusting nothing.
+    func noteTrusted(from: String) {
         update { s, emitted in
-            guard s.closed == nil, s.stage == .open || s.stage == .caDownloaded else { return }
+            guard s.closed == nil, s.stage == .open || s.stage == .caDownloaded, s.caFrom.contains(from) else { return }
             s.stage = .caTrusted
             emitted.append(.caTrusted)
         }
@@ -364,54 +417,50 @@ public final class EnrollmentSetup: Sendable {
         case wrong, used, expired, closed, busy, failed
     }
 
-    struct Issued: Sendable, Equatable {
+    /// A redemption that passed: its ticket, for the status and the profile, once the Mac approves.
+    struct Redeemed: Sendable, Equatable {
         let ticket: String
-        let deviceID: String
         let name: String
         let profileName: String
     }
 
     enum RedeemOutcome: Sendable, Equatable {
-        case issued(Issued)
+        case redeemed(Redeemed)
         case refused(RedeemRefusal)
     }
 
     /// Redemption. Under the lock: the setup open and unexpired, not yet redeemed, the source within its rate, and the
-    /// code's SHA-256 matching in constant time; then the setup is marked redeemed at once, even if the issuer later
-    /// fails. The issuer runs off the event loop.
-    func redeem(_ attempt: RedeemAttempt, on eventLoop: any EventLoop) -> EventLoopFuture<RedeemOutcome> {
+    /// code's SHA-256 matching in constant time; then the setup is marked redeemed at once, and the setup window asked
+    /// to approve it. Nothing is issued here: `approve()` runs the issuer.
+    func redeem(_ attempt: RedeemAttempt) -> RedeemOutcome {
         let now = self.now()
         let limits = self.limits
-        let decision: Decision = update { s, emitted -> Decision in
-            if let closed = s.closed { return .refuse(closed == .expired ? .expired : .closed) }
-            if s.redeemedAt != nil { return .refuse(.used) }
-            guard Self.admitAttempt(&s, source: attempt.from, now: now, limits) else { return .refuse(.busy) }
+        return update { s, emitted -> RedeemOutcome in
+            if let closed = s.closed { return .refused(closed == .expired ? .expired : .closed) }
+            if s.redeemedAt != nil { return .refused(.used) }
+            guard Self.admitAttempt(&s, source: attempt.from, now: now, limits) else { return .refused(.busy) }
             guard let code = try? EnrollmentCode(base64url: attempt.code), code.matches(s.codeHash) else {
                 s.wrongCodes += 1
                 if s.wrongCodes >= limits.maxWrongCodes { Self.close(&s, .tooManyWrongCodes, &emitted) }
-                return .refuse(.wrong)
+                return .refused(.wrong)
             }
+            let ticket = Token.random()
             s.redeemedAt = now
             s.stage = .redeemed
             s.redeemer = .init(name: attempt.name, model: attempt.model, from: attempt.from)
-            return .issue(Job(
-                session: s.serial, hostLabel: s.context.hostLabel,
-                request: EnrollmentRequest(
-                    name: attempt.name, model: attempt.model, from: attempt.from, replaces: attempt.replaces)))
-        } ?? .refuse(.closed)
-
-        switch decision {
-        case .refuse(let refusal):
-            return eventLoop.makeSucceededFuture(.refused(refusal))
-        case .issue(let job):
-            let promise = eventLoop.makePromise(of: RedeemOutcome.self)
-            offload { promise.succeed(self.issue(job)) }
-            return promise.futureResult
-        }
+            s.request = EnrollmentRequest(
+                name: attempt.name, model: attempt.model, from: attempt.from, replaces: attempt.replaces)
+            s.ticketHash = SHA256Fingerprint(of: Data(ticket.utf8))
+            emitted.append(.redeemed(name: attempt.name, model: attempt.model, from: attempt.from, caFrom: s.caFrom))
+            return .redeemed(Redeemed(
+                ticket: ticket, name: attempt.name, profileName: s.context.identityProfileName(deviceName: attempt.name)))
+        } ?? .refused(.closed)
     }
 
     enum ProfileTake: Equatable {
         case profile(Data)
+        /// Not approved on the Mac yet, or its profile still being made: 409.
+        case notReady
         /// Fetched already: 410.
         case gone
         /// The setup has ended.
@@ -420,14 +469,16 @@ public final class EnrollmentSetup: Sendable {
         case notFound
     }
 
-    /// `/enroll/profile`: the identity profile, once, to the address that redeemed, within 10 minutes of redemption.
+    /// `/enroll/profile`: the identity profile, once, to the address that redeemed, once the Mac approved, within
+    /// 10 minutes of the approval.
     func takeProfile(ticket: String, from: String) -> ProfileTake {
         let now = self.now()
         return update { s, emitted in
             guard Self.ticketMatches(ticket, s) else { return .notFound }
             if s.fetchedAt != nil { return .gone }
             if s.closed != nil { return .closed }
-            guard from == s.redeemer?.from, let data = s.profile else { return .notFound }
+            guard from == s.redeemer?.from else { return .notFound }
+            guard let data = s.profile else { return .notReady }
             s.profile = nil
             s.fetchedAt = now
             s.stage = .profileFetched
@@ -437,32 +488,44 @@ public final class EnrollmentSetup: Sendable {
     }
 
     struct TicketStatus: Codable, Equatable {
+        /// The Mac approved the redemption.
+        let approved: Bool
+        /// The identity profile is made and waits for its download.
+        let ready: Bool
         let fetched: Bool
         let installed: Bool
     }
 
-    /// `/enroll/status`: nil for a ticket that isn't this setup's, or once the setup has closed (unless enrolled).
-    func ticketStatus(_ ticket: String) -> TicketStatus? {
-        update { s, _ in
-            guard Self.ticketMatches(ticket, s), s.closed == nil || s.closed == .enrolled else { return nil }
-            return TicketStatus(fetched: s.fetchedAt != nil, installed: s.firstSeenAt != nil)
-        } ?? nil
+    enum TicketAnswer: Equatable {
+        case status(TicketStatus)
+        /// The setup closed, why.
+        case ended(SetupCloseReason)
+        /// Not this setup's ticket.
+        case unknown
+    }
+
+    /// `/enroll/status`: where the redemption holding `ticket` stands, or why its setup ended (an enrolled setup still
+    /// answers its status).
+    func ticketStatus(_ ticket: String) -> TicketAnswer {
+        update { s, _ -> TicketAnswer in
+            guard Self.ticketMatches(ticket, s) else { return .unknown }
+            if let closed = s.closed, closed != .enrolled { return .ended(closed) }
+            return .status(TicketStatus(
+                approved: s.approvedAt != nil, ready: s.profile != nil, fetched: s.fetchedAt != nil,
+                installed: s.firstSeenAt != nil))
+        } ?? .unknown
     }
 
     // MARK: The issuer
 
     struct Job: Sendable {
         let session: UInt64
-        let hostLabel: String
         let request: EnrollmentRequest
     }
 
-    enum Decision: Sendable {
-        case refuse(RedeemRefusal)
-        case issue(Job)
-    }
-
-    private func issue(_ job: Job) -> RedeemOutcome {
+    /// The issuer, for an approved redemption. True if the profile now waits for the device.
+    @discardableResult
+    func issue(_ job: Job) -> Bool {
         let device: EnrolledDevice
         do {
             device = try issuer.enroll(job.request)
@@ -471,24 +534,18 @@ public final class EnrollmentSetup: Sendable {
                 guard s.serial == job.session else { return }
                 Self.close(&s, .enrollmentFailed, &emitted)
             }
-            return .refused(.failed)
+            return false
         }
         let now = self.now()
-        return update { s, emitted -> RedeemOutcome in
+        return update { s, _ -> Bool in
             // Closed while the issuer ran (cancelled, or past the issuing timeout): the device is on the list, but its
-            // profile is dropped, and the user removes the entry.
-            guard s.serial == job.session else { return .refused(.closed) }
-            if let closed = s.closed { return .refused(closed == .enrollmentFailed ? .failed : .closed) }
-            let ticket = Token.random()
-            s.ticketHash = SHA256Fingerprint(of: Data(ticket.utf8))
+            // profile is dropped; the daemon removes a device whose profile never left (docs/DESIGN.md 6).
+            guard s.serial == job.session, s.closed == nil else { return false }
             s.profile = device.profile.data
             s.issuedAt = now
             s.device = .init(id: device.deviceID, fingerprint: device.fingerprint)
-            emitted.append(.redeemed(name: device.name, model: job.request.model, from: job.request.from))
-            return .issued(Issued(
-                ticket: ticket, deviceID: device.deviceID.rawValue, name: device.name,
-                profileName: s.context.identityProfileName(deviceName: device.name)))
-        } ?? .refused(.closed)
+            return true
+        } ?? false
     }
 
     // MARK: State
@@ -509,8 +566,13 @@ public final class EnrollmentSetup: Sendable {
         var stage = SetupStage.open
         var wrongCodes = 0
         var attempts: [String: [Date]] = [:]
+        /// The addresses that downloaded the CA profile, in order.
+        var caFrom: [String] = []
         var redeemedAt: Date?
         var redeemer: SetupProgress.Redeemer?
+        /// What the issuer gets, once the Mac approves.
+        var request: EnrollmentRequest?
+        var approvedAt: Date?
         var issuedAt: Date?
         var ticketHash: SHA256Fingerprint?
         /// The identity profile, until it's fetched or the setup closes.
@@ -572,11 +634,12 @@ public final class EnrollmentSetup: Sendable {
         guard s.closed == nil else { return nil }
         if let seen = s.firstSeenAt { return (seen.addingTimeInterval(limits.enrolledGrace), .enrolled) }
         if let fetched = s.fetchedAt { return (fetched.addingTimeInterval(limits.signInWait), .noSignIn) }
-        if let redeemed = s.redeemedAt {
+        if let approved = s.approvedAt {
             return s.issuedAt == nil
-                ? (redeemed.addingTimeInterval(limits.issuingTimeout), .enrollmentFailed)
-                : (redeemed.addingTimeInterval(limits.profileLifetime), .profileNotFetched)
+                ? (approved.addingTimeInterval(limits.issuingTimeout), .enrollmentFailed)
+                : (approved.addingTimeInterval(limits.profileLifetime), .profileNotFetched)
         }
+        if let redeemed = s.redeemedAt { return (redeemed.addingTimeInterval(limits.approvalTimeout), .notApproved) }
         return (s.expires, .expired)
     }
 

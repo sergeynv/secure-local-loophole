@@ -92,6 +92,9 @@ public final class SetupAppSession: @unchecked Sendable {
     private var startResult: Result<Started, SetupAppError>?
     private var inputFailure: SetupAppError?
     private var closedSeen = false
+    /// The daemon has sent `redeemed`: the app may answer it, once, with `approve` or `reject`.
+    private var redeemedSent = false
+    private var decided = false
     private var ended = false
 
     fileprivate init(
@@ -120,7 +123,8 @@ public final class SetupAppSession: @unchecked Sendable {
     }
 
     /// Sends one of the daemon's events, waiting at most a second for the app to read it. An app that doesn't read in
-    /// time is ended: its window can't show the setup as it is.
+    /// time is ended: its window can't show the setup as it is. After `redeemed`, and only then, the app may answer
+    /// with `approve` or `reject`.
     public func send(_ event: DaemonEvent) throws(SetupAppError) {
         let line: Data
         do {
@@ -128,6 +132,8 @@ public final class SetupAppSession: @unchecked Sendable {
         } catch {
             throw SetupAppError(.internal, "the event can't be encoded: \(error)")
         }
+        // Before the line goes out, so the app's answer can't arrive first.
+        if case .redeemed = event { condition.withLock { redeemedSent = true } }
         do {
             try child.send(line, timeout: SetupAppLauncher.eventTimeout)
         } catch {
@@ -178,6 +184,12 @@ public final class SetupAppSession: @unchecked Sendable {
                 return (nil, SetupAppError(.internal, "the setup app wrote an event before it started"))
             case (.running, .event(let e)):
                 guard !closedSeen else { return (nil, SetupAppError(.internal, "the setup app wrote after closed")) }
+                if e.isDecision {
+                    guard redeemedSent, !decided else {
+                        return (nil, SetupAppError(.internal, "the setup app wrote \(e.name) out of turn"))
+                    }
+                    decided = true
+                }
                 if case .closed = e { closedSeen = true }
                 return (e, nil)
             case (.running, .failure(let e)):
