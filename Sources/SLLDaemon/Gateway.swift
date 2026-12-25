@@ -847,8 +847,8 @@ public actor Gateway {
 
     // MARK: Periodic work
 
-    /// Every few seconds (Serve's loop): retries every 30 s, and once a minute the device list's last-seen times and
-    /// the expired devices' connections.
+    /// Every few seconds (Serve's loop): retries every 30 s; a server certificate due by the clock alone; once a
+    /// minute the device list's last-seen times and the expired devices' connections.
     public func tick() async {
         let now = env.now()
         if case .refused = health {
@@ -870,6 +870,7 @@ public actor Gateway {
             if cas.values.contains(where: { $0.issueProblem != nil }) || lastScanFailure != nil { again = true }
             if devices.unsaved.0 { saveDevices() }
         }
+        if certificateDueByTheClock(now: now) { again = true }
         if now.timeIntervalSince(lastMinute ?? .distantPast) >= env.options.minuteInterval {
             lastMinute = now
             saveDevices()
@@ -878,6 +879,18 @@ public actor Gateway {
             refreshSightings(now: now)
         }
         if again { await recompute() }
+    }
+
+    /// Whether a CA's server certificate must be reissued by the clock alone (300 of its 397 days, expired, or not
+    /// valid yet) while one of its addresses is present: no network event comes for that, and only a recompute
+    /// reissues. A CA with an issue problem is left to the 30 s retry.
+    func certificateDueByTheClock(now: Date) -> Bool {
+        cas.values.contains { c in
+            guard c.issueProblem == nil, !c.lastPresent.isEmpty, let certificate = c.identity?.certificate else { return false }
+            return ServerCertificates.reissueReasons(current: certificate, ca: c.ca, present: [], now: now).contains {
+                $0 == .aged || $0 == .expired || $0 == .notYetValid
+            }
+        }
     }
 
     func saveDevices() {

@@ -119,6 +119,7 @@ The Touch ID sheet names the app by its `CFBundleName`, hence the app bundle. Th
 | An address goes away (Ethernet unplugged) | **No** |
 | Reissuing anyway | Drop addresses not seen for 24 hours. Last-seen times are kept on disk, so a restart doesn't reset them |
 | 300 of its 397 days, expiry, not this CA's, or a SAN outside the CA's ranges | **Yes** |
+| The clock's reasons (300 days, expired, not valid yet) on a network that doesn't change | **Yes**: no network event comes for them, so the daemon's tick (every 5 s) recomputes when one holds for a CA with an address present |
 | A CA replaced | Its successor issues its own |
 
 Devices never notice: the CA they trust is the same.
