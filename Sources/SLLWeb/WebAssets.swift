@@ -1,7 +1,7 @@
-// The device pages' static parts (docs/DESIGN.md 6, 11): HTML templates, one stylesheet and two small scripts, from the
-// installed web folder's device/, or the working tree's web/device/ in the tests. A missing or broken file fails the
-// load, never a request. Copied from smgw's SMGWeb/WebAssets.swift, without home.html (step 9 adds it: a name, a slot
-// entry and a property) and without the compiled-in fallback: the daemon refuses a web folder it can't load.
+// The device pages' static parts (docs/DESIGN.md 6, 9, 11): HTML templates, one stylesheet and two small scripts, from
+// the installed web folder's device/, or the working tree's web/device/ in the tests. A missing or broken file fails
+// the load, never a request. Copied from smgw's SMGWeb/WebAssets.swift, without the compiled-in fallback: the daemon
+// refuses a web folder it can't load.
 //
 // Templates hold `{{slot}}` placeholders. A slot is filled with `Markup`: text is always HTML-escaped, and only markup
 // this module builds goes in raw. The stylesheet is inlined in every page under a CSP hash, so a page needs no other
@@ -115,6 +115,7 @@ struct Template: Sendable {
 public struct WebAssets: Sendable {
     let setupPage: Template
     let enrollPage: Template
+    let homePage: Template
     let messagePage: Template
     /// The stylesheet, exactly as inlined (its CSP hash is of these bytes).
     let css: String
@@ -143,7 +144,7 @@ public struct WebAssets: Sendable {
     }
 
     /// The device/ files, by name.
-    public static let names = ["setup.html", "enroll.html", "message.html", "style.css", "setup.js", "enroll.js"]
+    public static let names = ["setup.html", "enroll.html", "home.html", "message.html", "style.css", "setup.js", "enroll.js"]
 
     /// Each template's slots: exactly the ones its responder fills.
     public static let slots: [String: Set<String>] = [
@@ -151,6 +152,7 @@ public struct WebAssets: Sendable {
         "enroll.html": [
             "csrf", "css", "homeURL", "hostLabel", "oldAs", "oldHidden", "oldProfileName", "otherCAs", "profileName",
         ],
+        "home.html": ["addresses", "cas", "css", "deviceName", "expiry", "expiryWarning", "hostLabel", "services"],
         "message.html": ["body", "css", "onHost", "title"],
     ]
 
@@ -178,6 +180,7 @@ public struct WebAssets: Sendable {
         }
         setupPage = try template("setup.html")
         enrollPage = try template("enroll.html")
+        homePage = try template("home.html")
         messagePage = try template("message.html")
         css = try text("style.css")
         cssHashSource = Self.hashSource(css)

@@ -123,7 +123,7 @@ final class ExposureLoopTests: XCTestCase {
             XCTAssertEqual(listener.configuration.clientCertificates, .required)
         }
         let state = await g.state()
-        XCTAssertTrue(state.listeners.contains { $0.binding.service == .home && $0.status == .held("the home page isn't part of this build yet") })
+        XCTAssertTrue(state.listeners.contains { $0.binding.service == .home && $0.status == .held("the device pages can't be loaded from the installed web folder, so there's no home page") })
         XCTAssertEqual(state.services.first?.state, .live([wifi.ipv4!, ethernet.ipv4!]))
         XCTAssertNotNil(try t.files.readAddresses(ca: 1).lastSeen(wifi.ipv4!), "the sighting is on disk")
     }

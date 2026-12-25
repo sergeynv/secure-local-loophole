@@ -293,6 +293,7 @@ final class Connection {
     let server: EmbeddedChannel
     let isTLS: Bool
     let local: IPv4Address
+    let port: Int
     var received: [UInt8] = []
     var clientErrors: [any Error] = []
     /// The CSRF token of the last enroll page this connection loaded.
@@ -300,12 +301,13 @@ final class Connection {
 
     init(
         harness: WebHarness, listener: GatewayListener, tls: Bool, identity: ClientIdentityFixture?, from: String,
-        local: IPv4Address
+        local: IPv4Address, port: Int = Ports.setup
     ) throws {
         self.harness = harness
         self.isTLS = tls
         self.local = local
-        let localAddress = try SocketAddress(ipAddress: local.description, port: Ports.setup)
+        self.port = port
+        let localAddress = try SocketAddress(ipAddress: local.description, port: port)
         let remote = try SocketAddress(ipAddress: from, port: Int.random(in: 49152...65535))
         server = EmbeddedChannel(loop: harness.loop)
         server.localAddress = localAddress
@@ -334,7 +336,7 @@ final class Connection {
     }
 
     var isOpen: Bool { server.isActive }
-    var host: String { "\(local):\(Ports.setup)" }
+    var host: String { "\(local):\(port)" }
     var origin: String { (isTLS ? "https://" : "http://") + host }
 
     func pump() {

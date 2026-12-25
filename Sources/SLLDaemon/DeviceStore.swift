@@ -10,6 +10,7 @@ import Foundation
 import NIOConcurrencyHelpers
 import SLLCore
 import SLLProxy
+import SLLWeb
 
 public final class DeviceStore: Sendable {
     private struct State {
@@ -127,5 +128,13 @@ public struct DeviceListAuthorizer: DeviceAuthorizer {
         case .expired(let e): return .expired(DeviceIdentity(id: e.id.rawValue, name: e.name))
         case .unknown: return .unknown
         }
+    }
+}
+
+/// The home page's view of the device list: the signed-in device's name, model and expiry.
+extension DeviceStore: HomeDevices {
+    public func homeDevice(id: String) -> HomeDevice? {
+        guard let id = try? DeviceID(id), let e = device(id: id) else { return nil }
+        return HomeDevice(name: e.name, model: e.model, notAfter: e.notAfter)
     }
 }

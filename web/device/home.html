@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>{{hostLabel}} · Secure Localhost Loophole</title>
+<style>{{css}}</style>
+</head>
+<body>
+<main>
+<p class="sub">Secure Localhost Loophole</p>
+<h1>{{hostLabel}}</h1>
+<p>This device: <b>{{deviceName}}</b>.{{expiry}}</p>
+{{expiryWarning}}
+<h2>Services</h2>
+{{services}}
+<h2>This Mac's addresses</h2>
+{{addresses}}
+{{cas}}
+<p class="note">Safari asks to use the certificate once per address and port: tap Continue.</p>
+</main>
+</body>
+</html>

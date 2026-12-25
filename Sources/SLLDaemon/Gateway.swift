@@ -60,7 +60,8 @@ public struct GatewayEnvironment: Sendable {
     public var now: @Sendable () -> Date
     /// The listening sockets, read before new listeners open (`SocketTable.scan`: a thread of its own, 10 s).
     public var scanSockets: @Sendable () async throws -> SocketTable
-    /// The home page's responder (docs/PLAN.md step 9). Without one, home's listeners stay shut, and say why.
+    /// The home page's responder, in place of the one the gateway makes from the device pages (docs/DESIGN.md 9).
+    /// Without either, home's listeners stay shut, and say why.
     public var home: (any LocalResponder)?
     /// The setup app: Touch ID, then the QR window.
     public var setupApp: any SetupAppService
@@ -199,6 +200,12 @@ public actor Gateway {
     /// The open setup, for event loops: told of every enrolled device's request.
     nonisolated let setupBox: NIOLockedValueBox<EnrollmentSetup?>
     nonisolated let setupEvents: SetupEvents
+    /// What the home page lists, published at every recompute; read by its responder on the event loops.
+    public nonisolated let homeBoard = HomeBoard()
+    /// Home's responder: the environment's, else one over the device pages; nil if they can't be loaded.
+    nonisolated let homeResponder: (any LocalResponder)?
+    /// The CAs' profiles for the home page, made again only when the loaded CAs change.
+    var homeCAs: (key: [String], cas: [SetupCA]) = ([], [])
 
     public init(env: GatewayEnvironment) {
         let devices = DeviceStore(files: env.files)
@@ -218,6 +225,9 @@ public actor Gateway {
         listeners = ListenerSet(factory: env.listenerFactory { channel, binding in
             directory.initialize(channel, binding)
         })
+        homeResponder = env.home ?? env.deviceAssets.map { [homeBoard] in
+            HomeResponder(board: homeBoard, devices: devices, assets: $0, now: env.now)
+        }
         setupEvents.whenClosed { [weak self] _ in Task { await self?.setupClosed() } }
     }
 
@@ -484,6 +494,7 @@ public actor Gateway {
             held = [:]
             directory.set([:])
             built = [:]
+            homeBoard.publish(nil)
             await apply([])
             return
         }
@@ -502,8 +513,8 @@ public actor Gateway {
         conflicts = conflicts.filter { wanted.contains($0.key) }
         var held: [Binding: String] = [:]
         for b in wanted {
-            if b.service == .home, env.home == nil {
-                held[b] = "the home page isn't part of this build yet"
+            if b.service == .home, homeResponder == nil {
+                held[b] = "the device pages can't be loaded from the installed web folder, so there's no home page"
             } else if let c = cas[b.ca] {
                 if c.tls == nil { held[b] = "CA \(b.ca) has no server certificate: \(c.issueProblem ?? "none issued yet")" }
             } else {
@@ -533,6 +544,31 @@ public actor Gateway {
         }
         self.held = held
         await apply(buildListeners(wanted, config: config))
+        publishHome(config)
+    }
+
+    /// The home page's board: the services that are on and where each is open, where home is open, every CA's
+    /// profile.
+    private func publishHome(_ config: Config) {
+        let open = listenerStatus.open
+        func addresses(_ ref: ServiceRef) -> [IPv4Address] { Array(Set(open.filter { $0.service == ref }.map(\.address))).sorted() }
+        let loaded = cas.keys.sorted().compactMap { cas[$0]?.ca }
+        let key = loaded.map { "\($0.number)-\($0.fingerprint.hex)" }
+        if key != homeCAs.key {
+            do {
+                let context = try SetupContext(
+                    hostLabel: config.hostLabel, hostID: Self.hostID(env.localHostName()), homePort: config.homePort, cas: loaded)
+                homeCAs = (key, context.cas)
+                note("home-cas", nil)
+            } catch {
+                homeCAs = (key, [])
+                note("home-cas", "the CAs' profiles can't be made for the home page: \(error)")
+            }
+        }
+        homeBoard.publish(HomeSnapshot(
+            hostLabel: config.hostLabel, port: config.homePort,
+            services: config.services.filter(\.enabled).map { HomeEntry(name: $0.name, port: $0.port, addresses: addresses(.service($0.id))) },
+            addresses: addresses(.home), cas: homeCAs.cas))
     }
 
     /// The listener set, and what changed in the log.
@@ -608,8 +644,9 @@ public actor Gateway {
             let c = ListenerConfiguration(service: o, clientCertificates: .required, plainHTTP: .redirectToHTTPS, tls: tls)
             return (c, "service|\(s.port)|\(s.websocket)")
         case .home:
-            guard let home = env.home, b.port == config.homePort else { return nil }
-            let o = ServiceOptions(name: "home", listenPort: b.port, target: .local(home))
+            guard let home = homeResponder, b.port == config.homePort else { return nil }
+            var o = ServiceOptions(name: "home", listenPort: b.port, target: .local(home))
+            o.maxBodyBytes = 0
             return (ListenerConfiguration(service: o, clientCertificates: .required, plainHTTP: .redirectToHTTPS, tls: tls), "home")
         case .setup:
             return setupConfiguration(for: b, tls: tls)

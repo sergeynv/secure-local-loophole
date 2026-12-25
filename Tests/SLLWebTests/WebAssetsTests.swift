@@ -188,7 +188,7 @@ final class WebAssetsTests: XCTestCase {
         XCTAssertTrue(try text("enroll.html").contains(#"<meta name="sll-csrf" content="{{csrf}}">"#))
         XCTAssertTrue(try text("setup.html").contains(#"<script src="/setup/setup.js" defer></script>"#))
         XCTAssertTrue(try text("enroll.html").contains(#"<script src="/enroll/enroll.js" defer></script>"#))
-        for page in ["setup.html", "enroll.html", "message.html"] {
+        for page in ["setup.html", "enroll.html", "home.html", "message.html"] {
             XCTAssertFalse(try text(page).contains("<script>"), "\(page): no inline script")
             XCTAssertTrue(Self.matches(#"\s(on[a-z]+)="#, in: try text(page)).isEmpty, "\(page): no inline handlers")
         }
