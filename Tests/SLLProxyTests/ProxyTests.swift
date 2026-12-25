@@ -69,6 +69,39 @@ final class ProxyTests: XCTestCase {
         XCTAssertNil(request.header("referer"))
     }
 
+    /// A link from the home page on 8443 is same-site to the browser; the service sees `Sec-Fetch-Site: none`, as from a
+    /// bookmark, for every top-level navigation the gate admits. Everything else goes up as it came.
+    func testAnAdmittedNavigationReachesTheUpstreamAsABookmarkWould() throws {
+        let navigate = ["Sec-Fetch-Mode: navigate", "Sec-Fetch-Dest: document", "Sec-Fetch-User: ?1"]
+        let cases: [(String, [String], String?)] = [
+            ("GET", ["Sec-Fetch-Site: same-site"] + navigate, "none"),
+            ("GET", ["Sec-Fetch-Site: cross-site"] + navigate, "none"),
+            ("GET", ["Sec-Fetch-Site: same-origin"] + navigate, "none"),
+            ("HEAD", ["Sec-Fetch-Site: same-site"] + navigate, "none"),
+            ("GET", ["Sec-Fetch-Site: same-site", "Sec-Fetch-Site: cross-site"] + navigate, "none"),
+            ("GET", ["sec-fetch-site: same-site", "sec-fetch-mode: NAVIGATE", "sec-fetch-dest: Document"], "none"),
+            // Untouched: a fetch, a navigation into a frame, a POST navigation (a form), a navigation that names no
+            // destination, and a request that isn't a browser's.
+            ("GET", ["Sec-Fetch-Site: same-origin", "Sec-Fetch-Mode: cors", "Sec-Fetch-Dest: empty"], "same-origin"),
+            ("GET", ["Sec-Fetch-Site: same-origin", "Sec-Fetch-Mode: navigate", "Sec-Fetch-Dest: iframe"], "same-origin"),
+            ("POST", ["Sec-Fetch-Site: same-origin", "Origin: https://192.168.1.20:4280"] + navigate, "same-origin"),
+            ("GET", ["Sec-Fetch-Site: same-site", "Sec-Fetch-Mode: navigate"], "same-site"),
+            ("GET", [], nil),
+        ]
+        for (method, headers, expected) in cases {
+            let h = try tls()
+            let length = method == "POST" ? ["Content-Length: 0"] : []
+            h.send("\(method) /page HTTP/1.1\r\nHost: 192.168.1.20:4280\r\n"
+                   + (headers + length).map { $0 + "\r\n" }.joined() + "\r\n")
+            let request = try XCTUnwrap(TestRequest(h.upstreamReceived()), "\(method) \(headers): should be proxied")
+            XCTAssertEqual(request.headers("sec-fetch-site"), expected.map { [$0] } ?? [], "\(method) \(headers)")
+            if headers.contains("Sec-Fetch-User: ?1") {
+                XCTAssertEqual(request.header("sec-fetch-mode"), "navigate", "the rest of Fetch Metadata goes up as it came")
+                XCTAssertEqual(request.header("sec-fetch-user"), "?1")
+            }
+        }
+    }
+
     func testLocationIsRewrittenAndCookiesPassThrough() throws {
         let h = try tls()
         h.send(h.get("/login"))

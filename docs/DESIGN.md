@@ -192,6 +192,8 @@ Devices never notice: the CA they trust is the same.
 
 Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `Location` rewritten back, a 16 MiB request body, 60 s for the response head.
 
+**A top-level navigation reaches the service as a bookmark's** (decided after step 9): a GET or HEAD with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document` that the gate admits goes upstream with `Sec-Fetch-Site: none`, whatever the browser sent. A link from the home page on 8443 to a service's port is `same-site` to the browser (one address, another port), and a local tool that takes only `none` or `same-origin` would refuse it, while a bookmark works. The service then can't tell a link from a bookmark: which sites may navigate here is SLL's gate's decision ([10](#10-request-checks)), and cross-site top-level navigations are what the threat model already lets through ([1](#1-threat-model)). Every other request's Fetch Metadata goes up as it came, a frame's navigation, a POST and a fetch included.
+
 ```text
  bindings = { (service, interface address) : service on, interface trusted } ∪ home ∪ setup (while open)
  SCDynamicStore event ─(200 ms)─► classify ─► trusted set changed? ─► close what's gone (and its connections), open what's new
@@ -324,7 +326,7 @@ Kept from smgw (`RequestGate.swift`, `ClientCertificatePolicy.swift`), on every 
 | Target | Origin-form only. No `CONNECT`, absolute form, `.` or `..` segments, or control characters |
 | `Host` | The connection's local address, on this port, which is never left out (it would mean 443); else 421 |
 | `Origin` | When sent, `https://<host>:<port>`; not asked of top-level GET and HEAD navigations, nor on the setup listener, whose plain-HTTP page probes HTTPS across origins |
-| `Sec-Fetch-Site` | Cross-site only for top-level GET or HEAD navigations; everything else same-origin, `none`, or absent |
+| `Sec-Fetch-Site` | Cross-site only for top-level GET or HEAD navigations; everything else same-origin, `none`, or absent. An admitted top-level navigation to a document goes upstream as `none` ([5](#5-exposure)) |
 | WebSocket | Only if the service's switch is on, a GET, and `Origin` its own. Safari sends the device certificate on WebSockets too (B3, B4), so the switch is about the service, not the browser |
 | Headers | Hop-by-hop stripped; the client's `X-Forwarded-*` replaced; no cookie ever set by SLL |
 

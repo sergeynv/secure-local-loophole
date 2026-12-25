@@ -119,6 +119,37 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(out.version, .http1_1)
     }
 
+    /// The rewriter alone: `Sec-Fetch-Site: none` only for a GET or HEAD top-level navigation, whatever the gate does
+    /// with the rest (a same-site fetch never gets this far through the engine).
+    func testOnlyATopLevelNavigationGoesUpAsNone() {
+        let admission = Admission(authority: "192.168.1.20:4280", origin: "https://192.168.1.20:4280", isWebSocket: false)
+        func site(_ method: HTTPMethod, _ headers: [(String, String)]) -> [String] {
+            let head = HTTPRequestHead(version: .http1_1, method: method, uri: "/", headers: HTTPHeaders(
+                [("Host", "192.168.1.20:4280")] + headers))
+            return HeaderRewriter.upstreamRequest(head, upstreamPort: 4280, admission: admission, clientIP: nil)
+                .headers["sec-fetch-site"]
+        }
+        let document = [("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "document")]
+        XCTAssertEqual(site(.GET, [("Sec-Fetch-Site", "same-site")] + document), ["none"])
+        XCTAssertEqual(site(.HEAD, [("Sec-Fetch-Site", "cross-site")] + document), ["none"])
+        XCTAssertEqual(site(.GET, document), ["none"], "a navigation as a bookmark makes it")
+        XCTAssertEqual(site(.GET, [("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Mode", "cors"), ("Sec-Fetch-Dest", "empty")]),
+                       ["same-site"], "a same-site fetch")
+        XCTAssertEqual(site(.GET, [("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Mode", "no-cors"), ("Sec-Fetch-Dest", "image")]),
+                       ["same-site"], "a same-site subresource")
+        XCTAssertEqual(site(.GET, [("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "iframe")]),
+                       ["same-site"], "a navigation into a frame")
+        XCTAssertEqual(site(.POST, [("Sec-Fetch-Site", "same-site")] + document), ["same-site"], "a POST")
+        XCTAssertEqual(site(.PUT, [("Sec-Fetch-Site", "same-origin")] + document), ["same-origin"])
+        XCTAssertEqual(site(.GET, []), [], "nothing added to a request that isn't a browser's")
+
+        let ws = Admission(authority: admission.authority, origin: admission.origin, isWebSocket: true)
+        let upgrade = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/ws", headers: HTTPHeaders(
+            [("Sec-Fetch-Site", "same-origin")] + document))
+        XCTAssertEqual(HeaderRewriter.upstreamRequest(upgrade, upstreamPort: 4280, admission: ws, clientIP: nil)
+            .headers["sec-fetch-site"], ["same-origin"], "never on a WebSocket upgrade")
+    }
+
     func testTheRefererRebase() {
         let origin = "https://192.168.1.20:4280"
         let to = "http://localhost:4280"

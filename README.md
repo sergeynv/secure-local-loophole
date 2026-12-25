@@ -86,6 +86,7 @@ Bookmark `https://<the Mac's address>:8443/`. That's the home page: it lists eve
 - It isn't already listening on every network interface.
 - Its pages don't hard-code `http://localhost:…` links, which would point at the iPad itself.
 - Its page and API share one port.
+- It sees every page you open as if from a bookmark. SLL sends `Sec-Fetch-Site: none` with each top-level page load, a link from the home page included, so a service that refuses navigations from other sites still opens. Its fetches, forms and frames keep the browser's own `Sec-Fetch-Site`, and SLL has already refused any that came from another origin.
 
 ## Security
 
