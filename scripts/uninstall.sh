@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck source-path=SCRIPTDIR
 # Secure Localhost Loophole (SLL): stop it and remove it (docs/DESIGN.md 11). Adapted from smgw's scripts/uninstall.sh
 # (37d8c24), with no installed copy of itself, launchers or staged builds to remove.
 #

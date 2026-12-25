@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck source-path=SCRIPTDIR
 # Secure Localhost Loophole (SLL): build, sign, install and start it (docs/DESIGN.md 11). README.md says what comes
 # next. Adapted from smgw's scripts/install.sh (37d8c24), cut down: SLL builds as you, with the normal toolchain, from
 # the checkout, and uses sudo only to put the files in place. No root build, bare repository, tree hashing, self-export,

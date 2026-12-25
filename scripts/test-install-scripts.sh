@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck source-path=SCRIPTDIR
 # The tests of install.sh and uninstall.sh (docs/PLAN.md step 10), which run anywhere. Adapted from smgw's
 # scripts/test-install-scripts.sh (37d8c24). Only dry runs, each in a world of its own: a fake home, a throwaway git
 # checkout of the package, and a fake root (SLL_TEST_ROOT) whose system tools are stubs that record any call and fail
