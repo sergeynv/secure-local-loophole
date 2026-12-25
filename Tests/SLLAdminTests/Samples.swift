@@ -180,9 +180,27 @@ enum Samples {
         return s
     }
 
+    /// Away from the office, at home: the rules and the CA stay, nothing is trusted here, so every service that's on
+    /// waits; and a device whose certificate runs out in 12 days.
+    static var away: GatewayState {
+        var phone = iPhone
+        phone.notAfter = days(12.5).wholeSeconds
+        return state(config: officeConfig, interfaces: [homeWiFi, ethernetUnplugged], cas: [ca1State], devices: [iPad, phone], generation: 9)
+    }
+
+    /// A setup whose code a device redeemed, after one wrong try: its profile not fetched yet.
+    static var setupRedeemed: GatewayState {
+        var s = setupOpen
+        s.setup = SetupStatus(
+            address: ip("10.20.30.15"), expires: now.addingTimeInterval(480), stage: .redeemed, wrongCodes: 1,
+            redeemedBy: "My iPhone (iPhone) from 10.20.31.80", enrolled: false, closed: nil)
+        s.generation = 44
+        return s
+    }
+
     static let states: [(String, GatewayState)] = [
         ("starting", starting), ("refused", refused), ("first-install", firstInstall), ("desk", desk),
-        ("setup-open", setupOpen), ("troubles", troubles),
+        ("setup-open", setupOpen), ("setup-redeemed", setupRedeemed), ("away", away), ("troubles", troubles),
     ]
 
     // MARK: Proposals
@@ -264,6 +282,7 @@ enum Samples {
             tcp(.v4, "127.0.0.1", 4280, "node", 2301),
             tcp(.v4, "127.0.0.1", 4290, "python3", 2417),
             tcp(.v4, "127.0.0.1", 5173, "node", 2588),
+            tcp(.v4, "127.0.0.1", 5180, "vite", 2702),
             tcp(.v6, "::1", 6006, "storybook", 2610),
             tcp(.v4, "127.0.0.1", 9171, "loophole", ownPID),
             tcp(.v6, "::1", 9171, "loophole", ownPID),

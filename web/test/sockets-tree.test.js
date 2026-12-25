@@ -102,7 +102,7 @@ test("the tree: grouped by interface and address as the scan has it, loopback op
   click(p.window, p.$("add-service"));
   await p.quiet();
   // The head counts every socket, SLL's own among them.
-  assert.deepEqual([...p.$("sockets-head").children].map((c) => c.textContent), ["", "Listening sockets", "19 · 8 SLL", ""]);
+  assert.deepEqual([...p.$("sockets-head").children].map((c) => c.textContent), ["", "Listening sockets", "20 · 8 SLL", ""]);
   // Any address first, then the trusted interfaces, then loopback, open where the apps to expose are.
   assert.deepEqual(top(p), ["wildcard false", "wildcard_pinned_unknown -", "if:en0 false", "if:en8 false", "if:lo0 true"]);
   const lo = item(p, "if:lo0");
@@ -156,7 +156,7 @@ test("the tree: grouped by interface and address as the scan has it, loopback op
   await p.close();
 });
 
-test("each loopback line's offer: the service there already, or why not; Show service goes to it", { skip: SKIP }, async () => {
+test("each loopback line's offer: Expose, the service there already, or why not; Show service goes to it", { skip: SKIP }, async () => {
   const p = await openPage();
   click(p.window, p.$("add-service"));
   await p.quiet();
@@ -168,6 +168,7 @@ test("each loopback line's offer: the service there already, or why not; Show se
     "4280 tcp4, loopback, node 2301, SLL forwards Notes here → Show service",
     "4290 tcp4, loopback, python3 2417, SLL forwards Build Logs here → Show service",
     "5173 tcp4, loopback, node 2588, SLL forwards Dashboard here → Show service",
+    "5180 tcp4, loopback, vite 2702 → Expose",
     "9171 tcp6, loopback, loophole 812, SLL: this page → ",
     "6006 tcp6, loopback, storybook 2610, → can't expose",
   ].map((s) => s.replace(", →", " →")));
@@ -215,7 +216,7 @@ test("the tree's words", () => {
   const groups = fixture("sockets/desk.json").groups;
   const { order, idle, total, own } = treeOrder(groups);
   assert.deepEqual(order.map((g) => g.key), ["wildcard", "wildcard_pinned_unknown", "if:en0", "if:en8", "if:lo0"]);
-  assert.deepEqual([idle.length, total, own], [0, 19, 8]);
+  assert.deepEqual([idle.length, total, own], [0, 20, 8]);
   assert.equal(reachText({ any: 5, pinned: 0, unknown: 1, families: ["4"] }), "+5 any · +1 any?");
   assert.equal(shortAddress("fe80::1c2b:3a4d:5e6f:7081%en0", 19), "fe80::1c2b:…%en0");
   assert.deepEqual(["utun4", "en16", "en2"].sort(bsdOrder), ["en2", "en16", "utun4"]);

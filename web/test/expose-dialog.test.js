@@ -2,8 +2,8 @@
 // Expose in the DOM tier (docs/DESIGN.md 5, 8): an app on 127.0.0.1, from its line in the sockets pop-up, made a
 // service with one request, POST /api/v1/services {name, port, websocket?}: the name from the process's, the port the
 // app's own, the WebSocket switch, where it will answer and what holds the port there, what the daemon would refuse;
-// a refusal said in the dialog, its control enabled again. sockets/desk.json offers no `add` line (every app on
-// 127.0.0.1 there is a service's already), so these tests add one to a copy. Adapted from smgw's
+// a refusal said in the dialog, its control enabled again. sockets/desk.json offers one `add` line (vite on 5180); these
+// tests add two more to a copy, one of them on a port another app holds on every address. Adapted from smgw's
 // web/test/expose-dialog.test.js: no id, listen port, cells, options or staging.
 
 import assert from "node:assert/strict";

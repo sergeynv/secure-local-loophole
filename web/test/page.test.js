@@ -15,7 +15,7 @@ import { fixture, STATES } from "./fixtures.js";
 const banners = (p) => [...p.$("banners").children].map((b) => b.className + ": " + b.textContent);
 
 test("the page renders every state fixture", { skip: SKIP }, async () => {
-  assert.deepEqual(STATES, ["desk", "first-install", "refused", "setup-open", "starting", "troubles"]);
+  assert.deepEqual(STATES, ["away", "desk", "first-install", "refused", "setup-open", "setup-redeemed", "starting", "troubles"]);
   for (const name of STATES) {
     const p = await openPage({ state: fixture("state/" + name + ".json") });
     assert.equal(p.$("offline").hidden, true, name + ": " + p.text("offline"));
@@ -266,4 +266,23 @@ test("a state that never comes is given up on at its deadline", { skip: SKIP }, 
   // The held request never settles: the page is closed without waiting for it.
   p.requests.length = 0;
   await p.window.happyDOM.close();
+});
+
+test("away from the trusted networks: every service that's on waits, and says why; a certificate running out", { skip: SKIP }, async () => {
+  const p = await openPage({ state: fixture("state/away.json") });
+  const states = [...p.$("services").querySelectorAll(".state-waiting")].map((e) => e.textContent);
+  assert.deepEqual(states, ["waiting: the Mac isn't on a trusted network now", "waiting: the Mac isn't on a trusted network now"]);
+  const exp = [...p.$("devices").querySelectorAll(".expiry")];
+  assert.ok(exp[1].classList.contains("expiry-soon"), exp[1].className);
+  assert.ok(exp[1].textContent.endsWith("expires in 12 days"), exp[1].textContent);
+  await p.close();
+});
+
+test("a setup a device redeemed: who, after how many wrong codes", { skip: SKIP }, async () => {
+  const p = await openPage({ state: fixture("state/setup-redeemed.json") });
+  const box = p.$("setup-progress");
+  assert.deepEqual([...box.querySelectorAll("ol.steps li")].map((li) => li.className), ["done", "done", "done", "todo", "todo"]);
+  assert.ok(box.textContent.includes("Redeemed by My iPhone (iPhone) from 10.20.31.80"), box.textContent);
+  assert.ok(box.textContent.includes("1 wrong code tried"), box.textContent);
+  await p.close();
 });

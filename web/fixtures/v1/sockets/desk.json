@@ -400,7 +400,7 @@
       ]
     },
     {
-      "count" : 6,
+      "count" : 7,
       "interface" : {
         "address" : "127.0.0.1",
         "bsd" : "lo0",
@@ -427,7 +427,7 @@
       "subgroups" : [
         {
           "address" : "127.0.0.1",
-          "count" : 4,
+          "count" : 5,
           "key" : "127.0.0.1",
           "kind" : "address",
           "own" : 1,
@@ -495,6 +495,21 @@
               "process" : "node",
               "proto" : "tcp",
               "upstream_of" : "Dashboard"
+            },
+            {
+              "address" : "127.0.0.1",
+              "binding" : "loopback",
+              "count" : 1,
+              "expose" : {
+                "action" : "add"
+              },
+              "family" : "4",
+              "own" : false,
+              "pid" : 2702,
+              "pinned" : false,
+              "port" : 5180,
+              "process" : "vite",
+              "proto" : "tcp"
             }
           ]
         },

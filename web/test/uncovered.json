@@ -33,14 +33,10 @@
     "ExtensionValue.reason": "SLL's certificates have no malformed extension",
     "ExtensionValue.serial": "SLL's certificates name their issuer's key only: no authority key identifier with an issuer name and serial (the certificate fixtures are the daemon's own)",
     "Proposal.candidates[].rule.ca": "a candidate's rule doesn't exist yet: ProposalWire writes it with ca nil",
-    "Service.state.reason": "no state fixture has a service waiting, with its reason (home waits in state/first-install.json); the page's tests use a changed copy",
-    "Setup.redeemed_by": "no state fixture has a setup after redemption: state/setup-open.json is at ca_trusted, and state/troubles.json closed before; the page's tests use a changed copy",
     "SocketGroup.interface.unusable": "sockets/desk.json's interfaces are all usable; the unusable Ethernet of state/troubles.json has no sockets fixture",
     "Sockets.exposure.targets[].interface.unusable": "an Expose target is a trusted address something can open on: SocketsView leaves out the unusable ones",
     "Sockets.exposure.wildcard_ports[].service": "a port held on every address is another app's: SocketsView never names a service for it",
     "Sockets.groups[].interface.unusable": "sockets/desk.json's interfaces are all usable; the unusable Ethernet of state/troubles.json has no sockets fixture",
-    "State.services[].state.reason": "no state fixture has a service waiting, with its reason (home waits in state/first-install.json); the page's tests use a changed copy",
-    "State.setup.redeemed_by": "no state fixture has a setup after redemption: state/setup-open.json is at ca_trusted, and state/troubles.json closed before; the page's tests use a changed copy",
     "Target.interface.unusable": "an Expose target is a trusted address something can open on: SocketsView leaves out the unusable ones"
   }
 }

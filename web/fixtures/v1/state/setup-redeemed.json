@@ -1,0 +1,234 @@
+{
+  "cas" : [
+    {
+      "certificate" : "ca-b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2",
+      "name" : "Example MacBook Pro, SLL CA 1",
+      "number" : 1,
+      "ranges" : [
+        "10.20.30.0/23",
+        "10.20.40.0/23"
+      ],
+      "retired" : false,
+      "rules" : [
+        "office-wifi",
+        "office-ethernet"
+      ],
+      "server" : {
+        "addresses" : [
+          "10.20.30.15",
+          "10.20.40.15"
+        ],
+        "certificate" : "server-41f741f741f741f741f741f741f741f741f741f741f741f741f741f741f741f7",
+        "not_after" : "2028-01-18T08:00:00Z",
+        "sha256" : "41f741f741f741f741f741f741f741f741f741f741f741f741f741f741f741f7"
+      },
+      "sha256" : "b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2"
+    }
+  ],
+  "device_signer" : {
+    "certificate" : "signer-9e639e639e639e639e639e639e639e639e639e639e639e639e639e639e639e63",
+    "sha256" : "9e639e639e639e639e639e639e639e639e639e639e639e639e639e639e639e63"
+  },
+  "devices" : [
+    {
+      "certificate" : "device-3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e",
+      "enrolled" : "2026-12-04T08:00:00Z",
+      "id" : "4f1c2a9be07d43a18c5e6b2d90a7f3c1",
+      "last_seen" : "2026-12-24T07:45:36Z",
+      "model" : "iPad",
+      "name" : "My iPad",
+      "not_after" : "2029-03-08T08:00:00Z",
+      "serial" : "5d2a7e40b1c9f3a8",
+      "sha256" : "3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e3c9e"
+    },
+    {
+      "certificate" : "device-7a417a417a417a417a417a417a417a417a417a417a417a417a417a417a417a41",
+      "enrolled" : "2026-12-22T08:00:00Z",
+      "id" : "a07e5d31c2b84f9e8d16b3c0f2a9e457",
+      "model" : "iPhone",
+      "name" : "My iPhone",
+      "not_after" : "2029-03-26T08:00:00Z",
+      "serial" : "1e9c4b72a05d3f68",
+      "sha256" : "7a417a417a417a417a417a417a417a417a417a417a417a417a417a417a417a41"
+    }
+  ],
+  "generation" : 44,
+  "health" : {
+    "state" : "ready"
+  },
+  "home" : {
+    "port" : 8443,
+    "state" : {
+      "addresses" : [
+        "10.20.30.15",
+        "10.20.40.15"
+      ],
+      "state" : "live"
+    }
+  },
+  "host_label" : "Example MacBook Pro",
+  "interfaces" : [
+    {
+      "address" : "10.20.30.15",
+      "bsd" : "en0",
+      "kind" : "wifi",
+      "label" : "Wi-Fi",
+      "name" : "Wi-Fi",
+      "network" : "office-wifi",
+      "reason" : "on Office Wi-Fi (WPA2_8021X)",
+      "router" : "10.20.30.1",
+      "security" : "WPA2_8021X",
+      "ssid" : "Office Wi-Fi",
+      "subnet" : "10.20.30.0/23",
+      "trusted" : true
+    },
+    {
+      "address" : "10.20.40.15",
+      "bsd" : "en8",
+      "kind" : "ethernet",
+      "label" : "USB 10/100/1000 LAN",
+      "name" : "USB 10/100/1000 LAN",
+      "network" : "office-ethernet",
+      "reason" : "on Ethernet (router 10.20.40.1)",
+      "router" : "10.20.40.1",
+      "subnet" : "10.20.40.0/23",
+      "trusted" : true
+    }
+  ],
+  "listeners" : [
+    {
+      "address" : "10.20.30.15",
+      "ca" : 1,
+      "interface" : "en0",
+      "kind" : "service",
+      "port" : 4280,
+      "service" : "notes",
+      "status" : "open"
+    },
+    {
+      "address" : "10.20.40.15",
+      "ca" : 1,
+      "interface" : "en8",
+      "kind" : "service",
+      "port" : 4280,
+      "service" : "notes",
+      "status" : "open"
+    },
+    {
+      "address" : "10.20.30.15",
+      "ca" : 1,
+      "interface" : "en0",
+      "kind" : "service",
+      "port" : 4290,
+      "service" : "build-logs",
+      "status" : "open"
+    },
+    {
+      "address" : "10.20.40.15",
+      "ca" : 1,
+      "interface" : "en8",
+      "kind" : "service",
+      "port" : 4290,
+      "service" : "build-logs",
+      "status" : "open"
+    },
+    {
+      "address" : "10.20.30.15",
+      "ca" : 1,
+      "interface" : "en0",
+      "kind" : "home",
+      "port" : 8443,
+      "service" : "home",
+      "status" : "open"
+    },
+    {
+      "address" : "10.20.40.15",
+      "ca" : 1,
+      "interface" : "en8",
+      "kind" : "home",
+      "port" : 8443,
+      "service" : "home",
+      "status" : "open"
+    },
+    {
+      "address" : "10.20.30.15",
+      "ca" : 1,
+      "interface" : "en0",
+      "kind" : "setup",
+      "port" : 9171,
+      "service" : "setup",
+      "status" : "open"
+    }
+  ],
+  "notices" : [
+
+  ],
+  "rules" : [
+    {
+      "ca" : 1,
+      "id" : "office-wifi",
+      "kind" : "wifi",
+      "security" : "8021X",
+      "ssid" : "Office Wi-Fi",
+      "subnet" : "10.20.30.0/23"
+    },
+    {
+      "ca" : 1,
+      "dhcp_domain" : "office.example",
+      "id" : "office-ethernet",
+      "kind" : "ethernet",
+      "router_in" : "10.20.40.1/32",
+      "server_in" : "10.20.40.2/32",
+      "subnet" : "10.20.40.0/23"
+    }
+  ],
+  "services" : [
+    {
+      "enabled" : true,
+      "id" : "notes",
+      "name" : "Notes",
+      "port" : 4280,
+      "state" : {
+        "addresses" : [
+          "10.20.30.15",
+          "10.20.40.15"
+        ],
+        "state" : "live"
+      },
+      "websocket" : false
+    },
+    {
+      "enabled" : true,
+      "id" : "build-logs",
+      "name" : "Build Logs",
+      "port" : 4290,
+      "state" : {
+        "addresses" : [
+          "10.20.30.15",
+          "10.20.40.15"
+        ],
+        "state" : "live"
+      },
+      "websocket" : true
+    },
+    {
+      "enabled" : false,
+      "id" : "dashboard",
+      "name" : "Dashboard",
+      "port" : 5173,
+      "state" : {
+        "state" : "off"
+      },
+      "websocket" : false
+    }
+  ],
+  "setup" : {
+    "address" : "10.20.30.15",
+    "enrolled" : false,
+    "expires" : "2026-12-24T08:08:00Z",
+    "redeemed_by" : "My iPhone (iPhone) from 10.20.31.80",
+    "stage" : "redeemed",
+    "wrong_codes" : 1
+  },
+  "version" : "0.1.0"
+}
