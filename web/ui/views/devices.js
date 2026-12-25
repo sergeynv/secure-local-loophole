@@ -1,0 +1,122 @@
+// @ts-check
+// Devices (docs/DESIGN.md 6, 7): each device's name, model, enrollment, certificate (a link) and how long it has left,
+// worked out here from its date and this browser's clock, warned of within 30 days; last seen. Remove is immediate and
+// needs no Touch ID; Rename is for the page only. Add a device asks the daemon to start a setup: the setup app on the
+// Mac asks for Touch ID and shows the QR code, which this page never shows, nor the code. Then the setup's progress
+// from the state, with Cancel. Adapted from smgw's web/ui/views/devices.js: no revoke sheet, no setup address picker.
+
+import { $, el, labelNode } from "../lib/dom.js";
+import { clock, day, expiry, grouped, plural, when } from "../lib/format.js";
+import { addressLabel } from "../model/iface.js";
+import { closedText, setupOpen, setupSteps } from "../model/devices.js";
+import { ask, control } from "./ask.js";
+import { certLink } from "./certificates.js";
+import { listenerIssues } from "./services.js";
+
+/** @typedef {import("../lib/store.js").Page} Page */
+
+/** @param {Page} page */
+export function renderDevices(page) {
+  const s = page.store.state, ready = s.health.state === "ready", now = page.env.now();
+  const t = $("devices");
+  t.replaceChildren();
+  if (s.devices.length) {
+    t.append(el("thead", {}, el("tr", {}, ...["Device", "Model", "Enrolled", "Certificate", "Expires", "Last seen", ""].map((h) => el("th", {}, h)))));
+    const body = el("tbody", {});
+    for (const d of s.devices) {
+      const x = expiry(d.not_after, now);
+      body.append(el("tr", { "data-device": d.id },
+        el("td", {}, el("span", { class: "dev-name" }, d.name)),
+        el("td", {}, d.model),
+        el("td", {}, day(d.enrolled)),
+        el("td", { class: "fp" }, certLink(page, d.certificate, grouped(d.sha256.slice(0, 16)), "device", d.name + "'s certificate")),
+        el("td", { class: "expiry expiry-" + x.level, title: when(d.not_after) }, day(d.not_after), el("br"), x.text),
+        el("td", {}, d.last_seen ? when(d.last_seen) : el("span", { class: "dim" }, "never")),
+        el("td", { class: "actions" }, renameDevice(page, d), " ", removeDevice(page, d))));
+    }
+    t.append(body);
+  } else {
+    t.append(el("tbody", {}, el("tr", {}, el("td", { class: "dim" }, "No device yet. Add a device to enroll your iPad or iPhone."))));
+  }
+
+  const signer = $("signer");
+  signer.replaceChildren();
+  if (s.device_signer) {
+    signer.append("Device certificates are issued by the device-signing certificate, which no device ever installs: SHA-256 ",
+      el("span", { class: "fp" }, certLink(page, s.device_signer.certificate, grouped(s.device_signer.sha256.slice(0, 16)) + " …", "signer",
+        "the device-signing certificate")));
+  }
+  const open = setupOpen(s.setup), active = s.cas.some((/** @type {any} */ c) => !c.retired);
+  control(page, "setup", $("setup"), !ready || open || !active);
+  $("setup").title = !ready ? "Nothing can change until it's ready" : open ? "A setup is open already" : !active ? "Trust a network first: enrolling needs its CA" : "";
+}
+
+/** @param {Page} page @param {any} d */
+function renameDevice(page, d) {
+  const b = el("button", { type: "button" }, "Rename");
+  control(page, "device-rename|" + d.id, b);
+  b.addEventListener("click", async () => {
+    const name = window.prompt("A new name for " + d.name + " (on this page only):", d.name);
+    if (name === null || !name.trim() || name.trim() === d.name) return;
+    await ask(page, { key: "device-rename|" + d.id, control: b, waiting: "Renaming " + d.name + "…",
+      call: () => page.api.renameDevice(d.id, name.trim()), done: (r) => "Renamed to " + r.body.name + "." });
+  });
+  return b;
+}
+
+/** Remove: at once, no Touch ID; its connections close. @param {Page} page @param {any} d */
+function removeDevice(page, d) {
+  const b = el("button", { type: "button", class: "danger" }, "Remove");
+  control(page, "device-remove|" + d.id, b);
+  b.addEventListener("click", async () => {
+    if (!window.confirm("Remove " + d.name + "? It's refused at once, and its connections close.")) return;
+    await ask(page, { key: "device-remove|" + d.id, control: b, waiting: "Removing " + d.name + "…",
+      call: () => page.api.removeDevice(d.id),
+      done: () => d.name + " is removed: it's refused from now on. Remove its profile on the device too: "
+        + "Settings › General › VPN & Device Management." });
+  });
+  return b;
+}
+
+/** The setup's progress, as the state has it: never the code. @param {Page} page */
+export function renderSetup(page) {
+  const s = page.store.state, p = s.setup, box = $("setup-progress");
+  box.replaceChildren();
+  if (!p) return;
+  const on = addressLabel(p.address, s);
+  const where = [el("span", { class: "mono" }, p.address), on ? " " : "", on ? labelNode(on) : ""];
+  if (setupOpen(p)) {
+    box.append(el("p", { class: "setup-head" }, "A setup is open on ", ...where, ", until " + clock(p.expires) + "."),
+      el("ol", { class: "steps" }, ...setupSteps(p).map((x) => el("li", { class: x.done ? "done" : "todo" }, x.text))));
+    if (p.wrong_codes) box.append(el("p", { class: "warn" }, plural(p.wrong_codes, "wrong code", "wrong codes") + " tried: 5 close the setup."));
+    const cancel = control(page, "setup-cancel", el("button", { type: "button" }, "Cancel the setup"));
+    cancel.addEventListener("click", () => ask(page, { key: "setup-cancel", control: cancel, waiting: "Cancelling the setup…",
+      call: () => page.api.cancelSetup(), done: () => "The setup is cancelled: its window on the Mac closes." }));
+    box.append(el("p", {}, cancel));
+  } else {
+    box.append(el("p", { class: p.closed === "enrolled" ? "ok" : "dim" }, "The last setup, on ", ...where, ", closed: " + closedText(p.closed || "") + "."));
+    const facts = [];
+    if (p.redeemed_by) facts.push("Redeemed by " + p.redeemed_by + ".");
+    if (p.wrong_codes && p.closed !== "too_many_wrong_codes") facts.push(plural(p.wrong_codes, "wrong code was", "wrong codes were") + " tried.");
+    if (p.enrolled) facts.push("The device's first request arrived.");
+    if (facts.length) box.append(el("p", { class: "dim" }, facts.join(" ")));
+  }
+  const issues = listenerIssues(page, (l) => l.kind === "setup");
+  if (issues) box.append(issues);
+}
+
+/** Add a device: the daemon starts the setup app, which asks for Touch ID on the Mac; the answer can take two minutes.
+ * @param {Page} page */
+export function mountDevices(page) {
+  const b = $("setup");
+  b.addEventListener("click", () => ask(page, {
+    key: "setup", control: b,
+    waiting: "Confirm on the Mac: the setup app asks for Touch ID, then shows the QR code in its window there.",
+    call: () => page.api.setup(),
+    done: (r) => {
+      const on = addressLabel(r.body.address, page.store.state);
+      return "A setup is open on " + r.body.address + (on ? " (" + on.text + ")" : "") + " until " + clock(r.body.expires)
+        + ": scan the QR code in the window on the Mac with the device's camera.";
+    },
+  }));
+}

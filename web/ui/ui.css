@@ -1,0 +1,245 @@
+/* The admin page's one stylesheet (docs/DESIGN.md 8), light and dark. No inline style anywhere: the CSP allows none.
+   Adapted from smgw's web/ui/ui.css: no grid or staging; the sockets tree in a pop-up; the dialogs share one frame;
+   networks, CAs, devices and the setup's steps. */
+:root {
+  color-scheme: light dark;
+  --fg: #1d1d1f; --bg: #fbfbfd; --dim: #6e6e73; --line: #d2d2d7; --card: #fff;
+  --ok: #1f7a35; --wait: #9a6700; --err: #b42318; --accent: #0066cc;
+  --trusted-bg: #e3f5e8; --trusted-badge: #248a3d;
+  --own-bg: #e3edff; --own-fg: #0050a8; --wild: #a15c00; --pin: #6f42c1;
+  --guide: #c7c7cc; --hover: rgba(0, 0, 0, 0.045);
+  --ok-bg: #e3f5e8; --wait-bg: #fff4d6; --err-bg: #fde8e6; --ca-bg: #efe8ff; --ca-fg: #5b3ab0; --on-accent: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #f5f5f7; --bg: #161617; --dim: #a1a1a6; --line: #424245; --card: #1d1d1f;
+          --ok: #4cc26a; --wait: #f0b429; --err: #ff6b5e; --accent: #4da3ff;
+          --trusted-bg: #1c3a25; --trusted-badge: #30d158;
+          --own-bg: #15335a; --own-fg: #9ccaff; --wild: #f5b553; --pin: #c6a9ff;
+          --guide: #545458; --hover: rgba(255, 255, 255, 0.06);
+          --ok-bg: #1c3a25; --wait-bg: #3d3112; --err-bg: #44201c; --ca-bg: #2e2450; --ca-fg: #c6a9ff; --on-accent: #000; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 1100px; padding: 16px 20px 48px; font: 14px/1.45 system-ui, sans-serif;
+       color: var(--fg); background: var(--bg); }
+h1 { font-size: 22px; margin: 8px 0 2px; }
+h1 #host { font-weight: 400; }
+h2 { font-size: 17px; margin: 0 0 8px; }
+h3 { font-size: 14px; margin: 12px 0 4px; }
+header p { margin: 0 0 4px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 14px 0; }
+.dim { color: var(--dim); }
+.ok { color: var(--ok); }
+.warn { color: var(--wait); }
+.no { color: var(--err); }
+.mono, pre, td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--dim); font-size: 12px; }
+td.actions { text-align: right; white-space: nowrap; }
+td.mono, td.nowrap { white-space: nowrap; }
+input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; vertical-align: -2px; }
+.scroll { overflow-x: auto; }
+.banner { border-radius: 8px; padding: 10px 12px; margin: 10px 0; border: 1px solid var(--wait); color: var(--wait); }
+.banner.refused { border: 2px solid var(--err); color: var(--err); background: var(--err-bg); font-size: 15px; }
+.banner.info { border-color: var(--accent); color: var(--accent); }
+.message { border-radius: 8px; padding: 10px 12px; margin: 10px 0; border: 1px solid var(--accent); }
+.message.err, .dialog-message.err { border-color: var(--err); color: var(--err); }
+.message ul, .dialog-message ul { margin: 4px 0 0; padding-left: 20px; }
+.dialog-message { border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; border: 1px solid var(--accent); }
+.offer { border: 1px solid var(--accent); border-radius: 8px; padding: 2px 12px; margin: 10px 0; background: var(--own-bg); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+label { color: var(--fg); }
+input, select, button { font: inherit; }
+input { padding: 3px 6px; }
+button { padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.danger { color: var(--err); border-color: var(--err); }
+button.danger-fill { background: var(--err); border-color: var(--err); color: var(--on-accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+ul.plain { list-style: none; padding: 0; margin: 4px 0; }
+ul.plain li { padding: 2px 0; }
+pre { white-space: pre-wrap; word-break: break-all; max-height: 420px; overflow: auto; background: var(--bg);
+      border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
+legend { font-weight: 600; }
+details summary { cursor: pointer; font-weight: 600; }
+
+/* Services: each on or off, its state; the listeners held or failed beneath it. */
+.svc-name, .dev-name { font-weight: 600; }
+.state-live { color: var(--ok); }
+.state-waiting { color: var(--wait); }
+.state-off { color: var(--dim); }
+tr.issues-row td { border-bottom: 1px solid var(--line); padding-top: 0; padding-left: 24px; }
+ul.issues { margin: 0; }
+.issue-held .issue-what { color: var(--wait); font-weight: 600; }
+.issue-failed .issue-what { color: var(--err); font-weight: 600; }
+.home { margin-top: 8px; }
+tr.flash > td { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: var(--wait-bg); } to { background: transparent; } }
+
+/* Networks: each interface's label, its address, its verdict. */
+ul.ifaces li.iface-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 6px; border-radius: 6px; }
+ul.ifaces li.iface-row.trusted { background: var(--trusted-bg); }
+.unusable { flex-basis: 100%; }
+
+/* CAs: one card each; a retired one dim, one with a problem outlined in red. */
+.ca { border: 1px solid var(--line); border-radius: 8px; padding: 2px 12px 4px; margin: 8px 0; }
+.ca h3 { margin: 8px 0 6px; }
+.ca .ca-name { font-weight: 400; }
+.ca.retired { opacity: 0.75; }
+.ca.troubled { border-color: var(--err); }
+.ca p { margin: 6px 0; }
+.retired-badge { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 7px;
+                 border-radius: 9px; background: var(--wait-bg); color: var(--wait); }
+.fp { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; word-spacing: 0.1em; }
+/* A fingerprint's groups: an underline would run through the spaces between them, like underscores. */
+.fp a.cert-link { text-decoration: none; }
+.fp a.cert-link:hover { text-decoration: underline; }
+ul.addresses { margin: 2px 0 0; }
+
+/* Devices: the expiry warned of within 30 days, red once past; the setup's steps ticked as they're done. */
+.expiry-soon { color: var(--wait); font-weight: 600; }
+.expiry-expired { color: var(--err); font-weight: 600; }
+ol.steps { list-style: none; padding: 0; margin: 4px 0; }
+ol.steps li { padding: 1px 0; }
+ol.steps li::before { display: inline-block; width: 1.4em; content: "○"; color: var(--dim); }
+ol.steps li.done::before { content: "✓"; color: var(--ok); font-weight: 700; }
+ol.steps li.todo { color: var(--dim); }
+
+/* The sockets pop-up's tree, drawn as a terminal tree view draws one: a monospace line per node, names bold, metadata
+   dim, counts grey in one column at the right whatever the depth. The guides are each child's borders (a vertical
+   through it and its children, a stub to its line; the last child's vertical stops at its line), so they stay crisp
+   and line up at every depth. A long value ends in an ellipsis; its tooltip has it whole. */
+.tree-head, ul.tree { font: 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace; }
+ul.tree, ul.tree ul { list-style: none; margin: 0; padding: 0; }
+ul.tree ul { margin-left: 7px; }
+ul.tree ul > li { position: relative; padding-left: 13px; }
+ul.tree ul > li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--guide); }
+ul.tree ul > li:last-child::before { bottom: auto; height: 10px; }
+ul.tree ul > li::after { content: ""; position: absolute; left: 0; top: 10px; width: 10px; border-top: 1px solid var(--guide); }
+ul.tree li:focus { outline: none; }
+ul.tree li:focus-visible > .tl { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tl, .tree-head { display: grid; column-gap: 1ch; align-items: center; min-height: 20px; padding: 0 4px; border-radius: 4px;
+                  white-space: nowrap; }
+.tl > *, .tree-head > *, .tl .main > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
+.tl.can { cursor: pointer; }
+/* First level: caret, the interface's label, address/prefix, count, reach. Second: caret, name, count, reach (empty),
+   so the counts line up. Third, a socket: port, proto, binding, process and pid, SLL's or what it forwards, ×N, and
+   what the page offers there; a group whose lines offer nothing gives that column up. */
+.tl.top, .tree-head { grid-template-columns: 14px minmax(0, 40ch) minmax(0, 1fr) 11ch 18ch; }
+.tl.sub { grid-template-columns: 14px minmax(0, 1fr) 11ch 18ch; }
+.tl.sock { grid-template-columns: 6ch 6ch 13ch minmax(0, 22ch) minmax(0, 1fr) 4ch 9.5em; }
+.tl.sock.bare { grid-template-columns: 6ch 6ch 13ch minmax(0, 22ch) minmax(0, 1fr) 4ch 0; }
+.tl .glabel, .tree-head .glabel { grid-column: 2 / 4; font-weight: 700; }
+.tl .idle-list { grid-column: 2 / 4; }
+.caret { display: flex; align-items: center; justify-content: center; color: var(--dim); }
+.chevron { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round;
+           stroke-linejoin: round; transition: transform 0.12s; }
+li[aria-expanded="true"] > .tl > .caret .chevron { transform: rotate(90deg); }
+.tl .label, .tl .port { font-weight: 700; }
+.tl .n, .tree-head .n { text-align: right; color: var(--dim); }
+.tl .reach, .tl .desc, .tl .proto, .tl .pid, .tl .times { color: var(--dim); }
+.tl .reach { padding-left: 2ch; }
+.tl .main, .tl .proc { display: flex; gap: 1ch; }
+.tl .proc > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl .proc .pid { flex: none; min-width: 5ch; }
+.tl .main .label { flex: 0 1 auto; min-width: 12ch; }
+.tl .main .addr { flex: none; min-width: 8ch; }
+.tl .act { overflow: visible; text-align: right; }
+/* A trusted interface's line is green, its seal's check cut out of that green. An idle one is dim. */
+.tl.trusted { background-color: var(--trusted-bg); }
+.tl.idle { color: var(--dim); }
+.tl .idle-word { font-weight: 600; margin-right: 2ch; }
+.trusted-badge { display: block; width: 14px; height: 14px; }
+/* An interface's label, wherever the page names an interface (model/iface.js, lib/dom.js's labelNode): the badge, the
+   trusted seal or an emoji in the seal's 14px box; the title semi-bold; in parentheses, the BSD name italic and the
+   port's name regular, or a dim word for why there's none. */
+.iface-label { font-weight: 400; white-space: nowrap; }
+.iface-badge { display: inline-block; overflow: hidden; width: 14px; height: 14px; margin-right: 0.45em; vertical-align: -2px;
+               font: normal 12px/14px system-ui, sans-serif; text-align: center; }
+.iface-badge[data-badge]::before { content: attr(data-badge); }
+.iface-title { font-weight: 600; }
+.iface-bsd { font-style: italic; }
+.iface-none { color: var(--dim); }
+.trusted-badge .seal { fill: var(--trusted-badge); }
+.trusted-badge .check { fill: none; stroke: var(--trusted-bg); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+button.expose { padding: 0 9px; font: 11px/16px system-ui, sans-serif; }
+.expose-note { font: 11px/16px system-ui, sans-serif; cursor: help; }
+.bind-wildcard { color: var(--wild); }
+.bind-pinned { color: var(--pin); }
+.mark { display: inline-block; width: 1em; height: 1em; vertical-align: -0.15em; margin-right: 3px; fill: none;
+        stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.own-badge { display: inline-block; font-size: 11px; font-weight: 600; line-height: 15px; padding: 0 6px; margin-right: 6px;
+             border-radius: 8px; background: var(--own-bg); color: var(--own-fg); }
+
+/* Certificates: every one is a link (each CA's fingerprint, its server certificate, the device signer, each device)
+   that opens it in a modal dialog, laid out as a certificate viewer lays one out. */
+a { color: var(--accent); }
+a.cert-link { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px;
+              cursor: pointer; overflow-wrap: anywhere; }
+a.cert-link:hover { text-decoration-thickness: 2px; }
+a.cert-link:focus-visible, a.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.kind-badge, .status-badge, .critical { display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.5;
+  padding: 0 7px; border-radius: 9px; white-space: nowrap; }
+.kind-badge { background: var(--own-bg); color: var(--own-fg); min-width: 4.6em; text-align: center; }
+.kind-badge.kind-ca { background: var(--ca-bg); color: var(--ca-fg); }
+.status-valid { background: var(--ok-bg); color: var(--ok); }
+.status-expiring, .status-not-yet-valid { background: var(--wait-bg); color: var(--wait); }
+.status-expired { background: var(--err-bg); color: var(--err); }
+.critical { background: var(--err-bg); color: var(--err); margin-left: 8px; }
+a.button { display: inline-block; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card);
+           color: var(--fg); text-decoration: none; }
+
+/* Every dialog: one frame, a head with the title and Close, a body that scrolls. */
+dialog.dialog { padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg);
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3); }
+dialog.dialog.wide { width: min(1080px, calc(100vw - 32px)); }
+dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+.frame { display: flex; flex-direction: column; max-height: calc(100vh - 50px); }
+.head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 14px 18px 10px;
+        border-bottom: 1px solid var(--line); }
+.heading { min-width: 0; }
+.head h2 { margin: 0 0 4px; font-size: 17px; overflow-wrap: anywhere; }
+.head .sub { margin: 0; }
+.cert-badges { margin: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.close { flex: none; }
+.body { padding: 4px 18px 18px; overflow: auto; min-height: 0; }
+.cert-sub { margin: 8px 0 0; }
+.cert-section { margin-top: 14px; }
+.cert-section h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); margin: 0 0 4px;
+                   padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+.cert-ext { margin: 8px 0 10px; }
+.cert-ext h4 { font-size: 13px; margin: 0 0 2px; }
+.oid { font-weight: 400; margin-left: 8px; font-size: 11px; }
+dl.kv { display: grid; grid-template-columns: 11.5em minmax(0, 1fr); gap: 2px 16px; margin: 0; }
+dl.kv dt { color: var(--dim); }
+dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+dl.kv dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+ul.names { margin: 0; }
+details.pem summary { cursor: pointer; color: var(--accent); margin: 4px 0; font-weight: 400; }
+pre.pem-text { white-space: pre; overflow-x: auto; word-break: normal; max-height: 260px; }
+@media (max-width: 560px) { dl.kv { grid-template-columns: minmax(0, 1fr); } dl.kv dd { margin-bottom: 4px; } }
+
+/* Expose, Trust networks, Replace the CAs: a form in the dialog's frame. */
+.expose-form { margin-top: 10px; }
+.expose-warning { border: 1px solid var(--wait); background: var(--wait-bg); color: var(--fg); border-radius: 8px;
+                  padding: 8px 10px; margin: 10px 0 12px; }
+.expose-fields { margin: 0 0 10px; }
+.expose-fields label { display: inline-flex; gap: 6px; align-items: baseline; }
+.expose-where h3 { margin: 12px 0 4px; }
+li.expose-target { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.avail { font-size: 12px; overflow-wrap: anywhere; }
+.avail-free { color: var(--ok); }
+.avail-no { color: var(--err); }
+.expose-actions { display: flex; gap: 8px; justify-content: flex-end; margin: 14px 0 0; }
+.candidate { display: flex; flex-direction: column; gap: 2px; padding: 6px 2px; border-top: 1px dotted var(--line); }
+.candidate:first-of-type { border-top: 0; }
+.candidate .cand-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.candidate .cand-rule, .candidate .cand-warning, .candidate .cand-problem { padding-left: 1.7em; font-size: 13px; }
+.trust-notes p { margin: 8px 0; }
+.trust-notes.stale { opacity: 0.5; }
+.refusal { font-weight: 600; }
+.replace-option { display: block; padding: 3px 0; }

@@ -156,6 +156,13 @@ The setup app's protocol and the enrollment's edge cases are in [DESIGN.md](DESI
   - Swift: the guards (Host, loopback, another user's process, CSRF, Origin); every route against the schema; the state unchanged until the generation moves;
   - node with happy-dom: the page over every state fixture; the pop-up scans only while it's open.
 - **Done when** both sides pass, the shot tool renders every state, and nothing listens on 9173.
+- **The page, decided on the way:**
+  - every request has a deadline a little past the daemon's own (35 s for a GET, 160 s for a POST, which covers the setup app's Touch ID), and every answer must be JSON, so no action is left waiting;
+  - the poll skips its turn while a state request is still out; the sockets pop-up skips a tick while a scan is out, and opens with loopback unfolded, where the apps to expose are;
+  - removing a device, a service, a rule or a CA asks the browser's confirm first: one click, nothing to wait on;
+  - Add a device sends `{}`, the daemon picking the address (the setup window has the picker), and is off while a setup is open or no CA is active;
+  - Expose sends `{name, port}`, and `websocket: true` only when ticked, never an `id`;
+  - `web/test/uncovered.json` lists the schema properties no fixture shows; it isn't under `web/fixtures/v1/`, where the Swift contract test reads every file as an API body.
 
 ## Step 9. The home page and the self-test
 

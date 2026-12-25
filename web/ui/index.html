@@ -1,0 +1,142 @@
+<!doctype html>
+<!-- The admin page on localhost:9171 (docs/DESIGN.md 8): its markup, served by the daemon with its CSRF token filled
+     in; one stylesheet and one module, no inline script or style (the CSP allows neither). Adapted from smgw's
+     web/ui/index.html: services on or off, networks and CAs, devices; the sockets in a pop-up. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="sll-csrf" content="{{csrf}}">
+<title>Secure Localhost Loophole</title>
+<link rel="stylesheet" href="/ui/ui.css">
+<script type="module" src="/ui/main.js"></script>
+</head>
+<body>
+<main id="page">
+<header>
+  <h1>Secure Localhost Loophole <span id="host" class="dim"></span></h1>
+  <p class="dim">Your Mac's localhost pages, for your own iPad and iPhone only. <span id="version"></span></p>
+</header>
+<noscript><p class="banner refused">This page needs JavaScript.</p></noscript>
+<div id="offline" class="banner refused" role="alert" hidden></div>
+<div id="banners"></div>
+<div id="message" class="message" role="status" aria-live="polite" hidden></div>
+
+<section aria-labelledby="services-title">
+  <h2 id="services-title">Services</h2>
+  <p class="dim">A service that's on answers at every address this Mac has on a trusted network, on its own port, for
+    enrolled devices only, and is forwarded to the same port on 127.0.0.1.</p>
+  <p id="services-hint" class="warn" hidden>No network is trusted yet, so nothing answers on the network. Trust a network
+    first, under Networks.</p>
+  <div class="scroll"><table id="services"></table></div>
+  <p><button id="add-service" type="button" class="primary">Add a service</button></p>
+  <div id="home" class="home"></div>
+</section>
+
+<section aria-labelledby="networks-title">
+  <h2 id="networks-title">Networks</h2>
+  <p class="dim">Ports open only on trusted networks, and close when the Mac leaves one.</p>
+  <ul id="interfaces" class="plain ifaces"></ul>
+  <div id="trust-offer" class="offer" hidden>
+    <p><strong>Trust a network to start.</strong> Connect everything you'll use here, Wi-Fi and Ethernet both, then
+      trust them in one step: one CA names them all, and each device installs its profile once.</p>
+  </div>
+  <div class="scroll"><table id="rules"></table></div>
+  <p><button id="trust" type="button" class="primary">Trust networks</button></p>
+</section>
+
+<section aria-labelledby="cas-title">
+  <h2 id="cas-title">Certificate authorities</h2>
+  <p class="dim">Each device trusts these CAs. Each vouches for this Mac at the addresses in its ranges, and for no host
+    name. Nothing replaces or removes one unless you do it here.</p>
+  <div id="cas"></div>
+  <p><button id="replace" type="button">Replace the CAs…</button></p>
+</section>
+
+<section aria-labelledby="devices-title">
+  <h2 id="devices-title">Devices</h2>
+  <p class="dim">Only these devices get in. Removing one refuses it at once, with no Touch ID.</p>
+  <div class="scroll"><table id="devices"></table></div>
+  <p><button id="setup" type="button" class="primary">Add a device</button></p>
+  <p class="dim">The setup app on this Mac asks for Touch ID, then shows the QR code in its own window. This page never
+    shows the code.</p>
+  <div id="setup-progress"></div>
+  <p id="signer" class="dim"></p>
+</section>
+
+<section>
+  <details id="log-fold">
+    <summary>Log</summary>
+    <pre id="log"></pre>
+  </details>
+</section>
+</main>
+
+<dialog id="cert-dialog" class="dialog" aria-labelledby="cert-title">
+  <div class="frame">
+    <div class="head">
+      <div class="heading"><h2 id="cert-title">Certificate</h2><p id="cert-badges" class="cert-badges"></p></div>
+      <button id="cert-close" type="button" class="close" data-close>Close</button>
+    </div>
+    <div id="cert-body" class="body"></div>
+  </div>
+</dialog>
+
+<dialog id="sockets-dialog" class="dialog wide" aria-labelledby="sockets-title">
+  <div class="frame">
+    <div class="head">
+      <div class="heading"><h2 id="sockets-title">Add a service</h2>
+        <p class="dim sub">Every listening socket on this Mac, by where it's bound, scanned every 3 s while this is open.
+          Expose an app on 127.0.0.1 to make it a service.</p></div>
+      <button id="sockets-close" type="button" class="close" data-close>Close</button>
+    </div>
+    <div class="body">
+      <p id="sockets-status" class="dialog-message" role="status" hidden></p>
+      <div id="sockets-head" class="tree-head"></div>
+      <ul id="sockets-tree" class="tree" role="tree" aria-label="Listening sockets, by where they're bound"></ul>
+      <p id="sockets-note" class="dim" hidden></p>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="expose-dialog" class="dialog" aria-labelledby="expose-title">
+  <div class="frame">
+    <div class="head">
+      <div class="heading"><h2 id="expose-title">Expose</h2><p id="expose-sub" class="dim sub"></p></div>
+      <button id="expose-close" type="button" class="close" data-close>Close</button>
+    </div>
+    <div class="body">
+      <p id="expose-message" class="dialog-message" role="status" hidden></p>
+      <div id="expose-body"></div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="trust-dialog" class="dialog" aria-labelledby="trust-title">
+  <div class="frame">
+    <div class="head">
+      <div class="heading"><h2 id="trust-title">Trust networks</h2></div>
+      <button id="trust-close" type="button" class="close" data-close>Close</button>
+    </div>
+    <div class="body">
+      <p id="trust-message" class="dialog-message" role="status" hidden></p>
+      <div id="trust-body"></div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="replace-dialog" class="dialog" aria-labelledby="replace-title">
+  <div class="frame">
+    <div class="head">
+      <div class="heading"><h2 id="replace-title">Replace the CAs</h2></div>
+      <button id="replace-close" type="button" class="close" data-close>Close</button>
+    </div>
+    <div class="body">
+      <p id="replace-message" class="dialog-message" role="status" hidden></p>
+      <div id="replace-body"></div>
+    </div>
+  </div>
+</dialog>
+</body>
+</html>
