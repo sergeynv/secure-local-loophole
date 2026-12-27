@@ -361,11 +361,22 @@ public struct SetupSnapshot: Equatable, Sendable, CustomStringConvertible, Custo
     public let closedLine: String?
 
     /// Every text the window shows as text: all but the QR's payload.
+    /// Built in steps: one long `+` chain is past the type checker's limit in a release build.
     public var texts: [String] {
-        [hostLabel, displayURL, ca.name, ca.ranges, Self.compareAdvice, Self.screenWarning, Self.noCode] + ca.sha256
-            + choices.map(\.title) + steps.flatMap { [$0.title] + ($0.detail.map { [$0] } ?? []) }
-            + [countdown, closed, closedLine].compactMap { $0 }
-            + (approval.map { [Self.approvalTitle, Self.approvalAdvice, $0.who, $0.downloads, $0.countdown] + ($0.warning.map { [$0] } ?? []) } ?? [])
+        var out: [String] = [hostLabel, displayURL, ca.name, ca.ranges, Self.compareAdvice, Self.screenWarning, Self.noCode]
+        out += ca.sha256
+        out += choices.map(\.title)
+        for step in steps {
+            out.append(step.title)
+            if let detail = step.detail { out.append(detail) }
+        }
+        let lines: [String?] = [countdown, closed, closedLine]
+        out += lines.compactMap { $0 }
+        if let approval {
+            out += [Self.approvalTitle, Self.approvalAdvice, approval.who, approval.downloads, approval.countdown]
+            if let warning = approval.warning { out.append(warning) }
+        }
+        return out
     }
 
     public var description: String {

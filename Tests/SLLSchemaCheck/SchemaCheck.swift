@@ -88,7 +88,8 @@ public final class SchemaCheck {
         return (a as? NSObject)?.isEqual(b) ?? false
     }
 
-    static let dateTime: ISO8601DateFormatter = {
+    /// Configured once, then only read. ISO8601DateFormatter is thread-safe, but not every SDK marks it Sendable.
+    nonisolated(unsafe) static let dateTime: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
         return f
