@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { openWindow, SKIP } from "./lib/dom-env.js";
 import { openPage, SCHEMA } from "./lib/page.js";
 import { fixture, readJSON } from "./fixtures.js";
-import { absentLabel, addressLabel, bsdLabel, interfaceLabel, KINDS, kindOf } from "../ui/model/iface.js";
+import { absentLabel, addressLabel, bsdLabel, interfaceLabel, kindLabel, KINDS, kindOf, verdictTip } from "../ui/model/iface.js";
 
 const labels = readJSON("fixtures/v1/labels.json");
 
@@ -48,6 +48,24 @@ test("the tooltips: trusted on which network, or why not, with what a kind means
   assert.equal(addressLabel("10.9.9.9", desk), null);
 });
 
+test("kindLabel, for Networks' tables: the same text, the badge of what it is whether trusted or not, never the seal", () => {
+  for (const c of labels.interfaces) {
+    const l = kindLabel(c.interface), k = KINDS[c.kind];
+    assert.equal(l.text, c.text, c.case);
+    assert.equal(l.kind, c.kind, c.case);
+    assert.equal(l.badge, k.badge, c.case + ": the kind's emoji, trusted or not");
+    assert.equal(l.trusted, !!c.interface.trusted, c.case + ": still says whether it's trusted");
+    assert.equal(l.badgeName, k.word, c.case);
+    assert.equal(l.spoken, c.text + ", " + k.word, c.case);
+  }
+  const [wifi] = labels.interfaces;
+  assert.equal(kindLabel(wifi.interface).badgeTip, "Wi-Fi", "what it is; the row says whether it's trusted");
+  const device = labels.interfaces.find((/** @type {any} */ c) => c.interface.bsd === "en16").interface;
+  assert.equal(kindLabel(device).badgeTip, "Device link. " + KINDS.device.hint);
+  assert.equal(verdictTip(wifi.interface), "Trusted, network home-wifi: on Home Wi-Fi (WPA2_PSK)");
+  assert.equal(verdictTip(device), "Not trusted: it isn't one of this Mac's hardware ports");
+});
+
 test("labelNode draws every case to the character: the badge, the title, the BSD name, the port's name", { skip: SKIP }, async () => {
   const w = openWindow("http://localhost:9171/", "<html><body></body></html>");
   const { labelNode } = await import("../ui/lib/dom.js");
@@ -58,6 +76,14 @@ test("labelNode draws every case to the character: the badge, the title, the BSD
     if (c.interface.trusted) assert.ok(badge.querySelector("svg.trusted-badge"), c.case + ": the seal");
     else assert.equal(badge.getAttribute("data-badge"), KINDS[c.kind].badge, c.case);
     assert.ok(badge.getAttribute("title"), c.case + ": the badge's tooltip");
+  }
+  for (const c of labels.interfaces) {
+    const node = labelNode(kindLabel(c.interface));
+    assert.equal(node.textContent, c.text, c.case);
+    const badge = node.querySelector(".iface-badge");
+    assert.equal(badge.querySelector("svg"), null, c.case + ": never the seal");
+    assert.equal(badge.getAttribute("data-badge"), KINDS[c.kind].badge, c.case);
+    assert.equal(badge.getAttribute("aria-label"), KINDS[c.kind].word, c.case);
   }
   const compact = labelNode(interfaceLabel(labels.interfaces[0].interface), true);
   assert.equal(compact.textContent, "en0");

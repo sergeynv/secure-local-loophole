@@ -1,10 +1,10 @@
 // @ts-check
 // The certificate links and their dialog in the DOM tier (docs/DESIGN.md 8): every certificate the page names is a link
-// (each CA's fingerprint, its server certificate, the device signer, each device); a click opens the dialog at once,
-// focus on Close and the page inert, then GET /api/v1/certificates/<id> arrives, taken apart as a certificate viewer
-// shows one, with Copy and a PEM download; Esc or Close closes it and gives focus back to the link, even after the poll
-// redrew it; a refusal or no answer is said in it. Over the certificate fixtures. Adapted from smgw's
-// web/test/cert-dialog.test.js: SLL's four kinds, every certificate held.
+// (each CA's fingerprint, its server certificate, each rule's CA, the device signer, each device); a click opens the
+// dialog at once, focus on Close and the page inert, then GET /api/v1/certificates/<id> arrives, taken apart as a
+// certificate viewer shows one, with Copy and a PEM download; Esc or Close closes it and gives focus back to the link,
+// even after the poll redrew it; a refusal or no answer is said in it. Over the certificate fixtures. Adapted from
+// smgw's web/test/cert-dialog.test.js: SLL's four kinds, every certificate held.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -48,6 +48,7 @@ test("every certificate the page names is a link to it", { skip: SKIP }, async (
   assert.deepEqual(linksIn(p, "devices"), s.devices.map((/** @type {any} */ d) => [
     (d.sha256.slice(0, 16).toUpperCase().match(/..../g) || []).join(" "), url(d.certificate), d.certificate]));
   assert.deepEqual(linksIn(p, "signer"), [["9E63 9E63 9E63 9E63 …", url(s.device_signer.certificate), s.device_signer.certificate]]);
+  assert.deepEqual(linksIn(p, "rules"), s.rules.map(() => ["CA 1", url(ca.certificate), ca.certificate]), "each rule's CA");
   await p.close();
 });
 

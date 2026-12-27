@@ -60,12 +60,17 @@ test("a fresh install: the notice, and the Trust networks offer", { skip: SKIP }
   assert.ok(p.$("setup").disabled, "no device can enroll before a CA");
   assert.equal(p.$("setup").title, "Trust a network first: enrolling needs its CA");
   assert.ok(p.text("home").includes("waiting: no network is trusted yet"), p.text("home"));
-  // Each interface, by its label, with why it isn't trusted.
-  const rows = [...p.$("interfaces").children].map((li) => li.textContent.replace(/\s+/g, " "));
-  assert.deepEqual(rows, [
-    "bridge (bridge0 · Thunderbolt Bridge)not trusted: it's a bridge between this Mac's Thunderbolt ports",
-    "Home Wi-Fi (en0 · Wi-Fi)192.168.1.20/24not trusted: no rule trusts wifi interfaces",
-    "Ethernet (en8 · USB 10/100/1000 LAN)not trusted: it has no IPv4 address",
+  // Each interface, by its label, its address if it has one, and no rule; why it isn't trusted is its row's tooltip.
+  const rows = [...p.$("interfaces").querySelectorAll("tbody tr")];
+  assert.deepEqual(rows.map((tr) => [...tr.children].map((td) => td.textContent)), [
+    ["bridge (bridge0 · Thunderbolt Bridge)", "", ""],
+    ["Home Wi-Fi (en0 · Wi-Fi)", "192.168.1.20/24", ""],
+    ["Ethernet (en8 · USB 10/100/1000 LAN)", "", ""],
+  ]);
+  assert.deepEqual(rows.map((tr) => tr.getAttribute("title")), [
+    "Not trusted: it's a bridge between this Mac's Thunderbolt ports",
+    "Not trusted: no rule trusts wifi interfaces",
+    "Not trusted: it has no IPv4 address",
   ]);
   assert.ok(p.text("signer").includes("SHA-256 9E63 9E63 9E63 9E63 …"), p.text("signer"));
   await p.close();
@@ -119,7 +124,7 @@ test("troubles: notices, held and failed listeners, an unusable interface, CA pr
     "Failed at 10.20.30.15:4280 Office Wi-Fi (en0 · Wi-Fi): the address is in use",
     "Held at 10.20.30.15:4290 Office Wi-Fi (en0 · Wi-Fi): another app listens on every address at port 4290: node (pid 4242)",
   ]);
-  const en8 = [...p.$("interfaces").children][1];
+  const en8 = p.$("interfaces").querySelector("[data-interface='en8']");
   assert.ok(en8.textContent.includes("Nothing opens here: no CA names 10.20.80.15: trust its network again, or replace the CAs"), en8.textContent);
   const annex = p.$("rules").querySelector("[data-rule='annex-ethernet']");
   assert.ok(annex.textContent.includes("none names it"));

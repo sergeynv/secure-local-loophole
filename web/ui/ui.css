@@ -67,7 +67,7 @@ legend { font-weight: 600; }
 details summary { cursor: pointer; font-weight: 600; }
 
 /* Services: each on or off, its state; the listeners held or failed beneath it. */
-.svc-name, .dev-name { font-weight: 600; }
+.svc-name, .dev-name, .rule-name { font-weight: 600; }
 .state-live { color: var(--ok); }
 .state-waiting { color: var(--wait); }
 .state-off { color: var(--dim); }
@@ -79,10 +79,11 @@ ul.issues { margin: 0; }
 tr.flash > td { animation: flash 1.6s ease-out; }
 @keyframes flash { from { background: var(--wait-bg); } to { background: transparent; } }
 
-/* Networks: each interface's label, its address, its verdict. */
-ul.ifaces li.iface-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 6px; border-radius: 6px; }
-ul.ifaces li.iface-row.trusted { background: var(--trusted-bg); }
-.unusable { flex-basis: 100%; }
+/* Networks: the interfaces, each column as wide as it needs but the last, a trusted one's row green; then the rules.
+   Both in the page's text font. */
+table.ifaces { margin: 4px 0 12px; }
+table.ifaces th:not(:last-child), table.ifaces td:not(:last-child) { width: 1%; white-space: nowrap; padding-right: 28px; }
+tr.iface-row.trusted > td { background: var(--trusted-bg); }
 
 /* CAs: one card each; a retired one dim, one with a problem outlined in red. */
 .ca { border: 1px solid var(--line); border-radius: 8px; padding: 2px 12px 4px; margin: 8px 0; }

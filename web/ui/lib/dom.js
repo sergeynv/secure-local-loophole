@@ -46,14 +46,14 @@ export function trustedBadge(name = "trusted") {
     svg("path", { class: "seal", d: SEAL }), svg("path", { class: "check", d: "M7.7 12.3l2.9 2.9 5.7-6" }));
 }
 
-/** An interface's label, drawn (model/iface.js has the parts): the badge, the seal or an emoji, each with what it
- * means as its tooltip and its accessible name; the title; in parentheses, each BSD name and name, or why there's
- * none. ui.css draws the emoji from `data-badge`, so the label's text is its plain text, `l.text`, to the character.
- * `compact`: the badge and the BSD name alone, for a list of many (the idle line), whose place gives it its tooltip.
- * Every place that names an interface draws it with this.
+/** An interface's label, drawn (model/iface.js has the parts): the badge, the seal (a label whose badge is "") or an
+ * emoji, each with what it means as its tooltip and its accessible name; the title; in parentheses, each BSD name and
+ * name, or why there's none. ui.css draws the emoji from `data-badge`, so the label's text is its plain text, `l.text`,
+ * to the character. `compact`: the badge and the BSD name alone, for a list of many (the idle line), whose place gives
+ * it its tooltip. Every place that names an interface draws it with this.
  * @param {import("../model/iface.js").Label} l @param {boolean} [compact] @returns {any} */
 export function labelNode(l, compact) {
-  const badge = l.trusted
+  const badge = !l.badge
     ? el("span", { class: "iface-badge", title: l.badgeTip }, trustedBadge(l.badgeName))
     : el("span", { class: "iface-badge", role: "img", "aria-label": l.badgeName, title: l.badgeTip, "data-badge": l.badge });
   if (compact) return el("span", { class: "iface-label compact" }, badge, el("span", { class: "iface-bsd" }, l.places[0].bsd || ""));
