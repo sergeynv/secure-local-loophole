@@ -43,7 +43,7 @@ test("a new CA for Wi-Fi and Ethernet: both ticked, what confirming does, confir
   assert.deepEqual(asked(p), ["/api/v1/networks/proposal"], "every interface that can be trusted, by default");
   assert.deepEqual(d.candidates, [
     "[x] Office Wi-Fi (en0 · Wi-Fi) 10.20.30.0/23 | Wi-Fi “Office Wi-Fi”, 802.1X, as office-wifi",
-    "[x] Ethernet (en8 · USB 10/100/1000 LAN) 10.20.40.0/23 | Ethernet, router 10.20.40.1, DHCP server 10.20.40.2, domain office.example, as office-ethernet | "
+    "[x] Ethernet (en8 · USB 10/100/1000 LAN) 10.20.40.0/23 | Ethernet, router 10.20.40.1 (aa:bb:cc:dd:ee:ff), domain office.example, as office-ethernet | "
       + proposal.candidates[1].warning,
   ]);
   assert.deepEqual(d.notes, proposal.notes);
@@ -213,6 +213,12 @@ test("the networks' words", () => {
   assert.equal(securityWords("PSK|SAE"), "WPA2 or WPA3 Personal");
   assert.equal(securityWords("8021X"), "802.1X");
   assert.equal(ruleWhat({ kind: "ethernet", router_in: "10.20.40.0/24" }), "Ethernet, router in 10.20.40.0/24");
+  assert.equal(ruleWhat({ kind: "ethernet", router_in: "10.20.40.1/32", router_mac: "aa:bb:cc:dd:ee:ff", dhcp_domain: "office.example" }),
+    "Ethernet, router 10.20.40.1 (aa:bb:cc:dd:ee:ff), domain office.example", "what trusting pins now");
+  assert.equal(ruleWhat({ kind: "ethernet", router_in: "10.20.40.1/32", server_in: "10.20.40.2/32", dhcp_domain: "office.example" }),
+    "Ethernet, router 10.20.40.1, DHCP server 10.20.40.2, domain office.example", "an older rule");
+  assert.equal(ruleWhat({ kind: "ethernet", router_mac: "aa:bb:cc:dd:ee:ff" }), "Ethernet, router (aa:bb:cc:dd:ee:ff)",
+    "a hardware address without the router's block, which config.json refuses, still said");
   const p = fixture("proposal/new-ca.json");
   assert.deepEqual(trustBody(p), fixture("requests/trust.json"));
   assert.ok(confirmable(p, new Set(["en0", "en8"])));

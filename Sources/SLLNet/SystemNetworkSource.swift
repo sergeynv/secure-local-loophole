@@ -1,7 +1,7 @@
-// The live readings behind a `NetworkSnapshot`: getifaddrs and SystemConfiguration in process, `ipconfig getsummary`
-// as a subprocess (docs/DESIGN.md 4: it shows the SSID without Location permission, even sandboxed). Thin on purpose:
-// the decisions are in NetworkClassifier.swift and SLLCore, tested over fixtures. Copied from smgw's
-// SMGNet/SystemNetworkSource.swift, without the VPN services' state (SCNetworkConnection).
+// The live readings behind a `NetworkSnapshot`: getifaddrs, SystemConfiguration and the routing table in process,
+// `ipconfig getsummary` as a subprocess (docs/DESIGN.md 4: it shows the SSID without Location permission, even
+// sandboxed). Thin on purpose: the decisions are in NetworkClassifier.swift and SLLCore, tested over fixtures. Copied
+// from smgw's SMGNet/SystemNetworkSource.swift, without the VPN services' state (SCNetworkConnection).
 
 import Darwin
 import Foundation
@@ -33,7 +33,11 @@ public struct SystemNetworkSource: NetworkSource {
         for i in interfaces where NetworkClassifier.needsSummary(i, hardwarePorts: ports) {
             summaries[i.bsdName] = summary(of: i.bsdName)
         }
-        return NetworkSnapshot(interfaces: interfaces, hardwarePorts: ports, summaries: summaries)
+        // The routers' hardware addresses, only when there's a network to read them for: one store read, one sysctl.
+        let any = !summaries.isEmpty
+        return NetworkSnapshot(
+            interfaces: interfaces, hardwarePorts: ports, summaries: summaries,
+            services: any ? RouterHardwareAddress.services() : [], linkLayer: any ? RouterHardwareAddress.linkLayerEntries() : nil)
     }
 
     public func summary(of bsdName: String) -> Result<IPConfigSummary, ObservationFailure> {

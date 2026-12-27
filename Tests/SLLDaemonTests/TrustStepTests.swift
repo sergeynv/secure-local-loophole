@@ -47,6 +47,8 @@ final class TrustStepTests: XCTestCase {
         XCTAssertEqual(config.rules.map(\.kind), [.wifi, .ethernet])
         XCTAssertEqual(config.rules[0].security, "PSK|SAE")
         XCTAssertEqual(config.rules[1].routerIn, Net.cidr("10.20.40.1/32"))
+        XCTAssertEqual(config.rules[1].routerMAC, try HardwareAddress("aa:bb:cc:dd:ee:ff"), "the router's hardware address pinned")
+        XCTAssertNil(config.rules[1].serverIn, "not the DHCP server")
         XCTAssertTrue(t.keys.has(.ca(1)))
         let ca = try Certificate(pemEncoded: try XCTUnwrap(try t.files.readText(t.paths.caCertificate(1))))
         XCTAssertEqual(Templates.permittedIPv4Ranges(of: ca), proposal.subnets)
@@ -235,14 +237,40 @@ final class TrustCandidateTests: XCTestCase {
         XCTAssertTrue(candidates.first { $0.interface == "en2" }!.problem!.contains("wider than a /16"))
     }
 
-    func testAnEthernetRuleTakesWhatDHCPSaysAboutTheNetwork() throws {
+    /// An Ethernet rule pins the subnet, the router's /32 and hardware address, and the domain DHCP gave; never the
+    /// DHCP server, which an office's redundant pair hands over between renewals.
+    func testAnEthernetRulePinsTheRouterAndItsHardwareAddressNotTheDHCPServer() throws {
         var e = Net.ethernet()
         e.dhcpServer = Net.ip("10.20.40.2")
         e.dhcpDomain = "office.example"
         let c = try XCTUnwrap(TrustCandidates.candidates([e], config: empty).first)
-        XCTAssertEqual(c.rule?.serverIn, Net.cidr("10.20.40.2/32"))
-        XCTAssertEqual(c.rule?.dhcpDomain, "office.example")
+        XCTAssertEqual(c.rule, NetworkRule(
+            id: "ethernet-en8", kind: .ethernet, subnet: Net.cidr("10.20.40.0/23"), routerIn: Net.cidr("10.20.40.1/32"),
+            routerMAC: try HardwareAddress("aa:bb:cc:dd:ee:ff"), dhcpDomain: "office.example"))
+        XCTAssertNil(c.rule?.serverIn)
+        XCTAssertNil(c.problem)
         XCTAssertEqual(c.warning, TrustCandidates.ethernetLimit)
+
+        // The other DHCP server of the pair renews the lease: the rule still matches.
+        var config = empty
+        config.rules = [try XCTUnwrap(c.rule)]
+        var renewed = e
+        renewed.dhcpServer = Net.ip("10.20.40.3")
+        XCTAssertEqual(config.trust(of: renewed).networkID, "ethernet-en8")
+
+        // A manual address: no domain is taken.
+        var manual = Net.ethernet()
+        manual.viaDHCP = false
+        manual.dhcpDomain = "office.example"
+        XCTAssertNil(try XCTUnwrap(TrustCandidates.candidates([manual], config: empty).first).rule?.dhcpDomain)
+    }
+
+    /// Until the router's hardware address is known, an Ethernet interface can't be trusted: no rule without it.
+    func testAnEthernetRuleWaitsForTheRoutersHardwareAddress() throws {
+        let c = try XCTUnwrap(TrustCandidates.candidates([Net.ethernet(routerMAC: nil)], config: empty).first)
+        XCTAssertNil(c.rule)
+        XCTAssertEqual(c.problem, "its router's hardware address isn't known yet: look again in a moment")
+        XCTAssertNil(c.warning)
     }
 
     func testTrustedInterfacesAreNotOffered() {

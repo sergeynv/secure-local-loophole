@@ -76,7 +76,7 @@ test("the interfaces: Interface, Addresses, Trusted; kind badges, never the seal
   const verdicts = [
     "Not trusted: it's a bridge between this Mac's Thunderbolt ports",
     "Trusted, network office-wifi: on Office Wi-Fi (WPA2_8021X)",
-    "Trusted, network office-ethernet: on Ethernet (router 10.20.40.1)",
+    "Trusted, network office-ethernet: on Ethernet (router 10.20.40.1, aa:bb:cc:dd:ee:ff)",
   ];
   assert.deepEqual(rows.map((r) => r.getAttribute("title")), verdicts);
   assert.deepEqual(rows.map((r) => r.children[2].getAttribute("aria-label")), verdicts);
@@ -117,6 +117,30 @@ test("a trusted interface nothing opens on: its rule, and why, in its Trusted ce
   await p.close();
 });
 
+test("a new router behind the same address: the Ethernet row not green, its tooltip says whose hardware address", { skip: SKIP }, async () => {
+  const p = await openPage({ state: fixture("state/new-router.json") });
+  assert.deepEqual(table(p, "interfaces").rows, [
+    ["Office Wi-Fi (en0 · Wi-Fi)", "10.20.30.15/23", "office-wifi"],
+    ["Ethernet (en8 · USB 10/100/1000 LAN)", "10.20.40.15/23", ""],
+  ]);
+  const en8 = p.$("interfaces").querySelector("[data-interface='en8']");
+  assert.ok(!en8.classList.contains("trusted"));
+  const why = "Not trusted: the router's hardware address aa:bb:cc:dd:ee:01 isn't aa:bb:cc:dd:ee:ff";
+  assert.equal(en8.getAttribute("title"), why);
+  assert.equal(en8.children[2].getAttribute("aria-label"), why, "the blank cell says why");
+  const rule = p.$("rules").querySelector("[data-rule='office-ethernet']");
+  assert.equal(rule.children[1].textContent, "Ethernet, router 10.20.40.1 (aa:bb:cc:dd:ee:ff), domain office.example", "what it pins");
+  assert.equal(rule.children[4].textContent, "not connected");
+  await p.close();
+});
+
+test("a rule from before router_mac: its DHCP server, no hardware address", { skip: SKIP }, async () => {
+  const p = await openPage({ state: fixture("state/troubles.json") });
+  const rule = p.$("rules").querySelector("[data-rule='annex-ethernet']");
+  assert.equal(rule.children[1].textContent, "Ethernet, router 10.20.40.1, DHCP server 10.20.40.2");
+  await p.close();
+});
+
 test("no interface: said in the table, as it is before the daemon is ready", { skip: SKIP }, async () => {
   const s = fixture("state/desk.json");
   s.interfaces = [];
@@ -134,7 +158,7 @@ test("the rules: the columns, the Rule bold, one font, Now on (interface) with k
   assert.deepEqual(t.head, ["Rule", "Network", "Subnet", "CA", "Now on (interface)", ""]);
   assert.deepEqual(t.rows, [
     ["office-wifi", "Wi-Fi “Office Wi-Fi”, 802.1X", "10.20.30.0/23", "CA 1", "Office Wi-Fi (en0 · Wi-Fi)", "Remove"],
-    ["office-ethernet", "Ethernet, router 10.20.40.1, DHCP server 10.20.40.2, domain office.example", "10.20.40.0/23", "CA 1",
+    ["office-ethernet", "Ethernet, router 10.20.40.1 (aa:bb:cc:dd:ee:ff), domain office.example", "10.20.40.0/23", "CA 1",
       "office-ethernet (en8 · USB 10/100/1000 LAN)", "Remove"],
   ]);
   const rows = [...p.$("rules").querySelectorAll("tbody tr")];

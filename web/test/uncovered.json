@@ -3,8 +3,10 @@
   "uncovered": {
     "Action.rule.ca": "ActionWire's removed rule never names a CA: it's written with ca nil, the rule being gone",
     "Action.rule.security": "actions/rule-removed.json removes the Ethernet rule; a removed Wi-Fi rule's SSID and security aren't in any action fixture",
+    "Action.rule.server_in": "trusting no longer pins the DHCP server (redundant servers take turns): only an older rule has server_in, state/troubles.json's annex-ethernet; actions/rule-removed.json removes a rule trusting made now",
     "Action.rule.ssid": "actions/rule-removed.json removes the Ethernet rule; a removed Wi-Fi rule's SSID and security aren't in any action fixture",
     "Candidate.rule.ca": "a candidate's rule doesn't exist yet: ProposalWire writes it with ca nil",
+    "Candidate.rule.server_in": "trusting no longer pins the DHCP server (redundant servers take turns): only an older rule has server_in, state/troubles.json's annex-ethernet; a candidate's rule is one trusting makes now",
     "Certificate.certificate.extensions[].value.hex": "SLL's certificates have no extension of a kind CertificateDetails doesn't know, nor a malformed one",
     "Certificate.certificate.extensions[].value.issuer": "SLL's certificates name their issuer's key only: no authority key identifier with an issuer name and serial (the certificate fixtures are the daemon's own)",
     "Certificate.certificate.extensions[].value.issuer[].type": "SLL's certificates name their issuer's key only: no authority key identifier with an issuer name and serial (the certificate fixtures are the daemon's own)",
@@ -33,6 +35,7 @@
     "ExtensionValue.reason": "SLL's certificates have no malformed extension",
     "ExtensionValue.serial": "SLL's certificates name their issuer's key only: no authority key identifier with an issuer name and serial (the certificate fixtures are the daemon's own)",
     "Proposal.candidates[].rule.ca": "a candidate's rule doesn't exist yet: ProposalWire writes it with ca nil",
+    "Proposal.candidates[].rule.server_in": "trusting no longer pins the DHCP server (redundant servers take turns): only an older rule has server_in, state/troubles.json's annex-ethernet; a candidate's rule is one trusting makes now",
     "SocketGroup.interface.unusable": "sockets/desk.json's interfaces are all usable; the unusable Ethernet of state/troubles.json has no sockets fixture",
     "Sockets.exposure.targets[].interface.unusable": "an Expose target is a trusted address something can open on: SocketsView leaves out the unusable ones",
     "Sockets.exposure.wildcard_ports[].service": "a port held on every address is another app's: SocketsView never names a service for it",

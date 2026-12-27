@@ -179,6 +179,8 @@ export type GeneralName = {
   value: string;
 };
 
+export type HardwareAddress = string;
+
 export type Health = {
   state: "starting" | "ready" | "refused";
   reason?: string;
@@ -209,6 +211,7 @@ export type Interface = {
   ssid?: string;
   security?: string;
   router?: IPv4;
+  router_mac?: HardwareAddress;
   network?: Identifier;
   trusted: boolean;
   reason: string;
@@ -280,6 +283,7 @@ export type Rule = {
   ssid?: string;
   security?: string;
   router_in?: Subnet;
+  router_mac?: HardwareAddress;
   server_in?: Subnet;
   dhcp_domain?: string;
   ca?: number;

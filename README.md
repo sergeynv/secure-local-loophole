@@ -57,8 +57,10 @@ The CA keys and the device-signing key are kept in the Mac's Secure Enclave.
 A fresh install trusts no network and has no CA. You trust networks from the page on `localhost:9171`:
 
 1. Connect everything you'll use there: Wi-Fi and Ethernet, say.
-2. Choose **Trust networks**. The page lists each connection with what the Mac reads from it (the Wi-Fi's name and security, the router, the subnet) and shows the subnets the new CA will name.
+2. Choose **Trust networks**. The page lists each connection with what the Mac reads from it (the Wi-Fi's name and security; the Ethernet's router and the router's hardware address; the subnet) and shows the subnets the new CA will name.
 3. Confirm. One CA now names all those subnets, so each device installs a single CA profile.
+
+An Ethernet rule pins the router's hardware address, not the DHCP server, which an office's redundant pair hands over between renewals. A new router stops the rule matching, and that Ethernet's ports close: remove the rule and trust the network again. The subnet's CA stays, so the devices need nothing.
 
 A network you trust later in a subnet that a CA already names uses that CA. One in a new subnet, another floor's Wi-Fi say, gets a new CA, and each device installs one more profile, over HTTPS from the home page. To fold several CAs into one, replace them explicitly; every device then installs the new profile. Nothing replaces a CA on its own.
 

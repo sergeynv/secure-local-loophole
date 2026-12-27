@@ -1,6 +1,6 @@
 // IPv4 addresses and CIDR blocks, parsed strictly. Copied from smgw's SMGCore/IPv4.swift. Addresses appear in trust
 // rules (`subnet`, `router_in`, `server_in`), in the CAs' ranges, and in what the network watcher observes. SLL is IPv4
-// only (docs/DESIGN.md 1), so no IPv6 is modelled.
+// only (docs/DESIGN.md 1), so no IPv6 is modelled. The hardware address a rule may pin is in HardwareAddress.swift.
 
 import Foundation
 
@@ -109,6 +109,7 @@ public enum AddressError: Error, Equatable, CustomStringConvertible {
     case notCIDR(String)
     case hostBitsSet(String)
     case notAMask(String)
+    case notHardwareAddress(String)
 
     public var description: String {
         switch self {
@@ -116,6 +117,8 @@ public enum AddressError: Error, Equatable, CustomStringConvertible {
         case .notCIDR(let s): return "\"\(s)\" isn't an IPv4 block such as 192.168.0.0/16"
         case .hostBitsSet(let s): return "\"\(s)\" has host bits set: write the network address"
         case .notAMask(let s): return "\"\(s)\" isn't a contiguous subnet mask"
+        case .notHardwareAddress(let s):
+            return "\"\(s)\" isn't a hardware address written as aa:bb:cc:dd:ee:ff: six pairs of lowercase hex digits"
         }
     }
 }

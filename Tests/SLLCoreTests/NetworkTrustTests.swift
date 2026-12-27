@@ -14,7 +14,7 @@ final class NetworkTrustTests: XCTestCase {
         XCTAssertEqual(wifi.reason, "on Home Wi-Fi (WPA2_PSK)")
         let ethernet = config.trust(of: Fixtures.en8)
         XCTAssertEqual(ethernet.networkID, "home-ethernet")
-        XCTAssertEqual(ethernet.reason, "on Ethernet (router 192.168.2.1)")
+        XCTAssertEqual(ethernet.reason, "on Ethernet (router 192.168.2.1, aa:bb:cc:dd:ee:ff)")
     }
 
     func testGuestWiFiIsNotTrusted() {
@@ -66,8 +66,8 @@ final class NetworkTrustTests: XCTestCase {
         router.router = Fixtures.ip("192.168.2.254")
         XCTAssertEqual(config.trust(of: router).reason, "the router 192.168.2.254 isn't in 192.168.2.1/32")
         var server = Fixtures.en8
-        server.dhcpServer = nil
-        XCTAssertEqual(config.trust(of: server).reason, "the DHCP server (none) isn't in 192.168.0.1/32")
+        server.dhcpServer = Fixtures.ip("192.168.0.2")
+        XCTAssertTrue(config.trust(of: server).isTrusted, "a rule trusting makes now doesn't pin the DHCP server")
         var noDHCP = Fixtures.en8
         noDHCP.viaDHCP = false
         XCTAssertEqual(config.trust(of: noDHCP).reason, "its address isn't from DHCP", "a manual address")
@@ -80,6 +80,45 @@ final class NetworkTrustTests: XCTestCase {
         var noRules = config
         noRules.rules.removeAll { $0.kind == .ethernet }
         XCTAssertEqual(noRules.trust(of: Fixtures.en8).reason, "no rule trusts ethernet interfaces")
+    }
+
+    /// An Ethernet rule that pins the router's hardware address: the same one is trusted; another, or none known yet,
+    /// isn't, and the reason says which.
+    func testTheRoutersHardwareAddress() {
+        XCTAssertEqual(config.trust(of: Fixtures.en8).networkID, "home-ethernet", "equal")
+        var other = Fixtures.en8
+        other.routerMAC = Fixtures.mac("aa:bb:cc:dd:ee:01")
+        XCTAssertEqual(config.trust(of: other), TrustVerdict(
+            networkID: nil, reason: "the router's hardware address aa:bb:cc:dd:ee:01 isn't aa:bb:cc:dd:ee:ff"))
+        var unknown = Fixtures.en8
+        unknown.routerMAC = nil
+        XCTAssertEqual(config.trust(of: unknown), TrustVerdict(
+            networkID: nil, reason: "the router's hardware address isn't known yet"), "fail closed")
+        var elsewhere = Fixtures.en8
+        elsewhere.router = Fixtures.ip("192.168.2.254")
+        XCTAssertEqual(config.trust(of: elsewhere).reason, "the router 192.168.2.254 isn't in 192.168.2.1/32", "the address first")
+    }
+
+    /// A rule from before router_mac, with the DHCP server's /32: it matches as it did, whatever the router's hardware
+    /// address, and still checks the DHCP server.
+    func testAnOlderEthernetRuleMatchesAsBefore() {
+        var c = config
+        c.rules[1] = Fixtures.olderEthernetRule
+        XCTAssertEqual(c.validationIssues(), [])
+        let v = c.trust(of: Fixtures.en8)
+        XCTAssertEqual(v.networkID, "home-ethernet")
+        XCTAssertEqual(v.reason, "on Ethernet (router 192.168.2.1)")
+        var unknown = Fixtures.en8
+        unknown.routerMAC = nil
+        XCTAssertEqual(c.trust(of: unknown).networkID, "home-ethernet", "no hardware address asked for")
+        var other = Fixtures.en8
+        other.routerMAC = Fixtures.mac("aa:bb:cc:dd:ee:01")
+        XCTAssertEqual(c.trust(of: other).networkID, "home-ethernet")
+        var server = Fixtures.en8
+        server.dhcpServer = Fixtures.ip("192.168.0.2")
+        XCTAssertEqual(c.trust(of: server).reason, "the DHCP server 192.168.0.2 isn't in 192.168.0.1/32")
+        server.dhcpServer = nil
+        XCTAssertEqual(c.trust(of: server).reason, "the DHCP server (none) isn't in 192.168.0.1/32")
     }
 
     /// The DHCP options are only asked for when the rule has them, so a network whose addresses are set by hand can

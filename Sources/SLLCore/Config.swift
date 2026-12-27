@@ -83,7 +83,11 @@ public struct NetworkRule: Codable, Equatable, Sendable {
     public var security: String?
     /// Ethernet: the router must be in this block, its /32.
     public var routerIn: IPv4CIDR?
-    /// The DHCP server (`server_identifier`) must be in this block, its /32, when DHCP gave one.
+    /// Ethernet: the router's hardware address must be this one, as macOS reports it for the interface; while none is
+    /// known, the interface isn't trusted. Trusting sets it; a rule from before it has none, and doesn't check it.
+    public var routerMAC: HardwareAddress?
+    /// The DHCP server (`server_identifier`) must be in this block, its /32. Trusting no longer sets it, since an
+    /// office's redundant DHCP servers take turns; an older or hand-made rule's is still checked.
     public var serverIn: IPv4CIDR?
     /// DHCP's `domain_name`, compared case-insensitively, when DHCP gave one.
     public var dhcpDomain: String?
@@ -91,13 +95,14 @@ public struct NetworkRule: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, kind, subnet, ssid, security
         case routerIn = "router_in"
+        case routerMAC = "router_mac"
         case serverIn = "server_in"
         case dhcpDomain = "dhcp_domain"
     }
 
     public init(
         id: String, kind: NetworkKind, subnet: IPv4CIDR, ssid: String? = nil, security: String? = nil,
-        routerIn: IPv4CIDR? = nil, serverIn: IPv4CIDR? = nil, dhcpDomain: String? = nil
+        routerIn: IPv4CIDR? = nil, routerMAC: HardwareAddress? = nil, serverIn: IPv4CIDR? = nil, dhcpDomain: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -105,6 +110,7 @@ public struct NetworkRule: Codable, Equatable, Sendable {
         self.ssid = ssid
         self.security = security
         self.routerIn = routerIn
+        self.routerMAC = routerMAC
         self.serverIn = serverIn
         self.dhcpDomain = dhcpDomain
     }

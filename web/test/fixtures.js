@@ -43,5 +43,5 @@ export function allFixtures() {
 /** A fixture's value, a fresh copy each time, so a test may change it. @param {string} path under fixtures/v1 */
 export function fixture(path) { return JSON.parse(readFileSync(join(FIXTURES, path), "utf8")); }
 
-/** The state fixtures' names: starting, refused, first-install, desk, setup-open, troubles. */
+/** The state fixtures' names: starting, refused, first-install, desk, setup-open, troubles, new-router, ... */
 export const STATES = readdirSync(join(FIXTURES, "state")).filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)).sort();

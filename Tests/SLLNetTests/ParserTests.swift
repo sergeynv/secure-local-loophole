@@ -44,6 +44,8 @@ final class IPConfigSummaryTests: XCTestCase {
         XCTAssertEqual(s.ipv4[0].dhcp?.options?.domainName, "home.arpa")
         XCTAssertEqual(s.ipv4[0].dhcp?.options?.serverIdentifier, F.ip("192.168.0.1"))
         XCTAssertEqual(s.ipv4[0].dhcp?.options?.routers, [F.ip("192.168.2.1")])
+        XCTAssertEqual(s.ipv4[0].serviceID, F.en8Service, "where the network signature is")
+        XCTAssertEqual(s.ipv4[1].serviceID, "LINKLOCAL-en8")
     }
 
     func testAUSBDevicesInterfaceIsLinkLocalOnly() {

@@ -21,7 +21,7 @@ final class ConfigTests: XCTestCase {
           "rules" : [
             { "id" : "home-wifi", "kind" : "wifi", "security" : "PSK|SAE", "ssid" : "Home Wi-Fi", "subnet" : "192.168.1.0/24" },
             { "dhcp_domain" : "home.arpa", "id" : "home-ethernet", "kind" : "ethernet", "router_in" : "192.168.2.1/32",
-              "server_in" : "192.168.0.1/32", "subnet" : "192.168.2.0/24" }
+              "router_mac" : "aa:bb:cc:dd:ee:ff", "subnet" : "192.168.2.0/24" }
           ],
           "services" : [
             { "enabled" : true, "id" : "notes", "name" : "Notes", "port" : 4280, "websocket" : false },
@@ -30,10 +30,23 @@ final class ConfigTests: XCTestCase {
         }
         """
 
+    /// A config.json from before router_mac: its Ethernet rule pins the DHCP server and no hardware address.
+    static let olderSample = sample.replacingOccurrences(
+        of: "\"router_mac\" : \"aa:bb:cc:dd:ee:ff\"", with: "\"server_in\" : \"192.168.0.1/32\"")
+
     // MARK: Round trips
 
     func testTheSampleReadsAsTheFixture() throws {
         XCTAssertEqual(try decode(Self.sample), Fixtures.config())
+    }
+
+    /// An older config loads and validates as it is: router_mac is optional, server_in still allowed.
+    func testAConfigFromBeforeRouterMACStillLoads() throws {
+        XCTAssertNotEqual(Self.olderSample, Self.sample)
+        var older = Fixtures.config()
+        older.rules[1] = Fixtures.olderEthernetRule
+        XCTAssertEqual(try decode(Self.olderSample), older)
+        XCTAssertEqual(try StrictJSON.decode(Config.self, from: try StrictJSON.encode(older), what: "x"), older)
     }
 
     func testARoundTripIsExact() throws {
@@ -45,6 +58,8 @@ final class ConfigTests: XCTestCase {
         XCTAssertTrue(text.contains("\"192.168.1.0/24\""), "blocks as text, slashes unescaped")
         XCTAssertTrue(text.hasSuffix("}\n"))
         XCTAssertFalse(text.contains("null"), "absent fields are left out, never null")
+        XCTAssertTrue(text.contains("\"router_mac\" : \"aa:bb:cc:dd:ee:ff\""), "a hardware address as text")
+        XCTAssertFalse(text.contains("server_in"), "absent")
     }
 
     // MARK: Strict decoding
@@ -76,6 +91,15 @@ final class ConfigTests: XCTestCase {
             ("\"enabled\" : true", "\"enabled\" : 1", "a number for a Bool"),
             ("\"next_ca_number\" : 2,", "", "a missing field"),
             ("\"router_in\" : \"192.168.2.1/32\"", "\"router_in\" : \"192.168.2.256/32\"", "not an address"),
+            ("aa:bb:cc:dd:ee:ff", "AA:BB:CC:DD:EE:FF", "a hardware address in uppercase"),
+            ("aa:bb:cc:dd:ee:ff", "aa:bb:c:dd:ee:ff", "a hardware address with a zero left out"),
+            ("aa:bb:cc:dd:ee:ff", "aa-bb-cc-dd-ee-ff", "a hardware address with dashes"),
+            ("aa:bb:cc:dd:ee:ff", "aabb.ccdd.eeff", "a hardware address with dots"),
+            ("aa:bb:cc:dd:ee:ff", "aa:bb:cc:dd:ee", "five bytes"),
+            ("aa:bb:cc:dd:ee:ff", "aa:bb:cc:dd:ee:ff:00", "seven bytes"),
+            ("aa:bb:cc:dd:ee:ff", "aa:bb:cc:dd:ee:fg", "not hex"),
+            ("aa:bb:cc:dd:ee:ff", " aa:bb:cc:dd:ee:ff", "a space"),
+            ("\"aa:bb:cc:dd:ee:ff\"", "170", "a number for a hardware address"),
         ]
         for (a, b, why) in cases {
             let json = Self.sample.replacingOccurrences(of: a, with: b)
@@ -93,6 +117,43 @@ final class ConfigTests: XCTestCase {
             XCTAssertTrue(text.contains("config.json can't be read: cas[0].ranges[1] is invalid"), text)
             XCTAssertTrue(text.contains("host bits set"), text)
         }
+        let upper = Self.sample.replacingOccurrences(of: "aa:bb:cc:dd:ee:ff", with: "AA:BB:CC:DD:EE:FF")
+        XCTAssertThrowsError(try decode(upper)) {
+            let text = "\($0)"
+            XCTAssertTrue(text.contains("config.json can't be read: rules[1].router_mac is invalid"), text)
+            XCTAssertTrue(text.contains("six pairs of lowercase hex digits"), text)
+        }
+    }
+
+    // MARK: Hardware addresses
+
+    func testAHardwareAddressIsWrittenOneWay() throws {
+        let m = try HardwareAddress("aa:bb:cc:0d:0e:0f")
+        XCTAssertEqual(m.octets, [0xaa, 0xbb, 0xcc, 0x0d, 0x0e, 0x0f])
+        XCTAssertEqual(m.description, "aa:bb:cc:0d:0e:0f")
+        for bad in ["AA:BB:CC:0D:0E:0F", "aa:bb:cc:d:e:f", "aa-bb-cc-0d-0e-0f", "aa:bb:cc:0d:0e", "aa:bb:cc:0d:0e:0f:10", "", "aa:bb:cc:0d:0e:0f\n",
+                    "aa:bb:cc:0d:0e:0g", "aa:bb:cc:0d:0e::f", "+a:bb:cc:0d:0e:0f"] {
+            XCTAssertThrowsError(try HardwareAddress(bad), bad) {
+                XCTAssertEqual($0 as? AddressError, .notHardwareAddress(bad))
+            }
+        }
+    }
+
+    /// What the system prints, normalized: arp drops leading zeros, some tools write uppercase.
+    func testAReportedHardwareAddressIsNormalized() {
+        XCTAssertEqual(HardwareAddress(reported: "aa:bb:c:d:e:f")?.description, "aa:bb:0c:0d:0e:0f")
+        XCTAssertEqual(HardwareAddress(reported: "AA:BB:CC:DD:EE:FF")?.description, "aa:bb:cc:dd:ee:ff")
+        XCTAssertEqual(HardwareAddress(reported: "0:0:5e:0:1:1")?.description, "00:00:5e:00:01:01")
+        for bad in ["aa:bb:cc:dd:ee", "aa:bb:cc:dd:ee:ff:00", "aa:bb:cc:dd:ee:", "aa:bb:cc:dd:ee:fff", "aa-bb-cc-dd-ee-ff", "aa:bb:cc:dd:ee:+f",
+                    "aa:bb:cc:dd:ee: f", "(incomplete)", ""] {
+            XCTAssertNil(HardwareAddress(reported: bad), bad)
+        }
+        XCTAssertEqual(HardwareAddress(bytes: [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff])?.description, "aa:bb:cc:dd:ee:ff")
+        XCTAssertNil(HardwareAddress(bytes: [0xaa, 0xbb, 0xcc]))
+        XCTAssertTrue(Fixtures.mac("aa:bb:cc:dd:ee:ff").isStation)
+        XCTAssertFalse(Fixtures.mac("01:00:5e:00:00:01").isStation, "multicast")
+        XCTAssertFalse(Fixtures.mac("ff:ff:ff:ff:ff:ff").isStation, "broadcast")
+        XCTAssertFalse(Fixtures.mac("00:00:00:00:00:00").isStation, "unresolved")
     }
 
     // MARK: Validation
@@ -152,6 +213,22 @@ final class ConfigTests: XCTestCase {
             "rules[home-wifi].ssid: holds U+200B, which the page can't show as it is",
         ])
         XCTAssertEqual(issues { $0.rules[1].dhcpDomain = "home arpa" }.count, 1)
+    }
+
+    func testTheRoutersHardwareAddress() {
+        XCTAssertEqual(issues { $0.rules[0].routerMAC = Fixtures.mac("aa:bb:cc:dd:ee:ff") }, [
+            "rules[home-wifi].router_mac: doesn't apply to a wifi rule",
+        ])
+        XCTAssertEqual(issues { $0.rules[1].routerMAC = nil }, [], "optional: a rule from before it still loads")
+        XCTAssertEqual(issues { $0.rules[1] = Fixtures.olderEthernetRule }, [], "and so does one with the DHCP server")
+        XCTAssertEqual(issues { $0.rules[1].routerMAC = Fixtures.mac("01:00:5e:00:00:01") }, [
+            "rules[home-ethernet].router_mac: 01:00:5e:00:00:01 can't be a router's: it is a multicast or broadcast address",
+        ])
+        XCTAssertEqual(issues { $0.rules[1].routerMAC = Fixtures.mac("ff:ff:ff:ff:ff:ff") }.count, 1, "broadcast")
+        XCTAssertEqual(issues { $0.rules[1].routerMAC = Fixtures.mac("00:00:00:00:00:00") }, [
+            "rules[home-ethernet].router_mac: 00:00:00:00:00:00 can't be a router's: it is all zeros",
+        ])
+        XCTAssertEqual(issues { $0.rules[1].routerMAC = Fixtures.mac("02:00:00:00:00:01") }, [], "locally administered is fine")
     }
 
     func testTheCaps() {

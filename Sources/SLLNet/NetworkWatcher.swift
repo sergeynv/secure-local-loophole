@@ -5,7 +5,7 @@
 //     SCDynamicStore (keys and patterns below) ──► callback on the watcher's queue
 //            │ coalesced: the first change schedules one reading 200 ms later; changes until then join it
 //            ▼
-//     snapshot (getifaddrs, ipconfig, SystemConfiguration) ──► NetworkClassifier ──► changed? ──► handler
+//     snapshot (getifaddrs, ipconfig, SystemConfiguration, ARP) ──► NetworkClassifier ──► changed? ──► handler
 //            ▲
 //     every 60 s, whatever happened
 //

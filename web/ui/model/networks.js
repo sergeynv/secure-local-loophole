@@ -18,12 +18,15 @@ export function securityWords(s) {
   return s.split("|").map((a) => (a === "8021X" ? "802.1X" : a === "PSK" ? "WPA2 Personal" : a === "SAE" ? "WPA3 Personal" : a)).join(" or ");
 }
 
-/** A rule in words: "Wi-Fi “Office Wi-Fi”, 802.1X", "Ethernet, router 10.20.40.1, DHCP server 10.20.40.2, domain
- * office.example". @param {any} r */
+/** A rule in words: "Wi-Fi “Office Wi-Fi”, 802.1X", "Ethernet, router 10.20.40.1 (aa:bb:cc:dd:ee:ff), domain
+ * office.example": the router, and its hardware address when the rule pins it. An older rule's DHCP server too,
+ * "DHCP server 10.20.40.2". @param {any} r */
 export function ruleWhat(r) {
   if (r.kind === "wifi") return "Wi-Fi “" + (r.ssid || "") + "”" + (r.security ? ", " + securityWords(r.security) : "");
   const parts = ["Ethernet"];
-  if (r.router_in) parts.push((r.router_in.endsWith("/32") ? "router " : "router in ") + host(r.router_in));
+  const mac = r.router_mac ? " (" + r.router_mac + ")" : "";
+  if (r.router_in) parts.push((r.router_in.endsWith("/32") ? "router " : "router in ") + host(r.router_in) + mac);
+  else if (mac) parts.push("router" + mac);
   if (r.server_in) parts.push((r.server_in.endsWith("/32") ? "DHCP server " : "DHCP server in ") + host(r.server_in));
   if (r.dhcp_domain) parts.push("domain " + r.dhcp_domain);
   return parts.join(", ");

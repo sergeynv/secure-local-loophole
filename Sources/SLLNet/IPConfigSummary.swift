@@ -185,10 +185,13 @@ public struct IPConfigSummary: Equatable, Sendable {
         public var router: IPv4Address?
         public var isPublished: Bool
         public var dhcp: DHCPState?
+        /// The service it configures: its IPv4 state in the dynamic store, with the network signature, is
+        /// `State:/Network/Service/<ServiceID>/IPv4` (RouterHardwareAddress.swift).
+        public var serviceID: String?
 
         public init(
             configMethod: String?, addresses: [IPv4Address] = [], subnetMasks: [IPv4Address] = [],
-            router: IPv4Address? = nil, isPublished: Bool = false, dhcp: DHCPState? = nil
+            router: IPv4Address? = nil, isPublished: Bool = false, dhcp: DHCPState? = nil, serviceID: String? = nil
         ) {
             self.configMethod = configMethod
             self.addresses = addresses
@@ -196,6 +199,7 @@ public struct IPConfigSummary: Equatable, Sendable {
             self.router = router
             self.isPublished = isPublished
             self.dhcp = dhcp
+            self.serviceID = serviceID
         }
     }
 
@@ -271,6 +275,7 @@ public struct IPConfigSummary: Equatable, Sendable {
         c.subnetMasks = try addresses(node, "SubnetMasks")
         c.router = try string(node, "Router").map { try address($0, "Router") }
         c.isPublished = try bool(node, "IsPublished") ?? false
+        c.serviceID = try string(node, "ServiceID")
         if let dhcp = node["DHCP"] {
             guard case .dictionary = dhcp else { throw SummaryParseError.badValue(key: "DHCP") }
             c.dhcp = DHCPState(

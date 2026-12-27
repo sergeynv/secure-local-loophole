@@ -68,6 +68,8 @@ public struct StateWire: Encodable, Sendable {
         let ssid: String?
         let security: String?
         let router: String?
+        /// The router's hardware address, once macOS knows it.
+        let routerMAC: String?
         /// The rule that trusts it now.
         let network: String?
         let trusted: Bool
@@ -97,6 +99,7 @@ public struct StateWire: Encodable, Sendable {
         let ssid: String?
         let security: String?
         let routerIn: String?
+        let routerMAC: String?
         let serverIn: String?
         let dhcpDomain: String?
         /// The active CA whose ranges hold its subnet.
@@ -225,7 +228,8 @@ extension StateWire.Interface {
         self.init(
             bsd: o.bsdName, kind: o.kind.rawValue, label: o.label, name: facts.name, address: o.ipv4?.description,
             subnet: o.subnet?.description, ssid: o.ssid, security: o.security, router: o.router?.description,
-            network: i.trust.networkID, trusted: i.trust.isTrusted, reason: i.trust.reason, unusable: i.unusable)
+            routerMAC: o.routerMAC?.description, network: i.trust.networkID, trusted: i.trust.isTrusted, reason: i.trust.reason,
+            unusable: i.unusable)
     }
 }
 
@@ -243,7 +247,8 @@ extension StateWire.Rule {
     init(_ r: NetworkRule, ca: Int?) {
         self.init(
             id: r.id, kind: r.kind.rawValue, subnet: r.subnet.description, ssid: r.ssid, security: r.security,
-            routerIn: r.routerIn?.description, serverIn: r.serverIn?.description, dhcpDomain: r.dhcpDomain, ca: ca)
+            routerIn: r.routerIn?.description, routerMAC: r.routerMAC?.description, serverIn: r.serverIn?.description,
+            dhcpDomain: r.dhcpDomain, ca: ca)
     }
 }
 

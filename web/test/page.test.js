@@ -15,7 +15,8 @@ import { fixture, STATES } from "./fixtures.js";
 const banners = (p) => [...p.$("banners").children].map((b) => b.className + ": " + b.textContent);
 
 test("the page renders every state fixture", { skip: SKIP }, async () => {
-  assert.deepEqual(STATES, ["away", "desk", "first-install", "refused", "setup-open", "setup-redeemed", "starting", "troubles"]);
+  assert.deepEqual(STATES, ["away", "desk", "first-install", "new-router", "refused", "setup-open", "setup-redeemed", "starting",
+    "troubles"]);
   for (const name of STATES) {
     const p = await openPage({ state: fixture("state/" + name + ".json") });
     assert.equal(p.$("offline").hidden, true, name + ": " + p.text("offline"));
@@ -93,7 +94,7 @@ test("the desk: services and their states, rules, the CA, devices", { skip: SKIP
   const rules = [...p.$("rules").querySelectorAll("tbody tr")].map((tr) => [...tr.children].slice(0, 5).map((td) => td.textContent));
   assert.deepEqual(rules, [
     ["office-wifi", "Wi-Fi “Office Wi-Fi”, 802.1X", "10.20.30.0/23", "CA 1", "Office Wi-Fi (en0 · Wi-Fi)"],
-    ["office-ethernet", "Ethernet, router 10.20.40.1, DHCP server 10.20.40.2, domain office.example", "10.20.40.0/23", "CA 1",
+    ["office-ethernet", "Ethernet, router 10.20.40.1 (aa:bb:cc:dd:ee:ff), domain office.example", "10.20.40.0/23", "CA 1",
       "office-ethernet (en8 · USB 10/100/1000 LAN)"],
   ]);
   const ca = p.$("cas").querySelector("[data-ca='1']");

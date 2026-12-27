@@ -752,6 +752,11 @@
         "value"
       ]
     },
+    "HardwareAddress": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$",
+      "description": "A hardware (MAC) address: six pairs of lowercase hex digits, colon-separated."
+    },
     "Health": {
       "type": "object",
       "properties": {
@@ -854,6 +859,10 @@
         },
         "router": {
           "$ref": "#/$defs/IPv4"
+        },
+        "router_mac": {
+          "$ref": "#/$defs/HardwareAddress",
+          "description": "The router's hardware address, once macOS knows it."
         },
         "network": {
           "$ref": "#/$defs/Identifier",
@@ -1158,8 +1167,13 @@
         "router_in": {
           "$ref": "#/$defs/Subnet"
         },
+        "router_mac": {
+          "$ref": "#/$defs/HardwareAddress",
+          "description": "Ethernet: the router's hardware address must be this one."
+        },
         "server_in": {
-          "$ref": "#/$defs/Subnet"
+          "$ref": "#/$defs/Subnet",
+          "description": "The DHCP server's block: an older rule's; trusting no longer sets it."
         },
         "dhcp_domain": {
           "type": "string"

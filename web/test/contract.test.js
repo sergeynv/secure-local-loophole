@@ -33,8 +33,8 @@ test("every fixture is valid against its definition", () => {
   }
   // Each state fixture the page's tests render is there.
   const states = all.filter((f) => f.definition === "State").map((f) => f.path).sort();
-  assert.deepEqual(states, ["state/away.json", "state/desk.json", "state/first-install.json", "state/refused.json",
-    "state/setup-open.json", "state/setup-redeemed.json", "state/starting.json", "state/troubles.json"]);
+  assert.deepEqual(states, ["state/away.json", "state/desk.json", "state/first-install.json", "state/new-router.json",
+    "state/refused.json", "state/setup-open.json", "state/setup-redeemed.json", "state/starting.json", "state/troubles.json"]);
 });
 
 test("every schema property is seen in a fixture, or listed as uncovered with a reason", () => {

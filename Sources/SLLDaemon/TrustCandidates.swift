@@ -4,18 +4,21 @@
 // decides itself.
 //
 //   Wi-Fi     the SSID, the security class (PSK|SAE for WPA2 or WPA3 Personal, 8021X), the subnet
-//   Ethernet  the router's /32, the subnet; the DHCP server's /32 and domain, when DHCP gave them
-//   never     open or WEP Wi-Fi, no SSID, no router, a subnet wider than /16, an interface SLLNet can't vouch for
+//   Ethernet  the router's /32 and hardware address, the subnet; the DHCP domain, when DHCP gave one. Not the DHCP
+//             server: an office's redundant servers take turns, and a renewal from the other one would close every
+//             port (docs/DESIGN.md 4)
+//   never     open or WEP Wi-Fi, no SSID, no router, a router whose hardware address isn't known yet, a subnet wider
+//             than /16, an interface SLLNet can't vouch for
 
 import Foundation
 import SLLAdmin
 import SLLCore
 
 public enum TrustCandidates {
-    /// What an Ethernet rule can't tell apart, said beside it.
-    public static let ethernetLimit = "An Ethernet rule can't tell this network from another wired one with the same "
-        + "addresses: the subnet, the router's and the DHCP server's addresses and the domain are all anyone needs to "
-        + "copy it. The device certificate still guards every port."
+    /// What an Ethernet rule can't tell apart, and what stops it matching, said beside it.
+    public static let ethernetLimit = "An Ethernet rule identifies this network, it doesn't authenticate it: the subnet, "
+        + "the router's address and hardware address and the domain are all anyone needs to copy it, and the device "
+        + "certificate still guards every port. A new router stops it matching: then trust the network again."
 
     /// The `security` a Wi-Fi rule keeps for what ipconfig reports, or why there's none: a password network's,
     /// whichever of WPA2 or WPA3 Personal it uses now (`PSK|SAE`, so a router moving between them stays trusted);
@@ -67,10 +70,14 @@ public enum TrustCandidates {
                     }
                 case .ethernet:
                     if let router = o.router, let routerIn = try? IPv4CIDR(network: router, prefixLength: 32) {
-                        let server = o.viaDHCP ? o.dhcpServer.flatMap { try? IPv4CIDR(network: $0, prefixLength: 32) } : nil
-                        let domain = o.viaDHCP ? o.dhcpDomain.flatMap(plainDomain) : nil
-                        rule = NetworkRule(id: id, kind: .ethernet, subnet: subnet, routerIn: routerIn, serverIn: server, dhcpDomain: domain)
-                        warning = ethernetLimit
+                        if let mac = o.routerMAC {
+                            let domain = o.viaDHCP ? o.dhcpDomain.flatMap(plainDomain) : nil
+                            rule = NetworkRule(
+                                id: id, kind: .ethernet, subnet: subnet, routerIn: routerIn, routerMAC: mac, dhcpDomain: domain)
+                            warning = ethernetLimit
+                        } else {
+                            problem = "its router's hardware address isn't known yet: look again in a moment"
+                        }
                     } else {
                         problem = "it reports no router, so its network can't be told apart"
                     }

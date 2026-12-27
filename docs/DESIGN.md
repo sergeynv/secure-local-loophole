@@ -144,15 +144,29 @@ Devices never notice: the CA they trust is the same.
 | Kind | A rule holds | Read from |
 |---|---|---|
 | Wi-Fi | SSID; security class (`PSK\|SAE` for WPA2 or WPA3 Personal, `8021X`); the subnet | `ipconfig getsummary`: it shows the SSID without Location permission |
-| Ethernet | The router's /32; the subnet; the DHCP server's /32 and domain, when DHCP gave them | `ipconfig getsummary` |
+| Ethernet | The router's /32 and its hardware address; the subnet; the DHCP domain, when DHCP gave one | `ipconfig getsummary`; the hardware address from macOS's network signature for the interface, else the routing table's ARP entry |
 | Never | Open or WEP Wi-Fi; link-local; iPhone and iPad links; Thunderbolt Bridge; tunnels and VPNs | |
+
+**What an Ethernet rule pins** (decided after an office's second DHCP server renewed a lease, 2026-12-27): the subnet, the router's /32 (`router_in`), the router's hardware address (`router_mac`), and the DHCP domain when DHCP gave one. **Not the DHCP server.** Offices run redundant pairs that take turns: a rule that pinned the server seen at trust time stopped matching when the other one renewed the lease, and every port on that Ethernet closed, the subnet, router and domain unchanged.
+
+| Part | Rule |
+|---|---|
+| `router_mac` | `aa:bb:cc:dd:ee:ff`: six pairs of lowercase hex digits, colon-separated, zero-padded. Any other spelling refuses config.json; all zeros and multicast are refused too. Ethernet only: refused on a Wi-Fi rule |
+| Matching | Set: the interface's router's hardware address must be that one. Not known yet: not trusted, "the router's hardware address isn't known yet" (fail closed). Another: "the router's hardware address aa:bb:cc:dd:ee:01 isn't aa:bb:cc:dd:ee:ff" |
+| Read from | macOS's network signature, in process: SCDynamicStore's `State:/Network/Service/<id>/IPv4` for the service ipconfig names for the address, `NetworkSignature` `IPv4.Router=<router>;IPv4.RouterHardwareAddress=<mac>` (what System Information shows). It counts only for that interface, address and router. Else the routing table's link-layer entry for the router on that interface (sysctl `NET_RT_FLAGS` with `RTF_LLINFO`, what `arp -n` prints). Two answers that disagree: unknown. One store read and one sysctl per reading, well under a millisecond, no subprocess. A signature's change is a store event netwatch already gets; the routing table's is seen by the 60 s poll |
+| Trusting | Sets it from what the interface reports; an Ethernet whose router's hardware address isn't known yet can't be ticked until it is |
+| Older rules | `router_mac` is optional, so a config.json from before it loads as it is, and its rule doesn't check the hardware address. `server_in` stays in the format, still checked where a rule has it; trusting never sets it now |
+
+The hardware address has its limits:
+- **A new router, or another first hop, stops the rule matching**: a replaced router, a redundant pair whose routers keep their own hardware addresses (VRRP's and HSRP's shared virtual address keeps matching), the port moved behind another router. That fails closed: the Ethernet's listeners close, and the interface's reason names the address seen. Remove the rule and trust the network again; its CA stays, so the devices need nothing.
+- **It identifies the network, it authenticates nothing.** Anyone on the wire can answer for the router's address with its hardware address; the rule tells one office's wired network from another, as the subnet and domain do. Every port still asks for an enrolled device certificate.
 
 **Trusting is one step for everything the Mac is on now:**
 
 ```text
  Trust networks ─► the dialog lists each Wi-Fi and Ethernet interface with an address, not trusted yet:
                      [x] Wi-Fi "Office Wi-Fi" (en0), WPA2/WPA3 Enterprise, 10.20.30.0/23
-                     [x] Ethernet (en8), router 10.20.40.1, 10.20.40.0/23
+                     [x] Ethernet (en8), router 10.20.40.1 (aa:bb:cc:dd:ee:ff), domain office.example, 10.20.40.0/23
                    and what confirming does:
                      "A new CA will name 10.20.30.0/23 and 10.20.40.0/23. Each device installs its profile once."
                      or "10.20.30.0/23 is inside CA 1: no new CA."
@@ -184,6 +198,8 @@ Devices never notice: the CA they trust is the same.
 | CIDR blocks are nested or disjoint, so a wider subnet around a CA's range can't be added | Refused, with Replace offered |
 | One server certificate names every address in a CA's ranges, so a client that starts a handshake learns the Mac's other addresses there | Accepted (the notes chose one certificate). They're in the same office's subnets |
 | An office subnet that changes for good | Replace, explicitly |
+| An Ethernet rule can be copied: a wired network with the same subnet, router address and hardware address, and domain matches it | Accepted: a rule identifies a network, it authenticates nothing. The device certificate still guards every port |
+| A new router stops an Ethernet rule matching | Fails closed, and says why. Remove the rule and trust the network again: the CA stays |
 
 ## 5. Exposure
 

@@ -27,14 +27,14 @@ final class NetworkClassifierTests: XCTestCase {
             InterfaceObservation(
                 bsdName: "en0", index: 15, kind: .wifi, label: "Wi-Fi", ipv4: F.ip("192.168.1.20"),
                 subnet: F.cidr("192.168.1.0/24"), viaDHCP: true, dhcpDomain: "home.arpa", router: F.ip("192.168.1.1"),
-                dhcpServer: F.ip("192.168.0.1"), ssid: "Home Wi-Fi", security: "WPA2_PSK"))
+                routerMAC: F.wifiRouterMAC, dhcpServer: F.ip("192.168.0.1"), ssid: "Home Wi-Fi", security: "WPA2_PSK"))
         let en8 = try XCTUnwrap(F.observation(list, "en8"))
         XCTAssertEqual(
             en8,
             InterfaceObservation(
                 bsdName: "en8", index: 28, kind: .ethernet, label: "USB 10/100/1000 LAN", ipv4: F.ip("192.168.2.20"),
                 subnet: F.cidr("192.168.2.0/24"), viaDHCP: true, dhcpDomain: "home.arpa", router: F.ip("192.168.2.1"),
-                dhcpServer: F.ip("192.168.0.1")))
+                routerMAC: F.ethernetRouterMAC, dhcpServer: F.ip("192.168.0.1")))
 
         // Every hardware port is a column, present or not; USB devices' link-local interfaces are excluded.
         XCTAssertEqual(F.observation(list, "en9")?.excludedReason, "an iPhone's or iPad's port is never trusted")

@@ -1,0 +1,25 @@
+<dictionary> {
+  ARPResolvedHardwareAddress : aa:bb:cc:dd:ee:ff
+  ARPResolvedIPAddress : 192.168.2.1
+  AdditionalRoutes : <array> {
+    0 : <dictionary> {
+      DestinationAddress : 192.168.2.20
+      SubnetMask : 255.255.255.255
+    }
+    1 : <dictionary> {
+      DestinationAddress : 169.254.0.0
+      SubnetMask : 255.255.0.0
+    }
+  }
+  Addresses : <array> {
+    0 : 192.168.2.20
+  }
+  ConfirmedInterfaceName : en8
+  InterfaceName : en8
+  NetworkSignature : IPv4.Router=192.168.2.1;IPv4.RouterHardwareAddress=aa:bb:cc:dd:ee:ff
+  NetworkSignatureHash : <data> 0x0000000000000000000000000000000000000000
+  Router : 192.168.2.1
+  SubnetMasks : <array> {
+    0 : 255.255.255.0
+  }
+}

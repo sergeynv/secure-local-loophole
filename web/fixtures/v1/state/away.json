@@ -108,7 +108,7 @@
       "id" : "office-ethernet",
       "kind" : "ethernet",
       "router_in" : "10.20.40.1/32",
-      "server_in" : "10.20.40.2/32",
+      "router_mac" : "aa:bb:cc:dd:ee:ff",
       "subnet" : "10.20.40.0/23"
     }
   ],

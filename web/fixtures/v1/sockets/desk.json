@@ -74,8 +74,9 @@
           "label" : "USB 10/100/1000 LAN",
           "name" : "USB 10/100/1000 LAN",
           "network" : "office-ethernet",
-          "reason" : "on Ethernet (router 10.20.40.1)",
+          "reason" : "on Ethernet (router 10.20.40.1, aa:bb:cc:dd:ee:ff)",
           "router" : "10.20.40.1",
+          "router_mac" : "aa:bb:cc:dd:ee:ff",
           "subnet" : "10.20.40.0/23",
           "trusted" : true
         },
@@ -325,8 +326,9 @@
         "label" : "USB 10/100/1000 LAN",
         "name" : "USB 10/100/1000 LAN",
         "network" : "office-ethernet",
-        "reason" : "on Ethernet (router 10.20.40.1)",
+        "reason" : "on Ethernet (router 10.20.40.1, aa:bb:cc:dd:ee:ff)",
         "router" : "10.20.40.1",
+        "router_mac" : "aa:bb:cc:dd:ee:ff",
         "subnet" : "10.20.40.0/23",
         "trusted" : true
       },

@@ -15,6 +15,7 @@ enum Samples {
 
     static func ip(_ s: String) -> IPv4Address { try! IPv4Address(s) }
     static func cidr(_ s: String) -> IPv4CIDR { try! IPv4CIDR(s) }
+    static func mac(_ s: String) -> HardwareAddress { try! HardwareAddress(s) }
     /// A made-up SHA-256: `digit` 64 times, with a tail that tells them apart.
     static func sha(_ seed: String) -> SHA256Fingerprint {
         let hex = String(repeating: seed, count: 64 / seed.count + 1).prefix(64)
@@ -31,7 +32,7 @@ enum Samples {
     static let officeEthernet = InterfaceObservation(
         bsdName: "en8", index: 22, kind: .ethernet, label: "USB 10/100/1000 LAN", ipv4: ip("10.20.40.15"),
         subnet: cidr("10.20.40.0/23"), viaDHCP: true, dhcpDomain: "office.example", router: ip("10.20.40.1"),
-        dhcpServer: ip("10.20.40.2"))
+        routerMAC: mac("aa:bb:cc:dd:ee:ff"), dhcpServer: ip("10.20.40.2"))
     static let homeWiFi = InterfaceObservation(
         bsdName: "en0", index: 14, kind: .wifi, label: "Wi-Fi", ipv4: ip("192.168.1.20"), subnet: cidr("192.168.1.0/24"),
         viaDHCP: true, router: ip("192.168.1.1"), dhcpServer: ip("192.168.1.1"), ssid: "Home Wi-Fi", security: "WPA2_PSK")
@@ -44,9 +45,10 @@ enum Samples {
     // MARK: Config
 
     static let wifiRule = NetworkRule(id: "office-wifi", kind: .wifi, subnet: cidr("10.20.30.0/23"), ssid: "Office Wi-Fi", security: "8021X")
+    /// As trusting makes one: the router's /32 and hardware address, the domain; not the DHCP server.
     static let ethernetRule = NetworkRule(
         id: "office-ethernet", kind: .ethernet, subnet: cidr("10.20.40.0/23"), routerIn: cidr("10.20.40.1/32"),
-        serverIn: cidr("10.20.40.2/32"), dhcpDomain: "office.example")
+        routerMAC: mac("aa:bb:cc:dd:ee:ff"), dhcpDomain: "office.example")
     static let ca1 = CARecord(number: 1, ranges: [cidr("10.20.30.0/23"), cidr("10.20.40.0/23")])
     static let notes = Service(id: "notes", name: "Notes", port: 4280)
     static let logs = Service(id: "build-logs", name: "Build Logs", port: 4290, websocket: true)
@@ -155,7 +157,10 @@ enum Samples {
         var ethernet = officeEthernet
         ethernet.ipv4 = ip("10.20.80.15")
         ethernet.subnet = cidr("10.20.80.0/23")
-        config.rules.append(NetworkRule(id: "annex-ethernet", kind: .ethernet, subnet: cidr("10.20.80.0/23"), routerIn: cidr("10.20.40.1/32")))
+        // A rule from before router_mac: the DHCP server's /32, no hardware address.
+        config.rules.append(NetworkRule(
+            id: "annex-ethernet", kind: .ethernet, subnet: cidr("10.20.80.0/23"), routerIn: cidr("10.20.40.1/32"),
+            serverIn: cidr("10.20.40.2/32")))
         let plan = config.exposurePlan(interfaces: [officeWiFi, ethernet])
         let logsAtWiFi = plan.bindings.first { $0.service == .service("build-logs") && $0.interface == "en0" }!
         let notesAtWiFi = plan.bindings.first { $0.service == .service("notes") && $0.interface == "en0" }!
@@ -188,6 +193,14 @@ enum Samples {
         return state(config: officeConfig, interfaces: [homeWiFi, ethernetUnplugged], cas: [ca1State], devices: [iPad, phone], generation: 9)
     }
 
+    /// At the desk, the office's router replaced: the same address behind another hardware address, so the Ethernet
+    /// rule doesn't match and its listeners close until the network is trusted again; Wi-Fi goes on.
+    static var newRouter: GatewayState {
+        var ethernet = officeEthernet
+        ethernet.routerMAC = mac("aa:bb:cc:dd:ee:01")
+        return state(config: officeConfig, interfaces: [officeWiFi, ethernet], cas: [ca1State], devices: [iPad, iPhone], generation: 51)
+    }
+
     /// A setup whose code a device redeemed, after one wrong try: its profile not fetched yet.
     static var setupRedeemed: GatewayState {
         var s = setupOpen
@@ -201,6 +214,7 @@ enum Samples {
     static let states: [(String, GatewayState)] = [
         ("starting", starting), ("refused", refused), ("first-install", firstInstall), ("desk", desk),
         ("setup-open", setupOpen), ("setup-redeemed", setupRedeemed), ("away", away), ("troubles", troubles),
+        ("new-router", newRouter),
     ]
 
     // MARK: Proposals
@@ -212,9 +226,9 @@ enum Samples {
             kind: o.kind == .wifi ? .wifi : .ethernet, subnet: o.subnet!, rule: rule, problem: problem, warning: warning)
     }
 
-    static let ethernetWarning = "An Ethernet rule can't tell this network from another wired one with the same addresses: "
-        + "the subnet, the router's and the DHCP server's addresses and the domain are all anyone needs to copy it. The "
-        + "device certificate still guards every port."
+    static let ethernetWarning = "An Ethernet rule identifies this network, it doesn't authenticate it: the subnet, the "
+        + "router's address and hardware address and the domain are all anyone needs to copy it, and the device "
+        + "certificate still guards every port. A new router stops it matching: then trust the network again."
 
     static var proposalNewCA: TrustProposal {
         TrustProposal(

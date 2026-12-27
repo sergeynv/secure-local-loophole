@@ -138,7 +138,7 @@ public struct SocketsView {
     /// lo0's row: never trusted; 127.0.0.1 and ::1, where the services and this page listen.
     static let loopback = StateWire.Interface(
         bsd: loopbackBSD, kind: "loopback", label: "Loopback", name: "Loopback", address: "127.0.0.1",
-        subnet: "127.0.0.0/8", ssid: nil, security: nil, router: nil, network: nil, trusted: false,
+        subnet: "127.0.0.0/8", ssid: nil, security: nil, router: nil, routerMAC: nil, network: nil, trusted: false,
         reason: "only this Mac reaches it", unusable: nil)
 
     enum Place: Hashable {
@@ -402,7 +402,7 @@ public struct SocketsView {
             : family("anpi") ? ": a link to a phone or iPad" : family("awdl") || family("llw") ? ": AWDL (AirDrop, Sidecar)" : ""
         return .init(
             bsd: bsd, kind: "other", label: "", name: name, address: nil, subnet: nil, ssid: nil, security: nil, router: nil,
-            network: nil, trusted: false,
+            routerMAC: nil, network: nil, trusted: false,
             reason: "the network watcher doesn't list it, so nothing is exposed on it\(what)", unusable: nil)
     }
 

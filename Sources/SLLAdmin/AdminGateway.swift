@@ -310,7 +310,8 @@ public struct TrustCandidate: Equatable, Sendable {
     public let subnet: IPv4CIDR
     /// The rule confirming would add, read from what the interface reports; nil when it can't be trusted.
     public let rule: NetworkRule?
-    /// Why it can't be trusted: an open Wi-Fi, no SSID, no router, a subnet wider than /16.
+    /// Why it can't be trusted: an open Wi-Fi, no SSID, no router or its hardware address not known yet, a subnet wider
+    /// than /16.
     public let problem: String?
     /// What to know before trusting it (an Ethernet rule's limits).
     public let warning: String?

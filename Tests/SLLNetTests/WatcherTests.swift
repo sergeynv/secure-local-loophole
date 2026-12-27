@@ -163,7 +163,8 @@ final class NetworkWatcherTests: XCTestCase {
     }
 }
 
-/// This Mac, now: run with SLL_LIVE_TESTS=1 (reads only: ipconfig, networksetup, scutil, getifaddrs, SystemConfiguration).
+/// This Mac, now: run with SLL_LIVE_TESTS=1 (reads only: ipconfig, networksetup, scutil, getifaddrs, SystemConfiguration,
+/// the routing table).
 final class LiveNetworkTests: XCTestCase {
     func testThisMacNow() throws {
         try XCTSkipUnless(NetFixtures.live, "set SLL_LIVE_TESTS=1 to read this Mac's network")
@@ -179,8 +180,19 @@ final class LiveNetworkTests: XCTestCase {
             let v = config.trust(of: o)
             print("live: \(o.bsdName) [\(o.label)] \(o.kind) \(o.ipv4?.description ?? "-") \(o.subnet?.description ?? "") "
                 + "ssid=\(o.ssid ?? "-") security=\(o.security ?? "-") dhcp=\(o.viaDHCP) domain=\(o.dhcpDomain ?? "-") "
-                + "router=\(o.router?.description ?? "-") server=\(o.dhcpServer?.description ?? "-") index=\(o.index.map(String.init) ?? "-") "
+                + "router=\(o.router?.description ?? "-") router_mac=\(o.routerMAC?.description ?? "-") "
+                + "server=\(o.dhcpServer?.description ?? "-") index=\(o.index.map(String.init) ?? "-") "
                 + "-> \(v.isTrusted ? "TRUSTED" : "untrusted"): \(v.reason)")
+        }
+        // The two sources of a router's hardware address agree wherever both have it.
+        let table = try XCTUnwrap(RouterHardwareAddress.linkLayerEntries(), "sysctl NET_RT_FLAGS")
+        for service in RouterHardwareAddress.services() {
+            guard let name = service.interfaceName, let signed = service.networkSignature.flatMap(NetworkSignature.init(parsing:))
+            else { continue }
+            let index = if_nametoindex(name)
+            let listed = table.filter { $0.interfaceIndex == index && $0.address == signed.router }.compactMap(\.hardwareAddress)
+            print("live: \(name) signature router \(signed.router), routing table \(listed.isEmpty ? "has no entry" : "has it")")
+            if !listed.isEmpty { XCTAssertEqual(Set(listed), [signed.routerHardwareAddress], name) }
         }
         print("live: types \(ports.map { "\($0.bsdName)=\($0.type ?? "?")" }.sorted().joined(separator: " "))")
         print("live: order \(try NetworkInterfaceOrder.system().map(\.bsdName))")

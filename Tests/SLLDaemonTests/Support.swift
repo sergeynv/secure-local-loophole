@@ -192,11 +192,11 @@ enum Net {
 
     static func ethernet(
         _ address: String = "10.20.40.15", subnet: String = "10.20.40.0/23", router: String = "10.20.40.1",
-        bsd: String = "en8", index: UInt32 = 28
+        routerMAC: String? = "aa:bb:cc:dd:ee:ff", bsd: String = "en8", index: UInt32 = 28
     ) -> InterfaceObservation {
         InterfaceObservation(
             bsdName: bsd, index: index, kind: .ethernet, label: "USB 10/100/1000 LAN", ipv4: ip(address),
-            subnet: cidr(subnet), viaDHCP: true, router: ip(router))
+            subnet: cidr(subnet), viaDHCP: true, router: ip(router), routerMAC: routerMAC.map { try! HardwareAddress($0) })
     }
 
     static let wifiRule = NetworkRule(id: "office-wifi", kind: .wifi, subnet: cidr("10.20.30.0/23"), ssid: "Office Wi-Fi", security: "PSK|SAE")

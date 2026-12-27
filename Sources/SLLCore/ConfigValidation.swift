@@ -194,6 +194,7 @@ extension NetworkRule {
             need(ssid.map { !$0.isEmpty } ?? false, "ssid")
             need(security.map { !$0.isEmpty } ?? false, "security")
             forbid(routerIn != nil, "router_in")
+            forbid(routerMAC != nil, "router_mac")
             if ssid == Self.redactedSSID {
                 issues.append(.init("\(p).ssid", "is what ipconfig shows when macOS hides the SSID, not the network's name"))
             }
@@ -215,6 +216,11 @@ extension NetworkRule {
             // A router block that holds the subnet says nothing more about the network than the subnet does.
             if let r = routerIn, r.contains(subnet) {
                 issues.append(.init("\(p).router_in", "\(r) holds all of the subnet \(subnet), so it adds nothing: name the router itself, its /32"))
+            }
+            // Optional, so a rule from before it still loads: such a rule doesn't check the router's hardware address.
+            if let m = routerMAC, !m.isStation {
+                issues.append(.init(
+                    "\(p).router_mac", "\(m) can't be a router's: " + (m.isZero ? "it is all zeros" : "it is a multicast or broadcast address")))
             }
         }
         for (key, value) in [("ssid", ssid), ("security", security), ("dhcp_domain", dhcpDomain)] {

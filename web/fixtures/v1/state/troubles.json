@@ -115,6 +115,7 @@
       "network" : "annex-ethernet",
       "reason" : "on Ethernet (router 10.20.40.1)",
       "router" : "10.20.40.1",
+      "router_mac" : "aa:bb:cc:dd:ee:ff",
       "subnet" : "10.20.80.0/23",
       "trusted" : true,
       "unusable" : "no CA names 10.20.80.15: trust its network again, or replace the CAs"
@@ -170,7 +171,7 @@
       "id" : "office-ethernet",
       "kind" : "ethernet",
       "router_in" : "10.20.40.1/32",
-      "server_in" : "10.20.40.2/32",
+      "router_mac" : "aa:bb:cc:dd:ee:ff",
       "subnet" : "10.20.40.0/23"
     },
     {
@@ -185,6 +186,7 @@
       "id" : "annex-ethernet",
       "kind" : "ethernet",
       "router_in" : "10.20.40.1/32",
+      "server_in" : "10.20.40.2/32",
       "subnet" : "10.20.80.0/23"
     }
   ],

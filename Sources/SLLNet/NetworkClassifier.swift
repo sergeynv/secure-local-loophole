@@ -9,7 +9,9 @@
 //   - the address must be on the interface (getifaddrs), not only in ipconfig's summary;
 //   - ipconfig's `InterfaceType` must agree with SystemConfiguration's type for the port;
 //   - the interface must be one of this Mac's hardware ports (a USB device's network interface isn't);
-//   - the DHCP options count only while the lease is held, from an ACK.
+//   - the DHCP options count only while the lease is held, from an ACK;
+//   - the router's hardware address counts only from a signature for that router, interface and address, else the
+//     routing table's entry for the router on that interface (RouterHardwareAddress.swift).
 
 import Foundation
 import SLLCore
@@ -58,14 +60,22 @@ public struct NetworkSnapshot: Equatable, Sendable {
     public var hardwarePorts: [HardwarePort]?
     /// `ipconfig getsummary`, for the interfaces `NetworkClassifier.needsSummary` names.
     public var summaries: [String: Result<IPConfigSummary, ObservationFailure>]
+    /// The services' IPv4 states in the dynamic store, with their network signatures: the routers' hardware addresses.
+    public var services: [ServiceIPv4State]
+    /// The routing table's link-layer entries, where a router's hardware address is when no signature names it; nil
+    /// when it wasn't read.
+    public var linkLayer: [LinkLayerEntry]?
 
     public init(
         interfaces: [InterfaceAddresses], hardwarePorts: [HardwarePort]?,
-        summaries: [String: Result<IPConfigSummary, ObservationFailure>] = [:]
+        summaries: [String: Result<IPConfigSummary, ObservationFailure>] = [:], services: [ServiceIPv4State] = [],
+        linkLayer: [LinkLayerEntry]? = nil
     ) {
         self.interfaces = interfaces
         self.hardwarePorts = hardwarePorts
         self.summaries = summaries
+        self.services = services
+        self.linkLayer = linkLayer
     }
 }
 
@@ -162,6 +172,11 @@ public enum NetworkClassifier {
             o.dhcpDomain = options.domainName
             o.dhcpServer = options.serverIdentifier
             o.router = config.router ?? options.routers.first
+        }
+        if let router = o.router, let index = i.index {
+            o.routerMAC = RouterHardwareAddress.find(
+                router: router, bsdName: i.bsdName, index: index, address: address, serviceID: config.serviceID,
+                services: s.services, linkLayer: s.linkLayer)
         }
         return o
     }

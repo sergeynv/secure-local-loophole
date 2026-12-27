@@ -22,11 +22,11 @@
         "id" : "office-ethernet",
         "kind" : "ethernet",
         "router_in" : "10.20.40.1/32",
-        "server_in" : "10.20.40.2/32",
+        "router_mac" : "aa:bb:cc:dd:ee:ff",
         "subnet" : "10.20.40.0/23"
       },
       "subnet" : "10.20.40.0/23",
-      "warning" : "An Ethernet rule can't tell this network from another wired one with the same addresses: the subnet, the router's and the DHCP server's addresses and the domain are all anyone needs to copy it. The device certificate still guards every port."
+      "warning" : "An Ethernet rule identifies this network, it doesn't authenticate it: the subnet, the router's address and hardware address and the domain are all anyone needs to copy it, and the device certificate still guards every port. A new router stops it matching: then trust the network again."
     }
   ],
   "chosen" : [

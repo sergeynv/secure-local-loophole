@@ -1,7 +1,7 @@
 // Network trust (docs/DESIGN.md 4), as a pure function: given what the network watcher observed about one interface,
-// which of the config's rules (if any) it satisfies, and why not. Observing (ipconfig, SCDynamicStore, getifaddrs) is
-// SLLNet's job; deciding is here, so it's tested with fixtures and no sockets. Adapted from smgw's
-// SMGCore/NetworkTrust.swift, without VPNs.
+// which of the config's rules (if any) it satisfies, and why not. Observing (ipconfig, SCDynamicStore, the routing
+// table, getifaddrs) is SLLNet's job; deciding is here, so it's tested with fixtures and no sockets. Adapted from
+// smgw's SMGCore/NetworkTrust.swift, without VPNs.
 
 import Foundation
 
@@ -11,7 +11,8 @@ public enum InterfaceKind: String, Sendable, Codable {
     case other
 }
 
-/// What the network watcher saw on one interface, from `ipconfig getsummary`, SystemConfiguration and getifaddrs.
+/// What the network watcher saw on one interface, from `ipconfig getsummary`, SystemConfiguration, the routing table
+/// and getifaddrs.
 public struct InterfaceObservation: Equatable, Sendable {
     /// `en0`.
     public var bsdName: String
@@ -26,6 +27,9 @@ public struct InterfaceObservation: Equatable, Sendable {
     public var viaDHCP: Bool
     public var dhcpDomain: String?
     public var router: IPv4Address?
+    /// The router's hardware address: macOS's network signature for the interface, else the routing table's
+    /// link-layer entry for the router there (SLLNet's RouterHardwareAddress). Nil while neither knows it.
+    public var routerMAC: HardwareAddress?
     public var dhcpServer: IPv4Address?
     public var ssid: String?
     public var security: String?
@@ -36,7 +40,8 @@ public struct InterfaceObservation: Equatable, Sendable {
     public init(
         bsdName: String, index: UInt32?, kind: InterfaceKind, label: String = "", ipv4: IPv4Address?,
         subnet: IPv4CIDR? = nil, viaDHCP: Bool = false, dhcpDomain: String? = nil, router: IPv4Address? = nil,
-        dhcpServer: IPv4Address? = nil, ssid: String? = nil, security: String? = nil, excludedReason: String? = nil
+        routerMAC: HardwareAddress? = nil, dhcpServer: IPv4Address? = nil, ssid: String? = nil, security: String? = nil,
+        excludedReason: String? = nil
     ) {
         self.bsdName = bsdName
         self.index = index
@@ -47,6 +52,7 @@ public struct InterfaceObservation: Equatable, Sendable {
         self.viaDHCP = viaDHCP
         self.dhcpDomain = dhcpDomain
         self.router = router
+        self.routerMAC = routerMAC
         self.dhcpServer = dhcpServer
         self.ssid = ssid
         self.security = security
@@ -133,6 +139,11 @@ extension NetworkRule {
         if let block = routerIn {
             guard let r = o.router, block.contains(r) else { return "the router \(o.router?.description ?? "(none)") isn't in \(block)" }
         }
+        // Fail closed: until the router's hardware address is read, this could be any network with these addresses.
+        if let want = routerMAC {
+            guard let have = o.routerMAC else { return "the router's hardware address isn't known yet" }
+            guard have == want else { return "the router's hardware address \(have) isn't \(want)" }
+        }
         if let block = serverIn {
             guard let s = o.dhcpServer, block.contains(s) else {
                 return "the DHCP server \(o.dhcpServer?.description ?? "(none)") isn't in \(block)"
@@ -149,7 +160,9 @@ extension NetworkRule {
     func summary(for o: InterfaceObservation) -> String {
         switch kind {
         case .wifi: return "on \(ssid ?? "") (\(o.security ?? ""))"
-        case .ethernet: return "on Ethernet (router \(o.router?.description ?? "unknown"))"
+        case .ethernet:
+            let router = o.router?.description ?? "unknown"
+            return "on Ethernet (router \(routerMAC.map { "\(router), \($0)" } ?? router))"
         }
     }
 }
