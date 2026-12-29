@@ -15,17 +15,26 @@ export const REPLACE_MAX = 8;
  * and -, at most 32, starting with a letter or a digit. */
 export const RULE_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
-/** Why `id` can't be the new id of the rule `current`, or "" when it can, checked here before anything is sent (the
- * daemon checks again): it must be an id, and not another rule's. Its own id is no change, so "" too.
- * @param {string} id @param {string} current @param {any} state */
+/** What a rule's name may be, in words: the page calls a rule's id its name. */
+export const RULE_ID_WORDS = "lowercase letters, digits and -, at most 32, starting with a letter or a digit";
+
+/** Why `id` can't be the new name (id) of the rule `current`, or "" when it can, checked here before anything is sent
+ * (the daemon checks again): it must be an id, and not another rule's. Its own is no change, so "" too; "" for a new
+ * rule's, which has none yet. @param {string} id @param {string} current @param {any} state */
 export function ruleIDProblem(id, current, state) {
   if (id === current) return "";
-  if (!RULE_ID.test(id)) {
-    return "“" + id + "” can't be a rule's id: use lowercase letters, digits and -, at most 32, starting with a letter or a digit.";
-  }
-  if (((state && state.rules) || []).some((/** @type {any} */ r) => r.id === id)) return "There's a rule " + id + " already: choose another id.";
+  if (!RULE_ID.test(id)) return "“" + id + "” can't be a rule's name: use " + RULE_ID_WORDS + ".";
+  if (((state && state.rules) || []).some((/** @type {any} */ r) => r.id === id)) return "There's a rule " + id + " already: choose another name.";
   return "";
 }
+
+/** What the field for a rule's name says beneath it. */
+export const RULE_NAME_HINT = RULE_ID_WORDS.charAt(0).toUpperCase() + RULE_ID_WORDS.slice(1)
+  + ". Capitals and spaces become lowercase and - as you type.";
+
+/** A rule's name as it's typed: spaces before it dropped, capitals lowercase, a space, tab or _ a -, so "Office Wi-Fi"
+ * becomes "office-wi-fi" as it's typed. Anything else stays, for ruleIDProblem to explain. @param {string} v */
+export const foldID = (v) => v.replace(/^\s+/, "").toLowerCase().replace(/[\s_]/g, "-");
 
 /** Where Location is turned on for an app, in macOS's words. */
 export const LOCATION_SETTINGS = "System Settings › Privacy & Security › Location Services";
@@ -189,8 +198,41 @@ export function confirmable(proposal, ticked) {
   return !!proposal && !proposal.refusal && proposal.chosen.length > 0 && matches(proposal, ticked);
 }
 
-/** The confirmation: the proposal's own interfaces and subnets, exactly as shown. @param {any} proposal */
-export const trustBody = (proposal) => ({ interfaces: [...proposal.chosen], subnets: [...proposal.subnets] });
+/** The name each chosen candidate's rule gets, as shown in the dialog: the one typed (`edits`, by interface), else the
+ * one the proposal suggested; and why each can't be, by interface, checked here before anything is sent (the daemon
+ * checks again): it must be an id, no rule's yet, and not the name of a connection before it.
+ * @param {any} proposal @param {Map<string, string>} edits @param {any} state
+ * @returns {{ids: Record<string, string>, problems: Record<string, string>}} */
+export function newRuleIDs(proposal, edits, state) {
+  /** @type {Record<string, string>} */
+  const ids = {};
+  /** @type {Record<string, string>} */
+  const problems = {};
+  /** @type {Map<string, string>} the interface each name went to first */
+  const seen = new Map();
+  for (const c of (proposal && proposal.candidates) || []) {
+    if (!tickable(c) || !proposal.chosen.includes(c.interface) || c.interface in ids) continue;
+    const id = (edits.has(c.interface) ? /** @type {string} */ (edits.get(c.interface)) : c.rule.id).trim();
+    ids[c.interface] = id;
+    const why = !id ? "A rule needs a name: use " + RULE_ID_WORDS + "." : ruleIDProblem(id, "", state);
+    const first = seen.get(id);
+    if (why) problems[c.interface] = why;
+    else if (first) problems[c.interface] = first + "'s rule is named " + id + " already: choose another name.";
+    else seen.set(id, c.interface);
+  }
+  return { ids, problems };
+}
+
+/** The confirmation: the proposal's own interfaces and subnets, exactly as shown, and the name of each new rule as
+ * the dialog shows it (newRuleIDs). @param {any} proposal @param {Record<string, string>} [ids] */
+export const trustBody = (proposal, ids) => ({ interfaces: [...proposal.chosen], subnets: [...proposal.subnets],
+  ids: Object.fromEntries(proposal.chosen.map((/** @type {string} */ i) => [i, ids && i in ids ? ids[i] : chosenRule(proposal, i)])) });
+
+/** The id the proposal suggests for the rule of interface `i`. @param {any} proposal @param {string} i */
+const chosenRule = (proposal, i) => {
+  const c = proposal.candidates.find((/** @type {any} */ x) => x.interface === i && tickable(x));
+  return c ? c.rule.id : "";
+};
 
 /** The subnets Replace the CAs can choose from, each once, with where it's from: the active CAs' ranges, the rules'
  * subnets, the Wi-Fi and Ethernet interfaces' subnets, and any given (a proposal's).

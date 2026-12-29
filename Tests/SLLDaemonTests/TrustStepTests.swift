@@ -180,6 +180,64 @@ final class TrustStepTests: XCTestCase {
         XCTAssertFalse(t.keys.has(.ca(1)))
     }
 
+    func testTheIDsChosenOnThePageNameTheNewRules() async throws {
+        let (t, g) = try await started([wifi, ethernet])
+        let proposal = await g.networksProposal(interfaces: nil)
+        XCTAssertEqual(proposal.candidates.compactMap(\.rule?.id), ["office-wifi", "ethernet-en8"], "suggested")
+        // en8 takes the id suggested for en0, which gives way.
+        let request = TrustRequest(interfaces: proposal.chosen, subnets: proposal.subnets, ids: ["en8": "office-wifi"])
+        guard case .success(let outcome) = await g.trustNetworks(request) else { return XCTFail("trusted") }
+        XCTAssertEqual(outcome.rules, ["office-wifi-2", "office-wifi"])
+        let config = try XCTUnwrap(try t.files.readConfig())
+        XCTAssertEqual(config.rules.map(\.id), ["office-wifi-2", "office-wifi"])
+        XCTAssertEqual(config.rules.map(\.kind), [.wifi, .ethernet])
+        let state = await g.state()
+        XCTAssertEqual(state.interfaces.map(\.trust.networkID), ["office-wifi-2", "office-wifi"])
+
+        let (u, h) = try await started([wifi, ethernet])
+        let both = await h.networksProposal(interfaces: nil)
+        guard case .success(let named) = await h.trustNetworks(
+            TrustRequest(interfaces: both.chosen, subnets: both.subnets, ids: ["en0": "desk-wifi", "en8": "desk-ethernet"]))
+        else { return XCTFail("trusted") }
+        XCTAssertEqual(named.rules, ["desk-wifi", "desk-ethernet"])
+        XCTAssertEqual(try XCTUnwrap(try u.files.readConfig()).rules.map(\.id), ["desk-wifi", "desk-ethernet"])
+    }
+
+    func testAChosenIDThatCantBeOneIsRefusedAndNothingIsWritten() async throws {
+        let (t, g) = try await started([wifi, ethernet])
+        let proposal = await g.networksProposal(interfaces: nil)
+        func refusal(_ ids: [String: String]) async -> AdminRefusal? {
+            guard case .failure(let r) = await g.trustNetworks(
+                TrustRequest(interfaces: proposal.chosen, subnets: proposal.subnets, ids: ids))
+            else { return nil }
+            return r
+        }
+        for bad in ["Office Wi-Fi", "", "-wifi", "floor_3", String(repeating: "a", count: 33)] {
+            let r = await refusal(["en0": bad])
+            XCTAssertEqual(r?.status, 422, bad)
+            XCTAssertEqual(r?.code, "bad-id", bad)
+        }
+        let twice = await refusal(["en0": "desk", "en8": "desk"])
+        XCTAssertEqual(twice?.status, 422)
+        XCTAssertEqual(twice?.code, "duplicate-id")
+        XCTAssertEqual(twice?.message, "en0 and en8 can't both be desk: each rule needs an id of its own")
+        XCTAssertTrue(try XCTUnwrap(try t.files.readConfig()).rules.isEmpty)
+        XCTAssertFalse(t.keys.has(.ca(1)), "no CA made")
+
+        // Another rule's id: 409, as renaming to it is.
+        let first = await g.networksProposal(interfaces: ["en0"])
+        guard case .success = await g.trustNetworks(TrustRequest(interfaces: first.chosen, subnets: first.subnets)) else {
+            return XCTFail("trusted")
+        }
+        let next = await g.networksProposal(interfaces: ["en8"])
+        guard case .failure(let taken) = await g.trustNetworks(
+            TrustRequest(interfaces: next.chosen, subnets: next.subnets, ids: ["en8": "office-wifi"]))
+        else { return XCTFail("refused") }
+        XCTAssertEqual(taken.status, 409)
+        XCTAssertEqual(taken.code, "exists")
+        XCTAssertEqual(try XCTUnwrap(try t.files.readConfig()).rules.map(\.id), ["office-wifi"])
+    }
+
     func testACAThatCantBeMadeLeavesNothingBehind() async throws {
         let (t, g) = try await started([wifi])
         try FileManager.default.createDirectory(at: t.paths.cas, withIntermediateDirectories: true)

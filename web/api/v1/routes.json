@@ -108,7 +108,8 @@
         422,
         500,
         503
-      ]
+      ],
+      "note": "Each new rule takes the id chosen for its interface in ids, else the one the proposal suggested. 409 changed when the Mac reports other subnets now, 409 exists for another rule's id; 422 bad-id or duplicate-id for ids that can't be."
     },
     {
       "method": "POST",

@@ -3,16 +3,18 @@
 // link), the day that runs out and how long it has left, worked out here from its date and this browser's clock, warned
 // of within 30 days; when it was last seen, "Today, 07:23" or "Yesterday, 21:10" by the local calendar day, else its day
 // and time. Every date DD/MM/YYYY, every time 24-hour, in this browser's time zone (lib/format.js). Remove is one click,
-// immediate, with no Touch ID and no confirm (docs/DESIGN.md 7); Rename is for the page only. Add a device asks the daemon to start a setup: the setup app on the
+// immediate, with no Touch ID and no confirm (docs/DESIGN.md 7); Rename, in the Rename dialog, is for the page only;
+// both square icon buttons, a pencil and a bin, as the services' and the rules' are. Add a device asks the daemon to start a setup: the setup app on the
 // Mac asks for Touch ID and shows the QR code, which this page never shows, nor the code. Then the setup's progress
 // from the state, with Cancel. Adapted from smgw's web/ui/views/devices.js: no revoke sheet, no setup address picker.
 
-import { $, el, labelNode } from "../lib/dom.js";
+import { $, el, iconButton, labelNode } from "../lib/dom.js";
 import { clock, day, expiry, grouped, plural, seen, when } from "../lib/format.js";
 import { addressLabel } from "../model/iface.js";
 import { closedText, setupOpen, setupSteps } from "../model/devices.js";
 import { ask, control } from "./ask.js";
 import { certLink } from "./certificates.js";
+import { nameProblem, openRename } from "./rename-dialog.js";
 import { listenerIssues } from "./services.js";
 
 /** @typedef {import("../lib/store.js").Page} Page */
@@ -33,7 +35,7 @@ export function renderDevices(page) {
         el("td", { class: "fp" }, certLink(page, d.certificate, grouped(d.sha256.slice(0, 16)), "device", d.name + "'s certificate")),
         el("td", { class: "nowrap expiry expiry-" + x.level, title: when(d.not_after) }, day(d.not_after) + ", " + x.text),
         el("td", { class: "nowrap" }, d.last_seen ? seen(d.last_seen, now) : el("span", { class: "dim" }, "never")),
-        el("td", { class: "actions" }, renameDevice(page, d), " ", removeDevice(page, d))));
+        el("td", { class: "actions" }, renameDevice(page, d), removeDevice(page, d))));
     }
     t.append(body);
   } else {
@@ -52,23 +54,26 @@ export function renderDevices(page) {
   $("setup").title = !ready ? "Nothing can change until it's ready" : open ? "A setup is open already" : !active ? "Trust a network first: enrolling needs its CA" : "";
 }
 
-/** @param {Page} page @param {any} d */
+/** Rename, a square button with a pencil as the services' and the rules' are, "Rename <name>" to a screen reader: the
+ * Rename dialog, for its name on this page. @param {Page} page @param {any} d */
 function renameDevice(page, d) {
-  const b = el("button", { type: "button" }, "Rename");
-  control(page, "device-rename|" + d.id, b);
-  b.addEventListener("click", async () => {
-    const name = window.prompt("A new name for " + d.name + " (on this page only):", d.name);
-    if (name === null || !name.trim() || name.trim() === d.name) return;
-    await ask(page, { key: "device-rename|" + d.id, control: b, waiting: "Renaming " + d.name + "…",
-      call: () => page.api.renameDevice(d.id, name.trim()), done: (r) => "Renamed to " + r.body.name + "." });
-  });
+  const b = iconButton("rename", "Rename " + d.name, "Rename");
+  const key = "device-rename|" + d.id;
+  control(page, key, b);
+  b.addEventListener("click", () => openRename(page, {
+    key, title: "Rename " + d.name, label: "Name", value: d.name,
+    hint: "On this page only: the device keeps its own name. At most 64 characters.",
+    problem: nameProblem,
+    waiting: () => "Renaming " + d.name + "…", call: (v) => page.api.renameDevice(d.id, v), done: (r) => "Renamed to " + r.body.name + ".",
+  }));
   return b;
 }
 
-/** Remove: one click, at once, no Touch ID and no confirm, since revoking must never wait; its connections close.
- * @param {Page} page @param {any} d */
+/** Remove, a square red button with a bin as the services' and the rules' are, "Remove <name>" to a screen reader: one
+ * click, at once, no Touch ID and no confirm, since revoking must never wait; its connections close. Its tooltip says
+ * so. @param {Page} page @param {any} d */
 function removeDevice(page, d) {
-  const b = el("button", { type: "button", class: "danger", title: "Revoke " + d.name + " now: it's refused at once, and its connections close" }, "Remove");
+  const b = iconButton("remove", "Remove " + d.name, "Revoke " + d.name + " now: it's refused at once, and its connections close");
   control(page, "device-remove|" + d.id, b);
   b.addEventListener("click", async () => {
     await ask(page, { key: "device-remove|" + d.id, control: b, waiting: "Removing " + d.name + "…",

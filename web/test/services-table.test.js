@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { click, settle, SKIP } from "./lib/dom-env.js";
 import { NOW, openPage } from "./lib/page.js";
+import { rename, submitName, typeName } from "./lib/rename.js";
 import { fixture, WEB } from "./fixtures.js";
 import { listenerAt, listenerTitle, localRank } from "../ui/model/sockets-tree.js";
 import { backendVerdict, noBackendWhy, serviceState, stateWords } from "../ui/model/service-state.js";
@@ -481,8 +482,8 @@ test("the scan: once at load, after each service change that went through, on Sc
   await change(() => flip(p, "service-enabled|notes"), "/api/v1/services/notes");
   await change(() => flip(p, "service-enabled|notes"), "/api/v1/services/notes");
   await change(() => flip(p, "service-websocket|build-logs"), "/api/v1/services/build-logs");
-  p.window.prompt = () => "Logs";
-  await change(() => click(p.window, p.page.store.controls.get("service-rename|build-logs")), "/api/v1/services/build-logs");
+  await change(() => { click(p.window, p.page.store.controls.get("service-rename|build-logs")); typeName(p, "Logs"); submitName(p); },
+    "/api/v1/services/build-logs");
   p.window.confirm = () => true;
   await change(() => click(p.window, p.page.store.controls.get("service-remove|dashboard")), "/api/v1/services/dashboard/remove");
   assert.deepEqual(scans(p), [6, 6]);
@@ -507,10 +508,9 @@ test("the scan: once at load, after each service change that went through, on Sc
   await p.quiet();
   assert.deepEqual(since(p, n), ["POST /api/v1/services/notes", "GET /api/v1/state"]);
   reply = undefined;
-  p.window.prompt = () => "Notes";
-  click(p.window, p.page.store.controls.get("service-rename|notes"));
-  await p.quiet();
+  await rename(p, p.page.store.controls.get("service-rename|notes"), "Notes");
   assert.deepEqual(since(p, n).length, 2, "the same name: nothing sent, nothing scanned");
+  click(p.window, p.$("rename-cancel"));
 
   // Scan again: a scan, and nothing else; disabled while it's out, focus kept through the redraw.
   n = p.requests.length;

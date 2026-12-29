@@ -93,7 +93,10 @@ final class FixtureTests: XCTestCase {
     ]
 
     nonisolated(unsafe) static let requests: [(String, Any)] = [
-        ("trust", ["interfaces": ["en0", "en8"], "subnets": ["10.20.30.0/23", "10.20.40.0/23"]]),
+        ("trust", [
+            "interfaces": ["en0", "en8"], "subnets": ["10.20.30.0/23", "10.20.40.0/23"],
+            "ids": ["en0": "office-wifi", "en8": "office-ethernet"],
+        ]),
         ("replace", ["subnets": ["10.20.30.0/23", "10.20.40.0/23", "10.20.60.0/23"]]),
         ("add-service", ["name": "Dashboard", "port": 5173]),
         ("add-service-full", ["id": "dashboard", "name": "Dashboard", "port": 5173, "enabled": false, "websocket": true]),

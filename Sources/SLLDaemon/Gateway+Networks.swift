@@ -4,7 +4,8 @@
 // this reads the interfaces, makes the keys and files, and writes config.json.
 //
 //   proposal ─► the candidates (TrustCandidates) ─► CAPlanner.trust over their subnets ─► the dialog's words
-//   trust    ─► the same, again, now: 409 if the subnets aren't the ones shown ─► a new CA's key (keychain, bounded),
+//   trust    ─► the same, again, now: 409 if the subnets aren't the ones shown; the ids chosen, each an id and new
+//               (else 422 or 409), the rest as suggested ─► a new CA's key (keychain, bounded),
 //               its certificate, cas/<n>/ca.pem ─► config.json with the rules and the CA ─► recompute (its server
 //               certificate, its listeners)
 //   replace  ─► CAPlanner.replace ─► a new CA as above, the covered CAs retired in config.json
@@ -135,6 +136,20 @@ extension Gateway {
                 409, "changed",
                 "the Mac now reports \(Self.list(Set(chosen.map(\.subnet)).map(\.description).sorted())), not the subnets shown: look again"))
         }
+        // The ids chosen on the page, by interface: each must be an id, no rule's yet, and not two the same.
+        var chosenIDs: [String: String] = [:]
+        for c in chosen {
+            guard let id = request.ids[c.interface] else { continue }
+            guard Identifier.isValid(id) else { return .failure(Self.badRuleID(id)) }
+            guard config.rule(id: id) == nil else {
+                return .failure(AdminRefusal(409, "exists", "there's a network rule \(id) already"))
+            }
+            if let other = chosen.first(where: { chosenIDs[$0.interface] == id }) {
+                return .failure(AdminRefusal(
+                    422, "duplicate-id", "\(other.interface) and \(c.interface) can't both be \(id): each rule needs an id of its own"))
+            }
+            chosenIDs[c.interface] = id
+        }
         let plan: TrustPlan
         switch CAPlanner.trust(Array(Set(chosen.map(\.subnet))), in: config) {
         case .success(let p): plan = p
@@ -145,11 +160,14 @@ extension Gateway {
             return .failure(AdminRefusal(422, "refused", r.description))
         }
         var next = config
-        var taken = Set(next.rules.map(\.id))
+        // A chosen id is the rule's; a suggested one gives way to it, and to any other rule's.
+        var taken = Set(next.rules.map(\.id)).union(chosenIDs.values)
         var added: [String] = []
         for c in chosen {
             guard var rule = c.rule else { continue }
-            if taken.contains(rule.id) {
+            if let id = chosenIDs[c.interface] {
+                rule.id = id
+            } else if taken.contains(rule.id) {
                 let o = observations.first { $0.bsdName == c.interface }!
                 rule.id = TrustCandidates.suggestID(o, taken: taken)
             }
@@ -256,12 +274,7 @@ extension Gateway {
             guard let i = next.rules.firstIndex(where: { $0.id == id }) else {
                 return .failure(AdminRefusal(404, "no-rule", "there's no network rule \(id)"))
             }
-            guard Identifier.isValid(newID) else {
-                return .failure(AdminRefusal(
-                    422, "bad-id",
-                    "\(newID.isEmpty ? "an empty id" : String(newID.prefix(40))) can't be a rule's id: it's lowercase letters, "
-                        + "digits and -, at most 32, and starts with a letter or a digit"))
-            }
+            guard Identifier.isValid(newID) else { return .failure(Self.badRuleID(newID)) }
             guard newID != id else { return .failure(AdminRefusal(422, "same-id", "\(id) is that rule's id already")) }
             guard next.rule(id: newID) == nil else {
                 return .failure(AdminRefusal(409, "exists", "there's a network rule \(newID) already"))
@@ -282,6 +295,14 @@ extension Gateway {
 
     /// The last verdicts under rule `old`, as they are under `new` now: only where nothing else changed, so a real
     /// change of trust meanwhile is still logged.
+    /// 422 `bad-id`: `id` can't be a rule's, whether renaming one or naming a new one.
+    static func badRuleID(_ id: String) -> AdminRefusal {
+        AdminRefusal(
+            422, "bad-id",
+            "\(id.isEmpty ? "an empty id" : String(id.prefix(40))) can't be a rule's id: it's lowercase letters, "
+                + "digits and -, at most 32, and starts with a letter or a digit")
+    }
+
     private func renameVerdicts(from old: String, to new: String, config: Config) {
         for (bsd, verdict) in lastVerdicts where verdict.networkID == old {
             guard let o = observations.first(where: { $0.bsdName == bsd }) else { continue }

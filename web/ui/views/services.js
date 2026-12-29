@@ -1,5 +1,5 @@
 // @ts-check
-// Services (docs/DESIGN.md 5, 8): each by its name (its id in the name's tooltip and the Rename prompt); its ports
+// Services (docs/DESIGN.md 5, 8): each by its name (its id in the name's tooltip and the Rename dialog); its ports
 // under "localhost → SLL", ":4280 → :4280", the "→" in one place on every row, the head's too: its port on this Mac
 // right-aligned, a link to http://localhost:4280 in a new tab, the "→" centred in a column of its own, SLL's own port
 // for it left-aligned, plain; both in the page's font, upright, their digits one width. Then simply on or off, with its
@@ -22,6 +22,7 @@ import { liveAddresses, passWordsOf } from "../model/networks.js";
 import { serviceState, stateWords } from "../model/service-state.js";
 import { ask, control } from "./ask.js";
 import { certLink } from "./certificates.js";
+import { nameProblem, openRename } from "./rename-dialog.js";
 import { blankProcessCells, processCells, processHead, scanProcesses } from "./processes.js";
 
 /** @typedef {import("../lib/store.js").Page} Page */
@@ -168,18 +169,18 @@ function toggle(page, v, field, label, ready) {
   return box;
 }
 
-/** Rename: a square button with a pencil, "Rename <name>" to a screen reader. @param {Page} page @param {any} v
- * @param {boolean} ready */
+/** Rename: a square button with a pencil, "Rename <name>" to a screen reader: the Rename dialog, for its name (its id
+ * stays). @param {Page} page @param {any} v @param {boolean} ready */
 function renameButton(page, v, ready) {
   const b = iconButton("rename", "Rename " + v.name, "Rename");
-  control(page, "service-rename|" + v.id, b, !ready);
-  b.addEventListener("click", async () => {
-    const name = window.prompt("A new name for " + v.name + " (id: " + v.id + ", which stays):", v.name);
-    if (name === null || !name.trim() || name.trim() === v.name) return;
-    const r = await ask(page, { key: "service-rename|" + v.id, control: b, waiting: "Renaming " + v.name + "…",
-      call: () => page.api.changeService(v.id, { name: name.trim() }), done: (x) => "Renamed to " + x.body.name + "." });
-    if (r && r.ok) scanProcesses(page);
-  });
+  const key = "service-rename|" + v.id;
+  control(page, key, b, !ready);
+  b.addEventListener("click", () => openRename(page, {
+    key, title: "Rename " + v.name, label: "Name", value: v.name,
+    hint: "Its id, " + v.id + ", stays. At most 64 characters.", problem: nameProblem,
+    waiting: () => "Renaming " + v.name + "…", call: (name) => page.api.changeService(v.id, { name }),
+    done: (x) => "Renamed to " + x.body.name + ".", after: () => scanProcesses(page),
+  }));
   return b;
 }
 

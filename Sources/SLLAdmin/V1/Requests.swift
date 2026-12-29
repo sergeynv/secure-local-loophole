@@ -74,17 +74,32 @@ struct BodyObject {
     static func isBoolean(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
 }
 
-/// `POST /api/v1/networks/trust`: `{interfaces, subnets}`, as the proposal showed them.
+/// `POST /api/v1/networks/trust`: `{interfaces, subnets}`, as the proposal showed them, and `ids`, the id chosen for
+/// each new rule by its interface's name, which must be one of `interfaces`. Whether each can be a rule's id is the
+/// daemon's to say (422 or 409).
 enum TrustBody {
     static func parse(_ data: Data) throws(MalformedRequest) -> TrustRequest {
-        let o = try BodyObject(data, allowed: ["interfaces", "subnets"])
+        let o = try BodyObject(data, allowed: ["interfaces", "subnets", "ids"])
         guard let interfaces = try o.strings("interfaces", max: 16), let subnets = try o.strings("subnets", max: 16) else {
             throw MalformedRequest("expected {\"interfaces\": [\"en0\"], \"subnets\": [\"a.b.c.d/n\"]}")
         }
         for name in interfaces where !isInterfaceName(name) {
             throw MalformedRequest("\(name.prefix(20)) isn't an interface's name")
         }
-        return TrustRequest(interfaces: interfaces, subnets: try parseSubnets(subnets))
+        var ids: [String: String] = [:]
+        if let v = o.values["ids"] {
+            guard let map = v as? [String: Any], map.count <= 16 else {
+                throw MalformedRequest("ids must be an object of at most 16 ids, by interface: {\"en0\": \"office-wifi\"}")
+            }
+            for (name, id) in map {
+                guard interfaces.contains(name) else {
+                    throw MalformedRequest("ids names \(name.prefix(20)), which isn't among the interfaces to trust")
+                }
+                guard let id = id as? String else { throw MalformedRequest("ids.\(name) must be a string") }
+                ids[name] = id
+            }
+        }
+        return TrustRequest(interfaces: interfaces, subnets: try parseSubnets(subnets), ids: ids)
     }
 
     /// `en0`, `en16`: letters then digits, short.

@@ -34,7 +34,8 @@ function type(s, indent) {
 /** @param {Record<string, any>} s @param {string} indent */
 function object(s, indent) {
   const props = Object.entries(s.properties || {});
-  if (!props.length) return "Record<string, never>";
+  const extra = s.additionalProperties && typeof s.additionalProperties === "object" ? type(s.additionalProperties, indent) : null;
+  if (!props.length) return extra ? `Record<string, ${extra}>` : "Record<string, never>";
   const req = new Set(s.required || []);
   const inner = indent + "  ";
   return "{\n" + props.map(([k, v]) => `${inner}${/^[a-z_][a-z0-9_]*$/i.test(k) ? k : JSON.stringify(k)}${req.has(k) ? "" : "?"}: ${type(v, inner)};`).join("\n") + `\n${indent}}`;

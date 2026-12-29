@@ -1861,6 +1861,13 @@
             "$ref": "#/$defs/Subnet"
           },
           "maxItems": 16
+        },
+        "ids": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "description": "The id chosen for each new rule, by its interface's name, which must be one of interfaces (else 400); any interface left out gets the id the proposal suggested, or another if one chosen takes it. Each must be an id (else 422 bad-id), no rule's yet (else 409 exists), and not two the same (else 422 duplicate-id)."
         }
       },
       "additionalProperties": false,
@@ -1868,7 +1875,7 @@
         "interfaces",
         "subnets"
       ],
-      "description": "POST /api/v1/networks/trust: the interfaces ticked and the subnets the proposal showed for them."
+      "description": "POST /api/v1/networks/trust: the interfaces ticked, the subnets the proposal showed for them, and the id chosen for each new rule."
     },
     "Usage": {
       "type": "object",

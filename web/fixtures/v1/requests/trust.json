@@ -1,4 +1,8 @@
 {
+  "ids" : {
+    "en0" : "office-wifi",
+    "en8" : "office-ethernet"
+  },
   "interfaces" : [
     "en0",
     "en8"

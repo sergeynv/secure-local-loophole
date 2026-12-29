@@ -112,8 +112,9 @@ export const ICONS = {
   remove: "M4 6.5h16M9.5 6.5V4.5h5v2M6.5 6.5l.9 12.6a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4l.9-12.6M10.25 10.5v6M13.75 10.5v6",
 };
 
-/** A square button with an icon and no visible text (the Services' and the rules' Rename and Remove): the icon drawn,
- * hidden from a screen reader; `name` what one says for the button, "Rename Notes"; `tip` its tooltip, a word.
+/** A square button with an icon and no visible text (the Rename and Remove of the Services, the rules and the
+ * devices): the icon drawn, hidden from a screen reader; `name` what one says for the button, "Rename Notes"; `tip` its
+ * tooltip, a word (a device's Remove says more: it doesn't ask).
  * @param {keyof typeof ICONS} kind @param {string} name @param {string} tip @returns {any} */
 export function iconButton(kind, name, tip) {
   return el("button", { type: "button", class: "icon " + kind, title: tip, "aria-label": name },

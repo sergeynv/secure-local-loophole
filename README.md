@@ -62,7 +62,7 @@ A fresh install trusts no network and has no CA. You trust networks from the pag
 
 **The Wi-Fi's name.** On some macOS releases the Mac reads it without asking. Where macOS hides it from SLL, SLL needs Location, which the install asks for (see [Location](#location)), and until it's allowed that Wi-Fi can't be trusted: the Networks table says why.
 
-Each network you trust becomes a rule with an id, such as `office-wifi`, made from its Wi-Fi's name or its interface. The page, the log and `loophole status` name the rule by it. Rename a rule from the page to give it an id that says more, `floor-3-wifi` say: nothing else changes, and nothing closes.
+Each network you trust becomes a rule with a name, its id, such as `office-wifi`: Trust networks suggests one from its Wi-Fi's name or its interface, and you can type another there before confirming. The page, the log and `loophole status` name the rule by it. A name is lowercase letters, digits and `-`; the page lowercases capitals and turns spaces into `-` as you type. Rename a rule later from the page, with its pencil, to give it a name that says more, `floor-3-wifi` say: nothing else changes, and nothing closes.
 
 An Ethernet rule pins the router's hardware address, not the DHCP server, which an office's redundant pair hands over between renewals. A new router stops the rule matching, and that Ethernet's ports close: remove the rule and trust the network again. The subnet's CA stays, so the devices need nothing.
 

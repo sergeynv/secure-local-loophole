@@ -1,7 +1,7 @@
 // @ts-check
 // The page's state (docs/DESIGN.md 8): the last /api/v1/state and its ETag, and the page's own state, which no poll
 // touches: the controls as last drawn and the actions running, each dialog with its opener, the sockets pop-up's scan
-// and folds, the Process column's scan, the trust dialog's proposal. Adapted from smgw's web/ui/lib/store.js: no staging, grid, approver or
+// and folds, the Process column's scan, the trust dialog's proposal and names, the rename. Adapted from smgw's web/ui/lib/store.js: no staging, grid, approver or
 // builds. One store per page: the views get it, with the API and the page's own actions, as `page`.
 
 export function createStore() {
@@ -70,7 +70,9 @@ export function createStore() {
       failed: null,
     },
 
-    // The trust dialog: the newest proposal asked for (an older one still in flight is dropped), the interfaces ticked.
+    // The trust dialog: the newest proposal asked for (an older one still in flight is dropped), the interfaces ticked,
+    // and the names typed for their rules, by interface (the rest are the proposal's): kept while it's open, whatever
+    // proposal comes.
     trust: {
       seq: 0,
       /** @type {any} */
@@ -78,7 +80,13 @@ export function createStore() {
       loading: false,
       /** @type {Set<string>} */
       ticked: new Set(),
+      /** @type {Map<string, string>} */
+      names: new Map(),
     },
+
+    /** The rename the Rename dialog is open for (views/rename-dialog.js), or null.
+     * @type {import("../views/rename-dialog.js").Rename | null} */
+    rename: null,
   };
 }
 

@@ -46,8 +46,8 @@ test("the table: Device, Enrolled, Certificate, Expires, Last seen; the model in
   assert.deepEqual(devices(p), {
     head: ["Device", "Enrolled", "Certificate", "Expires", "Last seen", ""],
     rows: [
-      ["My iPad", "04/12/2026", "3C9E 3C9E 3C9E 3C9E", "08/03/2029, in 805 days", "Today, 07:45", "Rename Remove"],
-      ["My iPhone", "22/12/2026", "7A41 7A41 7A41 7A41", "26/03/2029, in 823 days", "never", "Rename Remove"],
+      ["My iPad", "04/12/2026", "3C9E 3C9E 3C9E 3C9E", "08/03/2029, in 805 days", "Today, 07:45", ""],
+      ["My iPhone", "22/12/2026", "7A41 7A41 7A41 7A41", "26/03/2029, in 823 days", "never", ""],
     ],
   });
   const rows = [...p.$("devices").querySelectorAll("tbody tr")];

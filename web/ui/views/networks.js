@@ -4,17 +4,19 @@
 // nothing opens on it when it's trusted but unusable, and, for a Wi-Fi whose name macOS hides, why in plain words with a
 // way to ask for Location (or where to turn it on); the rules, each by its label (the seal when an interface passes it
 // now, a dim outline when none does), its network as YAML would write it, its subnet first, and the
-// interfaces that pass it now, each renamable (its id, and nothing else) and removable (its CAs stay), by the two square
-// icon buttons the services have, a pencil and a bin; Live at and the CAs' section link the CAs; Trust networks, the
+// interfaces that pass it now, each renamable (its name, which is its id, and nothing else, in the Rename dialog) and
+// removable (its CAs stay), by the two square icon buttons the services have, a pencil and a bin; each table under a
+// title of its own, Interfaces and Trust rules; Live at and the CAs' section link the CAs; Trust networks, the
 // one step that trusts everything the Mac is on now, which opens the trust dialog. A fresh install has no rule: the
 // page says so, and offers it. Adapted from smgw's web/ui/views/options.js: rules are read from the system by the
 // daemon, never typed or staged.
 
 import { $, el, iconButton, labelNode, ruleLabel } from "../lib/dom.js";
 import { interfaceLabel, kindLabel, verdictTip } from "../model/iface.js";
-import { hiddenName, interfacesOn, passWords, passWordsOf, ruleFields, ruleIDProblem } from "../model/networks.js";
+import { foldID, hiddenName, interfacesOn, passWords, passWordsOf, RULE_NAME_HINT, ruleFields, ruleIDProblem } from "../model/networks.js";
 import { withPrefix } from "../model/sockets-tree.js";
 import { ask, control } from "./ask.js";
+import { openRename } from "./rename-dialog.js";
 
 /** @typedef {import("../lib/store.js").Page} Page */
 
@@ -55,6 +57,9 @@ export function renderNetworks(page) {
         el("td", { class: "actions" }, renameRule(page, r, ready), removeRule(page, r, ready))));
     }
     t.append(body);
+  } else if (!ready) {
+    // Once it's ready, no rule is said by the offer to trust a network, under the title, instead.
+    t.append(el("tbody", {}, el("tr", {}, el("td", { class: "dim" }, "Nothing to show until it's ready."))));
   }
   $("trust-offer").hidden = s.rules.length > 0 || !ready;
   control(page, "trust", $("trust"), !ready);
@@ -98,21 +103,21 @@ function fieldList(fields, top = false) {
     f.fields ? el("dd", { class: "rule-sub" }, fieldList(f.fields)) : el("dd", { class: "rule-value" }, f.value || ""))));
 }
 
-/** Rename, a square button with a pencil as the services' is, "Rename <id>" to a screen reader: a new id for the rule,
- * its current one suggested. Checked here first (model/networks.js's ruleIDProblem), then by the daemon, whose refusal
- * the message line explains. Nothing opens or closes. @param {Page} page @param {any} r @param {boolean} ready */
+/** Rename, a square button with a pencil as the services' is, "Rename <id>" to a screen reader: the Rename dialog, for
+ * the rule's name, which is its id, the one it has in the field. Checked as it's typed (model/networks.js's
+ * ruleIDProblem, capitals and spaces folded by foldID), then by the daemon, whose refusal the dialog explains. Nothing
+ * opens or closes. @param {Page} page @param {any} r @param {boolean} ready */
 function renameRule(page, r, ready) {
   const b = iconButton("rename", "Rename " + r.id, "Rename");
-  control(page, "rule-rename|" + r.id, b, !ready);
-  b.addEventListener("click", async () => {
-    const given = window.prompt("A new id for the rule " + r.id + " (lowercase letters, digits and -, at most 32):", r.id);
-    const id = given === null ? "" : given.trim();
-    if (!id || id === r.id) return;
-    const problem = ruleIDProblem(id, r.id, page.store.state);
-    if (problem) { page.say(problem, true); return; }
-    await ask(page, { key: "rule-rename|" + r.id, control: b, waiting: "Renaming " + r.id + " to " + id + "…",
-      call: () => page.api.renameRule(r.id, id), done: (x) => x.body.message });
-  });
+  const key = "rule-rename|" + r.id;
+  control(page, key, b, !ready);
+  b.addEventListener("click", () => openRename(page, {
+    key, title: "Rename the rule " + r.id, label: "Name",
+    sub: "The page, the log and loophole status name the rule by this. Nothing else changes, and no listener closes.",
+    value: r.id, hint: RULE_NAME_HINT, fold: foldID, problem: (v) => ruleIDProblem(v, r.id, page.store.state),
+    waiting: (v) => "Renaming " + r.id + " to " + v + "…", call: (v) => page.api.renameRule(r.id, v),
+    done: (x) => x.body.message, focusKey: (v) => "rule-rename|" + v,
+  }));
   return b;
 }
 

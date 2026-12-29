@@ -445,10 +445,14 @@ public struct TrustProposal: Equatable, Sendable {
 public struct TrustRequest: Equatable, Sendable {
     public let interfaces: [String]
     public let subnets: [IPv4CIDR]
+    /// The id chosen for each new rule, by its interface's name; an interface not here gets the id the proposal
+    /// suggested.
+    public let ids: [String: String]
 
-    public init(interfaces: [String], subnets: [IPv4CIDR]) {
+    public init(interfaces: [String], subnets: [IPv4CIDR], ids: [String: String] = [:]) {
         self.interfaces = interfaces
         self.subnets = subnets
+        self.ids = ids
     }
 }
 

@@ -32,6 +32,9 @@ h1 { font-size: 22px; margin: 8px 0 2px; }
 h1 #host { font-weight: 400; }
 h2 { font-size: 17px; margin: 0 0 8px; }
 h3 { font-size: 14px; margin: 12px 0 4px; }
+/* A table's own title within its section (Live at; the Networks' Interfaces and Trust rules): a step below the
+   section's, above the table's column heads, with room above it. */
+h3.table-title { font-size: 15px; font-weight: 650; margin: 18px 0 4px; }
 header p { margin: 0 0 4px; }
 section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 14px 0; }
 .dim { color: var(--dim); }
@@ -65,7 +68,7 @@ button { padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); b
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button.danger { color: var(--err); border-color: var(--err); }
 button.danger-fill { background: var(--err); border-color: var(--err); color: var(--on-accent); }
-/* Rename and Remove, in the Services' rows and the rules' (lib/dom.js's iconButton): square, the height of a text
+/* Rename and Remove, in the Services' rows, the rules' and the devices' (lib/dom.js's iconButton): square, the height of a text
    button, an icon and no text, a small gap between them. Rename white (the dark theme's button surface) with the blue
    outline and icon; Remove red with a white icon in both themes: the page's red in the light theme, where white on it
    reads at 6.6:1, a deeper one than the dark theme's (white on #ff6b5e is 2.8:1) at 4.6:1. The icons 18px, stroked as
@@ -341,7 +344,22 @@ li.expose-target { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: ba
 .candidate { display: flex; flex-direction: column; gap: 2px; padding: 6px 2px; border-top: 1px dotted var(--line); }
 .candidate:first-of-type { border-top: 0; }
 .candidate .cand-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
-.candidate .cand-rule, .candidate .cand-warning, .candidate .cand-problem { padding-left: 1.7em; font-size: 13px; }
+.candidate .cand-rule, .candidate .cand-warning, .candidate .cand-problem, .candidate .cand-name,
+.candidate .cand-name-problem { padding-left: 1.7em; font-size: 13px; }
+.candidate .cand-name { display: flex; gap: 8px; align-items: baseline; margin: 2px 0; }
+.cand-name-input { width: 20em; max-width: 100%; }
+
+/* Rename: one field, what a name may be beneath it, why the one typed can't be, then Cancel and Rename. A name field
+   (here, and each rule's in Trust networks) red-outlined while what's typed can't be a name. */
+dialog.dialog.narrow { width: min(520px, calc(100vw - 32px)); }
+.rename-form { margin-top: 12px; }
+.rename-form label { display: block; font-weight: 600; margin: 0 0 4px; }
+.rename-form input { width: 100%; }
+.rename-form input, .cand-name-input { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card);
+  color: var(--fg); font-variant-numeric: tabular-nums; }
+.rename-form input[aria-invalid="true"], .cand-name-input[aria-invalid="true"] { border-color: var(--err); }
+.field-hint { font-size: 12px; margin: 4px 0 0; }
+.field-problem { font-size: 13px; margin: 4px 0 0; }
 .trust-notes p { margin: 8px 0; }
 .trust-notes.stale { opacity: 0.5; }
 .refusal { font-weight: 600; }

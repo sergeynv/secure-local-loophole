@@ -104,8 +104,9 @@ export function createAPI({ csrf, transport, after }) {
     /** @param {string} id */
     certificate: (id) => get("/certificates/" + seg(id)),
 
-    /** @param {string[]} interfaces @param {string[]} subnets */
-    trust: (interfaces, subnets) => post("/networks/trust", { interfaces, subnets }),
+    /** The interfaces and subnets the proposal showed, and the name (id) chosen for each new rule, by interface.
+     * @param {string[]} interfaces @param {string[]} subnets @param {Record<string, string>} [ids] */
+    trust: (interfaces, subnets, ids) => post("/networks/trust", ids ? { interfaces, subnets, ids } : { interfaces, subnets }),
     /** @param {string} id */
     removeRule: (id) => post("/networks/" + seg(id) + "/remove", {}),
     /** A rule's new id: 422 for one that can't be an id or is its own, 409 for another rule's.

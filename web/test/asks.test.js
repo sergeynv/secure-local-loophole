@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { click, settle, SKIP } from "./lib/dom-env.js";
 import { CSRF, openPage } from "./lib/page.js";
+import { rename, renameDialog } from "./lib/rename.js";
 import { fixture } from "./fixtures.js";
 
 /** @param {any} p */
@@ -160,14 +161,12 @@ test("a service's switches: one request each; a refusal puts the box back", { sk
   assert.equal(box("service-websocket|build-logs").checked, true, "put back as it was");
 
   reply = undefined;
-  p.window.prompt = () => "  Build Logs ";
-  click(p.window, box("service-rename|build-logs"));
-  await p.quiet();
+  await rename(p, box("service-rename|build-logs"), "  Build Logs ");
   assert.equal(p.posts().length, 2, "the same name: nothing sent");
-  p.window.prompt = () => "Logs";
-  click(p.window, box("service-rename|build-logs"));
-  await p.quiet();
-  assert.deepEqual(p.posts().at(-1), { path: "/api/v1/services/build-logs", body: { name: "Logs" } });
+  assert.ok(renameDialog(p).open && !renameDialog(p).save, "still open, Rename off");
+  await rename(p, box("service-rename|build-logs"), " Logs ");
+  assert.deepEqual(p.posts().at(-1), { path: "/api/v1/services/build-logs", body: { name: "Logs" } }, "trimmed");
+  assert.equal(renameDialog(p).open, false, "closed once it went through");
   assert.equal(message(p).text, "Renamed to Logs.");
   p.window.confirm = () => true;
   click(p.window, box("service-remove|dashboard"));
@@ -184,9 +183,7 @@ test("rules, devices: remove and rename, each one request", { skip: SKIP }, asyn
   await p.quiet();
   assert.deepEqual(p.posts().at(-1), { path: "/api/v1/networks/office-ethernet/remove", body: {} });
   assert.equal(message(p).text, fixture("actions/rule-removed.json").message);
-  p.window.prompt = () => "Kitchen iPad";
-  click(p.window, p.page.store.controls.get("device-rename|" + IPAD));
-  await p.quiet();
+  await rename(p, p.page.store.controls.get("device-rename|" + IPAD), "Kitchen iPad");
   assert.deepEqual(p.posts().at(-1), { path: "/api/v1/devices/" + IPAD + "/name", body: fixture("requests/name.json") });
   assert.equal(message(p).text, "Renamed to Kitchen iPad.");
   await p.close();

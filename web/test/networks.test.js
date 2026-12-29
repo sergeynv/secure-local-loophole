@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { click, SKIP } from "./lib/dom-env.js";
 import { openPage } from "./lib/page.js";
+import { rename } from "./lib/rename.js";
 import { fixture, WEB } from "./fixtures.js";
 import { SCHEMA } from "./lib/page.js";
 import { passWords, ruleFields, securityName } from "../ui/model/networks.js";
@@ -464,9 +465,7 @@ test("a hidden Wi-Fi name beside the reworked rules: its rule passes none, dim; 
   // Ask for Location keeps its words, as every button but Rename and Remove does; renaming sends no Location request.
   const ask = en0.querySelector("button");
   assert.deepEqual([ask.textContent, ask.className, ask.querySelector("svg")], ["Ask for Location", "", null]);
-  p.window.prompt = () => "floor-3-wifi";
-  click(p.window, p.page.store.controls.get("rule-rename|office-wifi"));
-  await p.quiet();
+  await rename(p, p.page.store.controls.get("rule-rename|office-wifi"), "floor-3-wifi");
   assert.deepEqual(p.posts(), [{ path: "/api/v1/networks/office-wifi/rename", body: { id: "floor-3-wifi" } }]);
   await p.close();
 });

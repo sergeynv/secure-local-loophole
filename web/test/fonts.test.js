@@ -2,7 +2,7 @@
 // Space and one font family, in the DOM tier (docs/DESIGN.md 8). The Services table: the ports in three cells, localhost,
 // the arrow and SLL, each as narrow as what's in it; the WebSocket column headed "WS", "WebSocket" its tooltip and accessible name,
 // it and On as narrow as their switches; the Service cell the name alone,
-// its id in the name's tooltip ("id: notes") and in the Rename prompt, a long name on one line, as every value of the
+// its id in the name's tooltip ("id: notes") and in the Rename dialog, a long name on one line, as every value of the
 // table is (test/services-table.test.js). One font family across the page and the device pages: no rule sets a monospace or code font, and what one
 // used to set apart (addresses, subnets, ports, ids, fingerprints, the certificate pop-up's values, the sockets' values,
 // the log, the PEM) is italic, its digits one width; but the Services table's ports, upright, their digits one width.
@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { click, SKIP } from "./lib/dom-env.js";
 import { openPage } from "./lib/page.js";
+import { renameDialog } from "./lib/rename.js";
 import { fixture, STATES, WEB } from "./fixtures.js";
 
 /** A stylesheet's rules, comments left out: each selector of a rule, with the rule's declarations, @media blocks'
@@ -57,7 +58,7 @@ test("the Services table: localhost → SLL in three narrow cells; WS, its toolt
   await p.close();
 });
 
-test("the Service cell: the name alone, its id in its tooltip and the Rename prompt; a long name on one line", { skip: SKIP }, async () => {
+test("the Service cell: the name alone, its id in its tooltip and the Rename dialog; a long name on one line", { skip: SKIP }, async () => {
   const s = fixture("state/desk.json");
   s.services[0].name = "Team Projects Dashboard With a Very Long Name";
   const p = await openPage({ state: s });
@@ -67,11 +68,9 @@ test("the Service cell: the name alone, its id in its tooltip and the Rename pro
     assert.deepEqual([...cell.children].map((e) => e.className + "|" + e.getAttribute("title")), ["svc-name|id: " + v.id]);
   }
   assert.ok(!p.text("services").includes("build-logs"), "the id only in the tooltip");
-  /** @type {[string, string][]} */
-  const asked = [];
-  p.window.prompt = (/** @type {string} */ q, /** @type {string} */ value) => { asked.push([q, value]); return null; };
   click(p.window, p.page.store.controls.get("service-rename|build-logs"));
-  assert.deepEqual(asked, [["A new name for Build Logs (id: build-logs, which stays):", "Build Logs"]], "the id, visible when renaming");
+  assert.deepEqual([renameDialog(p).value, renameDialog(p).hint], ["Build Logs", "Its id, build-logs, stays. At most 64 characters."],
+    "the id, visible when renaming");
   // A long name on one line: no box of its own to wrap in any more; the cell a tight one, as narrow as the name, which
   // doesn't wrap; the command gives way instead.
   assert.deepEqual([rowOf(p, "notes")[0].className, rowOf(p, "notes")[0].textContent], ["tight svc", "Team Projects Dashboard With a Very Long Name"]);

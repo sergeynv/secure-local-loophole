@@ -447,6 +447,7 @@ export type Target = {
 export type TrustRequest = {
   interfaces: Array<string>;
   subnets: Array<Subnet>;
+  ids?: Record<string, Identifier>;
 };
 
 export type Usage = {

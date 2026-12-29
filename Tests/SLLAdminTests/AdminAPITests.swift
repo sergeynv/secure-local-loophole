@@ -469,6 +469,9 @@ final class AdminAPITests: XCTestCase {
             ("/api/v1/networks/office-wifi/rename", #"{"id":"x","name":"y"}"#),
             ("/api/v1/networks/office-wifi/rename", #"{"name":"floor-3-wifi"}"#),
             ("/api/v1/networks/Office_WiFi/rename", #"{"id":"floor-3-wifi"}"#),
+            ("/api/v1/networks/trust", #"{"interfaces":["en0"],"subnets":["10.20.30.0/23"],"ids":["office-wifi"]}"#),
+            ("/api/v1/networks/trust", #"{"interfaces":["en0"],"subnets":["10.20.30.0/23"],"ids":{"en8":"office-wifi"}}"#),
+            ("/api/v1/networks/trust", #"{"interfaces":["en0"],"subnets":["10.20.30.0/23"],"ids":{"en0":7}}"#),
             ("/api/v1/setup/cancel", "not json"),
             ("/api/v1/location/request", #"{"ask":true}"#),
         ]
@@ -484,7 +487,9 @@ final class AdminAPITests: XCTestCase {
         func fixture(_ name: String) throws -> Data { try Data(contentsOf: Contract.fixtures.appendingPathComponent("requests/\(name).json")) }
         XCTAssertEqual(
             try TrustBody.parse(try fixture("trust")),
-            TrustRequest(interfaces: ["en0", "en8"], subnets: [Samples.cidr("10.20.30.0/23"), Samples.cidr("10.20.40.0/23")]))
+            TrustRequest(
+                interfaces: ["en0", "en8"], subnets: [Samples.cidr("10.20.30.0/23"), Samples.cidr("10.20.40.0/23")],
+                ids: ["en0": "office-wifi", "en8": "office-ethernet"]))
         XCTAssertEqual(try ReplaceBody.parse(try fixture("replace")).count, 3)
         XCTAssertEqual(
             try AddServiceBody.parse(try fixture("add-service")),
