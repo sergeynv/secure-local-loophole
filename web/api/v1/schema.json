@@ -111,6 +111,27 @@
         "value"
       ]
     },
+    "Backend": {
+      "type": "object",
+      "properties": {
+        "connect": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "failed"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/Date"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "connect"
+      ],
+      "description": "How a service's last connect to its app on 127.0.0.1 went: ok, or failed (refused, another error, no connection in time), and when. Only the TCP connect, never an HTTP status. In the daemon's memory only; it never connects just to check."
+    },
     "CA": {
       "type": "object",
       "properties": {
@@ -1123,6 +1144,19 @@
         "unknown"
       ]
     },
+    "RenameRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "description": "POST /api/v1/networks/<id>/rename: the rule's new id, valid, another than its own and than any other rule's (else 422 or 409)."
+    },
     "ReplaceRequest": {
       "type": "object",
       "properties": {
@@ -1242,6 +1276,9 @@
         },
         "state": {
           "$ref": "#/$defs/ServiceStatus"
+        },
+        "backend": {
+          "$ref": "#/$defs/Backend"
         }
       },
       "additionalProperties": false,
@@ -1252,7 +1289,8 @@
         "port",
         "state",
         "websocket"
-      ]
+      ],
+      "description": "A service and its state; backend is its last connect to 127.0.0.1:<port>, a device's request's, absent before its first since the daemon started."
     },
     "ServiceRecord": {
       "type": "object",
@@ -1615,7 +1653,7 @@
         "pinned_readable",
         "problems"
       ],
-      "description": "GET /api/v1/sockets: scanned when asked; only the pop-up asks."
+      "description": "GET /api/v1/sockets: scanned when asked, by the page (at load, after a service change, on Scan again) and by the sockets pop-up while it's open."
     },
     "State": {
       "type": "object",

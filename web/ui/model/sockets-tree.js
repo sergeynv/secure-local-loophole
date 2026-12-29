@@ -1,7 +1,8 @@
 // @ts-check
 // The sockets pop-up's words (docs/DESIGN.md 5, 8): every listening socket once, by where it's bound, from
-// /api/v1/sockets' `groups`. The order of the groups, what each line says and its tooltips; the view draws them. No DOM:
-// the model tier tests this alone. Adapted from smgw's web/ui/model/sockets-tree.js: SLL's own sockets are `own`, and
+// /api/v1/sockets' `groups`. The order of the groups, what each line says and its tooltips; the view draws them. And,
+// from the same lines, the app listening on a service's port, for the Services table's Process column. No DOM: the
+// model tier tests this alone. Adapted from smgw's web/ui/model/sockets-tree.js: SLL's own sockets are `own`, and
 // the tree comes from its own route, not the state.
 
 import { countWords, plural } from "../lib/format.js";
@@ -165,4 +166,45 @@ export function socketKeys(parent, sockets) {
     used.add(k);
     return k;
   });
+}
+
+/** Where a service's app may listen on this Mac, in the order the Services table's Process column takes them: 0 on
+ * 127.0.0.1, where SLL forwards; 1 on every address, not pinned, IPv4 or dual-stack, which 127.0.0.1 reaches too; 2 on
+ * ::1, and 3 on every IPv6 address, which a browser's localhost reaches and SLL doesn't; -1 anywhere else (another
+ * loopback address, an interface's, pinned to one). By the line's `binding`, as the pop-up places and draws it.
+ * @param {any} p a socket */
+export function localRank(p) {
+  if (p.binding === "loopback") return p.address === "127.0.0.1" ? 0 : p.address === "::1" ? 2 : -1;
+  if (p.binding === "wildcard") return p.family === "6" ? 3 : 1;
+  return -1;
+}
+
+/** The app listening on `port` on this Mac, from a scan (/api/v1/sockets' `groups`), for the Services table's Process
+ * column: a TCP line at that port that isn't SLL's own, the first by localRank; null for none. `forwarded`: SLL
+ * reaches it at 127.0.0.1. @param {any} scan @param {number} port
+ * @returns {{pid: number, process: string, address: string, forwarded: boolean} | null} */
+export function listenerAt(scan, port) {
+  /** @type {any} */
+  let best = null;
+  let rank = Infinity;
+  for (const g of (scan && scan.groups) || []) {
+    for (const sub of g.subgroups || []) {
+      for (const p of sub.sockets || []) {
+        if (p.proto !== "tcp" || p.own || p.port !== port) continue;
+        const r = localRank(p);
+        if (r >= 0 && r < rank) { best = p; rank = r; }
+      }
+    }
+  }
+  return best && { pid: best.pid, process: best.process, address: best.address, forwarded: rank < 2 };
+}
+
+/** A Process cell's tooltip: who listens on `port`, and where; or that nothing does.
+ * @param {ReturnType<typeof listenerAt>} l @param {number} port */
+export function listenerTitle(l, port) {
+  if (!l) return "Nothing listens on localhost:" + port;
+  const at = l.address === "*" ? "every " + (l.forwarded ? "" : "IPv6 ") + "address at port " + port
+    : (l.address.includes(":") ? "[" + l.address + "]" : l.address) + ":" + port;
+  return l.process + ", pid " + l.pid + ", listening on " + at
+    + (l.forwarded ? "" : " alone: Secure Localhost Loophole forwards to 127.0.0.1 only, so it can't reach it");
 }

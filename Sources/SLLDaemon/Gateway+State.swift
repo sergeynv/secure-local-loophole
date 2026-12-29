@@ -1,5 +1,6 @@
 // The daemon's view, as the admin page shows it (docs/DESIGN.md 8): built from memory, never the disk, with a
-// generation that moves only when something in it changed, for the API's ETag. The JSON is step 8's.
+// generation that moves only when something in it changed, for the API's ETag. The JSON is step 8's. Each service's
+// last connect to its app is the engine's record of what devices' requests found (UpstreamOutcomes): no probe.
 
 import Foundation
 import SLLAdmin
@@ -32,7 +33,13 @@ extension Gateway: AdminGateway {
                     record: record, name: loaded?.ca.certificate.commonName, fingerprint: loaded?.ca.fingerprint,
                     rules: config.rules.filter { record.covers($0.subnet) }.map(\.id), server: server, problem: problem)
             }
-            s.services = config.services.map { ServiceView(service: $0, state: plan?.state(of: .service($0.id)) ?? .off) }
+            s.services = config.services.map { v in
+                // Its last connect, if it was to the port the service has now.
+                let last = engine.upstreams.outcome(of: v.id).flatMap { $0.port == v.port ? $0 : nil }
+                return ServiceView(
+                    service: v, state: plan?.state(of: .service(v.id)) ?? .off,
+                    backend: last.map { BackendConnect(connected: $0.connected, at: $0.at.wholeSeconds) })
+            }
             s.home = plan?.state(of: .home) ?? .waiting("the Mac isn't on a trusted network now")
         }
         var listeners: [ListenerState] = []
@@ -49,9 +56,13 @@ extension Gateway: AdminGateway {
         s.notices = notices()
         s.deviceSigner = signer?.fingerprint
         // The generation moves only when something changed. A last-seen time isn't a change: while a device is in use,
-        // every poll would fetch the whole state again. The state stays the last one, last-seen times included, until
-        // something else changes, so one ETag always names one body.
-        if let last = lastState, Self.ignoringLastSeen(last) == Self.ignoringLastSeen(s) {
+        // every poll would fetch the whole state again. Nor is a backend's newer connect with the same outcome, unless
+        // the page has had a socket scan since the time the state gives: the page lets the newer of the two decide
+        // whether anybody answers on the service's port, so only then does the newer time matter. The state stays the
+        // last one, last-seen and connect times included, until something else changes, so one ETag always names one
+        // body.
+        let scanned = socketsServed.withLockedValue { $0 }
+        if let last = lastState, Self.ignoringLastSeen(last) == Self.ignoringLastSeen(Self.settled(s, as: last, scanned: scanned)) {
             var same = last
             same.generation = generation
             return same
@@ -70,6 +81,20 @@ extension Gateway: AdminGateway {
             var d = d
             d.lastSeen = nil
             return d
+        }
+        return s
+    }
+
+    /// `state`, with each service's backend as `last` gave it where only its time moved and no socket scan was
+    /// served since that time (`scanned`): a newer connect that says what the state says already isn't a change.
+    static func settled(_ state: GatewayState, as last: GatewayState, scanned: Date?) -> GatewayState {
+        var s = state
+        for i in s.services.indices {
+            guard let now = s.services[i].backend,
+                let was = last.services.first(where: { $0.service.id == s.services[i].service.id })?.backend,
+                now.connected == was.connected, scanned.map({ was.at >= $0 }) ?? true
+            else { continue }
+            s.services[i].backend = was
         }
         return s
     }

@@ -1,7 +1,8 @@
 <!doctype html>
 <!-- The admin page on localhost:9171 (docs/DESIGN.md 8): its markup, served by the daemon with its CSRF token filled
      in; one stylesheet and one module, no inline script or style (the CSP allows neither). Adapted from smgw's
-     web/ui/index.html: services on or off, networks and CAs, devices; the sockets in a pop-up. -->
+     web/ui/index.html: services on or off, the home page and where SLL is live, networks, server certificates and CAs,
+     devices; the sockets in a pop-up. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -29,9 +30,10 @@
     enrolled devices only, and is forwarded to the same port on 127.0.0.1.</p>
   <p id="services-hint" class="warn" hidden>No network is trusted yet, so nothing answers on the network. Trust a network
     first, under Networks.</p>
-  <div class="scroll"><table id="services"></table></div>
+  <div class="scroll"><table id="services" class="services"></table></div>
   <p><button id="add-service" type="button" class="primary">Add a service</button></p>
-  <div id="home" class="home"></div>
+  <h3 id="live-at-title">Live at</h3>
+  <div class="scroll"><table id="live-at" class="live-at" aria-labelledby="live-at-title"></table></div>
 </section>
 
 <section aria-labelledby="networks-title">
@@ -47,9 +49,10 @@
 </section>
 
 <section aria-labelledby="cas-title">
-  <h2 id="cas-title">Certificate authorities</h2>
-  <p class="dim">Each device trusts these CAs. Each vouches for this Mac at the addresses in its ranges, and for no host
-    name. Nothing replaces or removes one unless you do it here.</p>
+  <h2 id="cas-title">Server certificates and CAs</h2>
+  <p class="dim">Each device trusts these CAs. Each CA vouches for this Mac at the addresses in its ranges, and for no
+    host name, through the server certificate beneath it, which names this Mac's addresses there and is what the
+    listeners present. Nothing replaces or removes a CA unless you do it here.</p>
   <div id="cas"></div>
   <p><button id="replace" type="button">Replace the CAs…</button></p>
 </section>

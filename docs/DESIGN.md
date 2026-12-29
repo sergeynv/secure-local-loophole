@@ -188,6 +188,7 @@ The hardware address has its limits:
 - **Replace the CAs:** an explicit action. It makes one CA covering a chosen set of subnets (the ranges of some CAs, and the subnets of current rules), retires the CAs it covers, and says plainly that every device must install the new profile before those addresses work again.
 - **Remove a CA:** only when no rule uses it. It deletes its key and files, and says to remove its profile from each device.
 - **Removing a rule** keeps its CA, so trusting the network again needs nothing on the devices.
+- **Renaming a rule** changes its id and nothing else. A rule is known only by its id (lowercase letters, digits and `-`, at most 32, made from the SSID or the interface when trusting): the page's rule labels, the interfaces' Trusted, the log and `loophole status` all name it. The new id must be an id and no other rule's (else 422 or 409). config.json keeps it in one place, `rules[].id`, and everything else that names a rule (a CA's rules, the plan's places, the state's interfaces) is worked out from it, so a rename opens and closes no listener, scans nothing again, and leaves every CA, certificate, setup and device as it was. The log has one line, "rule <old> renamed <new>".
 
 **Problems with this model, and what the design does about them:**
 
@@ -318,17 +319,31 @@ The daemon spawns the app only from the root-owned install (`TrustedPath`), with
 |---|---|
 | `GET /` | The page, with its CSRF token |
 | `GET /ui/<file>` | The page's scripts and stylesheet, from the installed `web/ui/`, read when the daemon starts |
-| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not; devices; the setup's progress (never the code); banners. A pure function of the daemon's state, never of the clock (the page works out expiry from the dates). `ETag` `"<run>-<generation>"`: the generation moves only when something changed, and the run's token keeps a restarted daemon's count from matching an old tag. A device's last-seen time alone isn't a change (the tag would move at every poll while a device is in use): the state keeps the last one until something else changes. The page polls it every 3 s |
-| `GET /api/v1/sockets` | Scans the listening sockets now: the tree grouped by interface and address, with **Expose** on `127.0.0.1` TCP sockets. Only the pop-up calls it, every 3 s while it's open |
+| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not, and each one's last connect to its app (`backend`, below); devices; the setup's progress (never the code); banners. A pure function of the daemon's state, never of the clock (the page works out expiry from the dates). `ETag` `"<run>-<generation>"`: the generation moves only when something changed, and the run's token keeps a restarted daemon's count from matching an old tag. A device's last-seen time alone isn't a change (the tag would move at every poll while a device is in use): the state keeps the last one until something else changes. Nor is a service's newer connect with the same outcome, unless the page has had a socket scan since the time the state gives. The page polls it every 3 s |
+| `GET /api/v1/sockets` | Scans the listening sockets now: the tree grouped by interface and address, with **Expose** on `127.0.0.1` TCP sockets. The page asks once when it loads, again after a service changes and when Scan again is clicked, for the Services table's Process column; the pop-up asks every 3 s while it's open. Never on the state's poll |
 | `GET /api/v1/networks/proposal` | What Trust networks would do now ([4](#4-trusted-networks-and-cas)) |
 | `POST /api/v1/networks/trust` | `{interfaces, subnets}`: confirm, with the subnets shown |
 | `POST /api/v1/networks/<id>/remove` | Remove a rule; its CA stays |
+| `POST /api/v1/networks/<id>/rename` | `{id}`: the rule's new id ([4](#4-trusted-networks-and-cas)); 422 `bad-id` or `same-id`, 409 `exists` |
 | `POST /api/v1/cas/replace`, `POST /api/v1/cas/<n>/remove` | The explicit CA actions |
 | `POST /api/v1/services`, `/services/<id>`, `/services/<id>/remove` | Add (`{name, port, id?, enabled?, websocket?}`: on by default, as Expose does; the id made from the name when it isn't given), change, remove |
 | `POST /api/v1/setup`, `/setup/cancel` | Start an enrollment (`{address?}`; the device's name is typed on the device): the Touch ID is the app's. Answers `{started, expires, address}`, never the code; 409 `setup-open` while a setup is open, `busy` while one starts. Approving a redemption is the setup window's alone |
 | `POST /api/v1/devices/<id>/remove`, `/devices/<id>/name` | Revoke; rename (display only) |
 | `GET /api/v1/certificates/<id>`, `…/pem` | One certificate taken apart, for the certificate dialog. The id is its kind and SHA-256, `ca-`, `server-`, `signer-` or `device-` and 64 hex digits, as the state gives each; the daemon finds it among what it holds, never by a path from the request. No list route: the state names every certificate |
 | `GET /api/v1/log?n=200` | The log's tail, which holds no secrets |
+
+**The page asks for a socket scan only when it needs one**, since the daemon runs no regular scan ([5](#5-exposure)). The Services table's Process column shows the app listening on each service's port on this Mac, as `pid:<pid> • <command>`, or `-` when nothing listens (the tooltip says so, and when it was read): another process's TCP socket listening at that port on `127.0.0.1`, else on every address, else on `::1`. For it, the page asks for a scan once when it loads, again after any service change that went through (added, removed, switched on or off, renamed), and when the user clicks **Scan again** in the column's head, whose tooltip says when it was read. It never asks on the state's 3 s poll. The sockets pop-up asks every 3 s while it's open, and not once it's closed.
+
+**A service's state on the page** is a coloured dot and a word or two, the dot decorative:
+
+| Badge | When |
+|---|---|
+| `● live`, green, bold | The daemon has it live, and nothing says its app is missing. The home page, which the daemon serves itself, whenever it's live |
+| `● no backend`, amber, bold | The daemon has it live (on, and SLL listening for it), but nothing SLL can reach answers on `127.0.0.1:<port>`: nobody listening, or an app on `::1` alone. The tooltip says why and from what source |
+| `● waiting: <why>`, grey | As the daemon says |
+| `● off`, grey | Switched off, whatever is or isn't listening |
+
+Two sources say whether anybody answers on a live service's port, and the newer decides: the page's last scan (no listener on `127.0.0.1` or every address), and the daemon's record of the service's last connect to its app, a device's request's (`backend: {connect: "ok" | "failed", at}`, absent before the first since the daemon started). Neither saying nobody is there: live. A backend that dies after a scan shows on the next poll after a device's request fails to connect; one that comes back shows live after its next successful connect or scan. The record is the TCP connect only (refused, another error or the 5 s timeout is `failed`; an HTTP status is never looked at), kept in memory, never written, and made only by devices' requests: the daemon adds no timer, no poll and no probe, and never connects to an app just to check it.
 
 `web/api/v1/` holds the routes and the schema of every body. The fixtures in `web/fixtures/v1/` are written by the Swift encoders and compared on every run, and both sides check them against the schema, so the two can't drift; `labels.json` holds the interface label's cases, which both sides check too. `loophole status` reads `/api/v1/state`.
 

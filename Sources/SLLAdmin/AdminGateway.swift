@@ -44,6 +44,10 @@ public protocol AdminGateway: Sendable {
     func trustNetworks(_ request: TrustRequest) async -> AdminResult<TrustOutcome>
     /// `POST /api/v1/networks/<id>/remove`: the rule goes; its CA stays.
     func removeRule(id: String) async -> AdminResult<RuleRemoved>
+    /// `POST /api/v1/networks/<id>/rename`: the rule's id, and so every reference to it; no listener opens or closes,
+    /// no CA, certificate or device changes. 422 for an id that isn't one or is the rule's already, 409 for one another
+    /// rule has.
+    func renameRule(id: String, to newID: String) async -> AdminResult<RuleRenamed>
     /// `POST /api/v1/cas/replace`: one new CA for these subnets, the CAs it covers retired. Explicit only.
     func replaceCAs(subnets: [IPv4CIDR]) async -> AdminResult<CAReplaced>
     /// `POST /api/v1/cas/<n>/remove`: only a CA no rule uses.
@@ -205,13 +209,28 @@ public struct ListenerState: Equatable, Sendable {
     }
 }
 
+/// How a service's last connect to its app on 127.0.0.1:<port> went, a device's request's: connected or not, and when
+/// (whole seconds). In the daemon's memory only, since it started; never a probe of its own.
+public struct BackendConnect: Equatable, Sendable {
+    public let connected: Bool
+    public let at: Date
+
+    public init(connected: Bool, at: Date) {
+        self.connected = connected
+        self.at = at
+    }
+}
+
 public struct ServiceView: Equatable, Sendable {
     public let service: Service
     public let state: ServiceState
+    /// Its last connect to its app since the daemon started; nil before its first.
+    public var backend: BackendConnect?
 
-    public init(service: Service, state: ServiceState) {
+    public init(service: Service, state: ServiceState, backend: BackendConnect? = nil) {
         self.service = service
         self.state = state
+        self.backend = backend
     }
 }
 
@@ -412,6 +431,23 @@ public struct RuleRemoved: Equatable, Sendable {
 
     public init(rule: NetworkRule, message: String) {
         self.rule = rule
+        self.message = message
+    }
+}
+
+public struct RuleRenamed: Equatable, Sendable {
+    /// Its id until now.
+    public let from: String
+    /// The rule, under its new id.
+    public let rule: NetworkRule
+    /// The active CA whose ranges hold its subnet.
+    public let ca: Int?
+    public let message: String
+
+    public init(from: String, rule: NetworkRule, ca: Int?, message: String) {
+        self.from = from
+        self.rule = rule
+        self.ca = ca
         self.message = message
     }
 }

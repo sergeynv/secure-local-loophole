@@ -98,7 +98,7 @@ function subCells(g, sub) {
   const main = family
     ? [el("span", { class: "label" }, family[0] + (g.kind === "interface" ? " (pinned here)" : "")),
       el("span", { class: "addr" }, sub.address), el("span", { class: "desc" }, family[1])]
-    : [el("span", { class: "label", title: sub.address }, sub.address),
+    : [el("span", { class: "label value", title: sub.address }, sub.address),
       el("span", { class: "desc" }, sub.address === i.address ? "its address" : /^fe80:/i.test(sub.address) ? "link-local" : "")];
   return [el("span", { class: "main" }, ...main), el("span", { class: "n" }, countText(sub.count, sub.own)), el("span", { class: "reach" })];
 }

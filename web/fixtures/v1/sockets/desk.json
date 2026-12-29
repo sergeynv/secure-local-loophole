@@ -19,6 +19,11 @@
         "by" : "service dashboard (Dashboard)",
         "port" : 5173,
         "service" : "dashboard"
+      },
+      {
+        "by" : "service storybook (Storybook)",
+        "port" : 16006,
+        "service" : "storybook"
       }
     ],
     "port_range" : [
@@ -402,7 +407,7 @@
       ]
     },
     {
-      "count" : 7,
+      "count" : 6,
       "interface" : {
         "address" : "127.0.0.1",
         "bsd" : "lo0",
@@ -429,7 +434,7 @@
       "subgroups" : [
         {
           "address" : "127.0.0.1",
-          "count" : 5,
+          "count" : 4,
           "key" : "127.0.0.1",
           "kind" : "address",
           "own" : 1,
@@ -470,31 +475,14 @@
               "count" : 1,
               "expose" : {
                 "action" : "edit",
-                "service" : "build-logs"
-              },
-              "family" : "4",
-              "own" : false,
-              "pid" : 2417,
-              "pinned" : false,
-              "port" : 4290,
-              "process" : "python3",
-              "proto" : "tcp",
-              "upstream_of" : "Build Logs"
-            },
-            {
-              "address" : "127.0.0.1",
-              "binding" : "loopback",
-              "count" : 1,
-              "expose" : {
-                "action" : "edit",
                 "service" : "dashboard"
               },
               "family" : "4",
               "own" : false,
-              "pid" : 2588,
+              "pid" : 12588,
               "pinned" : false,
               "port" : 5173,
-              "process" : "node",
+              "process" : "my-dev-server-1.17.1.darwin-arm64",
               "proto" : "tcp",
               "upstream_of" : "Dashboard"
             },
@@ -545,9 +533,9 @@
               },
               "family" : "6",
               "own" : false,
-              "pid" : 2610,
+              "pid" : 961,
               "pinned" : false,
-              "port" : 6006,
+              "port" : 16006,
               "process" : "storybook",
               "proto" : "tcp"
             }

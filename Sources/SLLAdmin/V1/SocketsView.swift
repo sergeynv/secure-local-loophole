@@ -1,9 +1,10 @@
-// `GET /api/v1/sockets` (docs/DESIGN.md 5, 8): the listening sockets, scanned when the page's pop-up asks, each in
+// `GET /api/v1/sockets` (docs/DESIGN.md 5, 8): the listening sockets, scanned when the page asks, each in
 // exactly one place by where it's bound, with Expose on the loopback TCP lines a service could forward to. Pure: built
 // from one `SocketTable` and the `GatewayState`, so it's tested over fixtures with no socket. Adapted from smgw's
 // SMGDaemon/PortsView.swift: SLL's own listeners come from the state's open listeners, a service listens on its own
 // port (no listen port apart from the upstream's), and the Expose dialog's facts are about one port at every trusted
-// address. No regular scan: nothing here runs unless the pop-up is open.
+// address. No regular scan: nothing here runs unless the page asks (its sockets pop-up while it's open; its Services
+// table's Process column at load, after a service change and on Scan again).
 //
 //   bound to ─► `*`, not pinned                   "wildcard", by family: any IPv4, any IPv4 + IPv6 (dual-stack), IPv6
 //            ─► `*`, pinned, interface unknown    "wildcard_pinned_unknown", by family

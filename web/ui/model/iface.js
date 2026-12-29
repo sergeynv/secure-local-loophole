@@ -1,17 +1,18 @@
 // @ts-check
 // How the page names an interface wherever it names one: `<badge> <title> (<BSD name> · <name>)`, from the state's
-// facts. The badge is the trusted seal, or an emoji for what the interface is (always the emoji in Networks' tables,
-// whose rows say what's trusted: kindLabel); the title is the Wi-Fi's SSID, else the trusted network it's on, else a
-// word for what it is; the name is what macOS's Network settings call it (a hardware port's name), left out when
-// there's none or it repeats the title. These are the parts and the plain text (tooltips, aria-labels); lib/dom.js's
-// labelNode draws them. No DOM: the model tier tests this alone. The daemon writes the same plain text by the same rule
-// (SLLCore's InterfaceLabel), and web/fixtures/v1/labels.json holds the cases both sides check. Adapted from smgw's
-// web/ui/model/iface.js: no VPNs, no network rules' labels, no grid selectors.
+// facts. The badge is an emoji for what the interface is, trusted or not: never the trusted seal, which is the rule's
+// (lib/dom.js's ruleLabel, after a trusted interface's label where the page names its rule). The title is the Wi-Fi's
+// SSID, else a word for what it is, a trusted Ethernet's too (its rule's label names the rule); the name is what
+// macOS's Network settings call it (a hardware port's name), left out when there's none or it repeats the title. These
+// are the parts and the plain text (tooltips, aria-labels); lib/dom.js's labelNode draws them. No DOM: the model tier
+// tests this alone. The daemon writes the same plain text by the same rule (SLLCore's InterfaceLabel), and
+// web/fixtures/v1/labels.json holds the cases both sides check. Adapted from smgw's web/ui/model/iface.js: no VPNs, no
+// network rules' labels, no grid selectors.
 
-/** What an interface is: its badge when it isn't trusted (and in Networks' tables, trusted or not), the word that
- * titles it when no network does, and, where the word needs it, what it means. labels.json's `words` are these words. @type {Record<string, {badge: string, word: string, hint?: string}>} */
+/** What an interface is: its badge, the word that titles it when no SSID does, and, where the word needs it, what it
+ * means. labels.json's `words` are these words. @type {Record<string, {badge: string, word: string, hint?: string}>} */
 export const KINDS = {
-  wifi: { badge: "📶", word: "Wi-Fi" },
+  wifi: { badge: "🛜", word: "Wi-Fi" },
   ethernet: { badge: "🔌", word: "Ethernet" },
   loopback: { badge: "🔄", word: "loopback" },
   device: { badge: "📲", word: "device link", hint: "A device's own network interface, such as an iPhone's or iPad's over USB" },
@@ -26,8 +27,8 @@ export const KINDS = {
 /** One interface (or the lack of one) in a label's parentheses: its BSD name and its name, or why there's none.
  * @typedef {{bsd?: string, none?: string, name: string}} Place */
 /** A label's parts, and its plain text: `text` ("Home Wi-Fi (en0 · Wi-Fi)") for tooltips, `spoken` (the text and what
- * the badge means) for aria-labels. `badge` is the emoji, "" for the trusted seal; `tip` is the whole label's tooltip,
- * "" where the place it's in has its own.
+ * the badge means) for aria-labels. `badge` is the emoji of what it is; `tip` is the whole label's tooltip, "" where
+ * the place it's in has its own.
  * @typedef {{kind: string, badge: string, trusted: boolean, badgeName: string, badgeTip: string, title: string,
  *   places: Place[], tip: string, text: string, spoken: string}} Label */
 
@@ -56,11 +57,10 @@ export function kindOf(i) {
   return "other";
 }
 
-/** The title: the Wi-Fi's SSID, trusted or not; else the trusted network it's on; else what it is, and for one of no
- * known kind, that it has no IPv4 address when it has none. @param {any} i @param {string} kind */
+/** The title: the Wi-Fi's SSID, trusted or not; else what it is, trusted or not (the rule's label beside it names its
+ * network), and for one of no known kind, that it has no IPv4 address when it has none. @param {any} i @param {string} kind */
 export function titleOf(i, kind) {
   if (i.ssid) return i.ssid;
-  if (i.network) return i.network;
   if (kind === "other" && !i.address) return "no IPv4 address";
   return KINDS[kind].word;
 }
@@ -85,21 +85,21 @@ export function verdictText(i) {
 /** Its verdict and why, as a tooltip says it: "Not trusted: it has no IPv4 address". @param {any} i */
 export const verdictTip = (i) => cap(verdictText(i));
 
-/** An interface's label, from the state's `interfaces[]` or the sockets' groups. @param {any} i @returns {Label} */
+/** An interface's label, from the state's `interfaces[]` or the sockets' groups: the badge of what it is, whose name
+ * and tooltip say that and its verdict ("Wi-Fi, trusted, network home-wifi"). @param {any} i @returns {Label} */
 export function interfaceLabel(i) {
   const kind = kindOf(i), k = KINDS[kind], title = titleOf(i, kind), trusted = !!i.trusted;
-  const net = i.network || "unknown";
+  const verdict = trusted ? "trusted, network " + (i.network || "unknown") : "not trusted";
   return finish({
-    kind, badge: trusted ? "" : k.badge, trusted, title, tip: "",
+    kind, badge: k.badge, trusted, title, tip: "",
     places: [{ bsd: i.bsd, name: besides(macName(i), title) }],
-    badgeName: trusted ? "trusted, network " + net : k.word + ", not trusted",
-    badgeTip: (trusted ? verdictTip(i) : cap(k.word) + ", " + verdictText(i)) + (!trusted && k.hint ? ". " + k.hint : ""),
+    badgeName: k.word + ", " + verdict,
+    badgeTip: cap(k.word) + ", " + verdictText(i) + (!trusted && k.hint ? ". " + k.hint : ""),
   });
 }
 
-/** The same label with the badge of what the interface is, trusted or not, never the seal: for Networks' tables, whose
- * rows say what's trusted and why. Its badge's name and tooltip say what it is (and what that means, where the word
- * needs it); the plain text is the label's own. @param {any} i @returns {Label} */
+/** The same label, its badge's name and tooltip what the interface is alone (and what that means, where the word needs
+ * it): for Networks' tables, whose rows say what's trusted and why. @param {any} i @returns {Label} */
 export function kindLabel(i) {
   const l = interfaceLabel(i), k = KINDS[l.kind];
   return finish({ ...l, badge: k.badge, badgeName: k.word, badgeTip: cap(k.word) + (k.hint ? ". " + k.hint : "") });
@@ -127,9 +127,16 @@ export function bsdLabel(bsd, state, more) {
   return i ? interfaceLabel(i) : absentLabel(bsd);
 }
 
-/** The label of the interface that has this IPv4 address now (a server certificate's, a setup's), or null.
- * @param {string} address @param {any} state @returns {Label | null} */
-export function addressLabel(address, state) {
-  for (const i of knownInterfaces(state).values()) if (i.address === address) return interfaceLabel(i);
+/** The interface that has this IPv4 address now (a server certificate's, a service's, a setup's), or null.
+ * @param {string} address @param {any} state @returns {any} */
+export function addressInterface(address, state) {
+  for (const i of knownInterfaces(state).values()) if (i.address === address) return i;
   return null;
+}
+
+/** The label of the interface that has this IPv4 address now, or null. @param {string} address @param {any} state
+ * @returns {Label | null} */
+export function addressLabel(address, state) {
+  const i = addressInterface(address, state);
+  return i ? interfaceLabel(i) : null;
 }

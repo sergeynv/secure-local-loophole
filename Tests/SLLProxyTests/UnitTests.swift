@@ -29,6 +29,30 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(fp.short.count, 16)
     }
 
+    // MARK: Each service's last upstream connect
+
+    func testUpstreamOutcomesKeepTheNewestPerService() {
+        let o = UpstreamOutcomes()
+        let t = Date(timeIntervalSince1970: 1_798_099_200)
+        XCTAssertNil(o.outcome(of: "notes"), "absent before any attempt")
+        o.record(service: "notes", port: 4280, connected: true, at: t)
+        XCTAssertEqual(o.outcome(of: "notes"), UpstreamOutcome(connected: true, port: 4280, at: t))
+        o.record(service: "notes", port: 4280, connected: false, at: t.addingTimeInterval(2))
+        XCTAssertEqual(o.outcome(of: "notes"), UpstreamOutcome(connected: false, port: 4280, at: t.addingTimeInterval(2)), "newest wins")
+        // Two loops finishing out of order: the older attempt, noted last, doesn't win.
+        o.record(service: "notes", port: 4280, connected: true, at: t.addingTimeInterval(1))
+        XCTAssertEqual(o.outcome(of: "notes")?.connected, false)
+        o.record(service: "notes", port: 4280, connected: true, at: t.addingTimeInterval(2))
+        XCTAssertEqual(o.outcome(of: "notes")?.connected, true, "at the same time, the one noted last")
+        // Per service; forgotten when it's removed.
+        o.record(service: "build-logs", port: 4290, connected: false, at: t)
+        XCTAssertEqual(o.outcome(of: "build-logs")?.connected, false)
+        XCTAssertEqual(o.outcome(of: "notes")?.connected, true)
+        o.forget("notes")
+        XCTAssertNil(o.outcome(of: "notes"))
+        XCTAssertNotNil(o.outcome(of: "build-logs"))
+    }
+
     // MARK: The device, per request
 
     func testTheGatesDeviceReasons() {

@@ -41,7 +41,7 @@
         304
       ],
       "etag": true,
-      "note": "ETag \"<run>-<generation>\"; If-None-Match gets 304 until the generation moves. The page polls it every 3 s."
+      "note": "ETag \"<run>-<generation>\"; If-None-Match gets 304 until the generation moves. The page polls it every 3 s. A service's backend is its last connect to its app, a device's request's: a newer one with the same outcome moves the generation only once a socket scan was served since the time given."
     },
     {
       "method": "GET",
@@ -62,7 +62,7 @@
         200,
         503
       ],
-      "note": "Scans the listening sockets now. Only the sockets pop-up calls it, every 3 s while it's open."
+      "note": "Scans the listening sockets now. The page asks once when it loads, after a service changes and on Scan again, for the Services table's Process column; the sockets pop-up every 3 s while it's open. Never on the state's poll."
     },
     {
       "method": "GET",
@@ -121,6 +121,22 @@
         404,
         503
       ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/networks/{network}/rename",
+      "request": "RenameRequest",
+      "answer": "Action",
+      "statuses": [
+        200,
+        400,
+        404,
+        409,
+        422,
+        500,
+        503
+      ],
+      "note": "The rule's id, and so every reference to it: nothing opens or closes, no CA, certificate or device changes. 422 for an id that isn't one or is the rule's own, 409 for another rule's."
     },
     {
       "method": "POST",

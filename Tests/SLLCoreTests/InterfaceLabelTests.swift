@@ -30,7 +30,9 @@ final class InterfaceLabelTests: XCTestCase {
         c("en0", "wifi", label: "Wi-Fi", name: "Wi-Fi", address: "10.0.0.5", badge: "wifi", text: "Wi-Fi (en0)"),
         c("en0", "wifi", label: "WI-FI", name: "WI-FI", address: "10.0.0.5", badge: "wifi", text: "Wi-Fi (en0)"),
         c("en8", "ethernet", label: "USB 10/100/1000 LAN", name: "USB 10/100/1000 LAN", network: "home-ethernet",
-          address: "192.168.2.20", badge: "ethernet", text: "home-ethernet (en8 · USB 10/100/1000 LAN)"),
+          address: "192.168.2.20", badge: "ethernet", text: "Ethernet (en8 · USB 10/100/1000 LAN)"),
+        c("en9", "ethernet", label: "Ethernet", name: "Ethernet", network: "home-ethernet", address: "192.168.2.21",
+          badge: "ethernet", text: "Ethernet (en9)"),
         c("en8", "ethernet", label: "USB 10/100/1000 LAN", name: "USB 10/100/1000 LAN", address: "192.168.2.20",
           badge: "ethernet", text: "Ethernet (en8 · USB 10/100/1000 LAN)"),
         c("en3", "other", label: "Ethernet Adapter (en3)", name: "Ethernet Adapter", badge: "other",
@@ -81,7 +83,8 @@ final class InterfaceLabelTests: XCTestCase {
         let config = Fixtures.config()
         XCTAssertEqual(InterfaceLabel.text(InterfaceFacts(Fixtures.en0, config.trust(of: Fixtures.en0))), "Home Wi-Fi (en0 · Wi-Fi)")
         XCTAssertEqual(
-            InterfaceLabel.text(InterfaceFacts(Fixtures.en8, config.trust(of: Fixtures.en8))), "home-ethernet (en8 · USB 10/100/1000 LAN)")
+            InterfaceLabel.text(InterfaceFacts(Fixtures.en8, config.trust(of: Fixtures.en8))), "Ethernet (en8 · USB 10/100/1000 LAN)",
+            "trusted: the word, not its rule's id")
         var en3 = InterfaceObservation(bsdName: "en3", index: 9, kind: .other, label: "Ethernet Adapter (en3)", ipv4: nil)
         XCTAssertEqual(InterfaceLabel.text(InterfaceFacts(en3, config.trust(of: en3))), "no IPv4 address (en3 · Ethernet Adapter)")
         en3.label = ""

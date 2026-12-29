@@ -38,7 +38,7 @@ final class HomeTests: XCTestCase {
         }
     }
 
-    func home(services: [HomeEntry]? = nil) throws -> Home {
+    func home(services: [HomeEntry]? = nil, timeZone: TimeZone = TimeZone(identifier: "UTC")!) throws -> Home {
         let h = try WebHarness(start: nil)
         let board = HomeBoard()
         let wifi = MacFixture.wifi, ethernet = MacFixture.ethernet, office = MacFixture.office
@@ -55,7 +55,8 @@ final class HomeTests: XCTestCase {
         h.authorizer.enroll(identity.fingerprint, id: Self.id, name: "My iPad")
         devices.set(Self.id, HomeDevice(name: "My iPad", model: "iPad", notAfter: h.clock.now.addingTimeInterval(400 * 86400)))
         let clock = h.clock
-        let responder = HomeResponder(board: board, devices: devices, assets: try SourceWeb.assets(), now: { clock.now })
+        let responder = HomeResponder(
+            board: board, devices: devices, assets: try SourceWeb.assets(), now: { clock.now }, timeZone: timeZone)
         func listener(_ tls: GatewayTLSIdentity) throws -> GatewayListener {
             try h.engine.listener(ListenerConfiguration(
                 service: ServiceOptions(name: "home", listenPort: 8443, target: .local(responder)), clientCertificates: .required,
@@ -120,6 +121,29 @@ final class HomeTests: XCTestCase {
         for path in ["/ca/3.mobileconfig", "/ca/01.mobileconfig", "/ca/1.mobileconfig.txt", "/ca/", "/enroll/"] {
             XCTAssertEqual(try home.get(path)?.status, 404, path)
         }
+    }
+
+    /// 2030-12-31T23:30:00Z: the last day of 2030 in UTC and west of it, the first of 2031 east of it.
+    static let newYear = Date(timeIntervalSince1970: 1_924_990_200)
+
+    func testTheExpiryIsItsDayAsDDMMYYYYInTheMacsTimeZone() throws {
+        for (zone, text) in [("UTC", "31/12/2030"), ("Europe/Berlin", "01/01/2031"), ("America/Los_Angeles", "31/12/2030")] {
+            let home = try home(timeZone: try XCTUnwrap(TimeZone(identifier: zone)))
+            home.devices.set(Self.id, HomeDevice(name: "My iPad", model: "iPad", notAfter: Self.newYear))
+            let html = try XCTUnwrap(try home.get("/")).text
+            XCTAssertTrue(html.contains("This device: <b>My iPad</b>. Its certificate expires \(text).</p>"), zone + ": " + html)
+        }
+    }
+
+    func testADayIsWrittenDDMMYYYYWhateverTheLocale() throws {
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC")), tokyo = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        XCTAssertEqual(HomeResponder.day(Self.newYear, in: utc), "31/12/2030")
+        XCTAssertEqual(HomeResponder.day(Self.newYear, in: tokyo), "01/01/2031", "08:30 the next morning")
+        // Midnight belongs to the day it starts.
+        let midnight = Date(timeIntervalSince1970: 1_798_070_400)  // 2026-12-24T00:00:00Z
+        XCTAssertEqual(HomeResponder.day(midnight, in: utc), "24/12/2026")
+        XCTAssertEqual(HomeResponder.day(midnight.addingTimeInterval(-1), in: utc), "23/12/2026")
+        XCTAssertEqual(HomeResponder.day(Date(timeIntervalSince1970: 1_772_323_200), in: utc), "01/03/2026", "after 28 February")
     }
 
     func testTheExpiryWarningComesThirtyDaysAhead() throws {

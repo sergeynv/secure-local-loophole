@@ -16,7 +16,7 @@ a{color:var(--accent)}
 .bad{background:var(--bad-bg);color:var(--bad-fg)}
 .ok{color:var(--ok)}
 .path{font-weight:600}
-.fp{font:15px/1.6 ui-monospace,Menlo,monospace;word-spacing:.15em;overflow-wrap:anywhere}
+.fp{font-size:15px;line-height:1.6;font-style:italic;font-variant-numeric:tabular-nums;word-spacing:.15em;overflow-wrap:anywhere}
 .compare .fp{font-size:17px;font-weight:600;margin:.75rem 0}
 .button{display:block;width:100%;margin:12px 0;padding:14px 16px;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;text-align:center;text-decoration:none;-webkit-appearance:none;appearance:none}
 .button.secondary{background:var(--card);color:var(--accent)}

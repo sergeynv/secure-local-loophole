@@ -2,6 +2,7 @@
 // (docs/DESIGN.md 5, 10). Adapted from smgw's Tests/SMGProxyTests/ProxyTests.swift: no path blocklist, no read-only
 // services, no host names, and the rewriting always on.
 
+import Foundation
 import NIOCore
 import NIOEmbedded
 import NIOHTTP1
@@ -424,7 +425,62 @@ final class ProxyTests: XCTestCase {
         XCTAssertEqual(h.log.events(.upstreamError).count, 1)
     }
 
-    func testAnUpstreamThatClosesWithoutAnsweringGets502() throws {
+    // MARK: Each service's last connect (the admin page's backend record)
+
+    func testNoOutcomeBeforeTheFirstConnect() throws {
+        let h = try tls()
+        XCTAssertNil(h.engine.upstreams.outcome(of: "notes"), "no request yet: nothing tried, nothing noted")
+        h.send("GET / HTTP/1.1\r\nHost: evil.example:4280\r\n\r\n")
+        XCTAssertEqual(h.responses().first?.status, 421)
+        XCTAssertNil(h.engine.upstreams.outcome(of: "notes"), "refused at the gate: no connect, nothing noted")
+    }
+
+    func testAConnectThatSucceedsIsNotedOK() throws {
+        let before = Date()
+        let h = try tls()
+        h.send(h.get("/"))
+        let o = try XCTUnwrap(h.engine.upstreams.outcome(of: "notes"))
+        XCTAssertEqual([o.connected ? 1 : 0, o.port], [1, 4280])
+        XCTAssertTrue(o.at >= before && o.at <= Date(), "noted by the engine's clock as it ended")
+        // Only the connect counts: what the app answers, an error page included, doesn't change it.
+        h.upstreamSends("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
+        XCTAssertEqual(h.responses().first?.status, 500)
+        XCTAssertEqual(h.engine.upstreams.outcome(of: "notes")?.connected, true)
+    }
+
+    func testAConnectThatsRefusedIsNotedFailedAndTheNewestWins() throws {
+        let h = try Harness()
+        h.connector.behaviour = .refuse
+        try h.connectTLS()
+        h.send(h.get("/"))
+        XCTAssertEqual(h.responses().first?.status, 502)
+        let failed = try XCTUnwrap(h.engine.upstreams.outcome(of: "notes"))
+        XCTAssertEqual([failed.connected ? 1 : 0, failed.port], [0, 4280])
+
+        // The app is back: the next request's connect replaces it.
+        h.connector.behaviour = .connect
+        let again = try Harness(sharing: h).connectTLS()
+        again.send(again.get("/"))
+        let ok = try XCTUnwrap(h.engine.upstreams.outcome(of: "notes"))
+        XCTAssertTrue(ok.connected)
+        XCTAssertGreaterThanOrEqual(ok.at, failed.at)
+    }
+
+    func testAConnectThatTimesOutIsNotedFailedEvenWithTheClientGone() throws {
+        let h = try Harness()
+        h.connector.behaviour = .hang
+        try h.connectTLS()
+        h.send(h.get("/"))
+        XCTAssertNil(h.engine.upstreams.outcome(of: "notes"), "still connecting")
+        h.client.close(promise: nil)
+        h.server.close(promise: nil)
+        h.pump()
+        h.connector.hanging[0].fail(ChannelError.connectTimeout(.seconds(5)))
+        h.loop.run()
+        XCTAssertEqual(h.engine.upstreams.outcome(of: "notes")?.connected, false, "nobody answered in time: noted all the same")
+    }
+
+        func testAnUpstreamThatClosesWithoutAnsweringGets502() throws {
         let h = try tls()
         h.send(h.get("/"))
         h.upstreamCloses()

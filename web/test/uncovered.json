@@ -1,10 +1,7 @@
 {
   "description": "Schema properties (web/api/v1/schema.json) no fixture under web/fixtures/v1 shows, each with why: web/test/contract.test.js fails on a property that's neither seen in a fixture nor listed here, and on an entry a fixture now shows or the schema no longer has. Written by hand. It lives here, not among the fixtures, because the Swift contract tests read every file there as an API body.",
   "uncovered": {
-    "Action.rule.ca": "ActionWire's removed rule never names a CA: it's written with ca nil, the rule being gone",
-    "Action.rule.security": "actions/rule-removed.json removes the Ethernet rule; a removed Wi-Fi rule's SSID and security aren't in any action fixture",
     "Action.rule.server_in": "trusting no longer pins the DHCP server (redundant servers take turns): only an older rule has server_in, state/troubles.json's annex-ethernet; actions/rule-removed.json removes a rule trusting made now",
-    "Action.rule.ssid": "actions/rule-removed.json removes the Ethernet rule; a removed Wi-Fi rule's SSID and security aren't in any action fixture",
     "Candidate.rule.ca": "a candidate's rule doesn't exist yet: ProposalWire writes it with ca nil",
     "Candidate.rule.server_in": "trusting no longer pins the DHCP server (redundant servers take turns): only an older rule has server_in, state/troubles.json's annex-ethernet; a candidate's rule is one trusting makes now",
     "Certificate.certificate.extensions[].value.hex": "SLL's certificates have no extension of a kind CertificateDetails doesn't know, nor a malformed one",

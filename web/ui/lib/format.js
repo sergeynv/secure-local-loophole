@@ -1,20 +1,60 @@
 // @ts-check
-// How the page words and formats what the daemon sends (docs/DESIGN.md 8): times, fingerprints, counts, a
-// certificate's validity, how long a device's certificate has left, an API refusal, a request with no answer. Adapted
-// from smgw's web/ui/lib/format.js: no policy, approver or prompt words. No DOM.
+// How the page words and formats what the daemon sends (docs/DESIGN.md 8): dates and times, fingerprints (whole or
+// short), counts, a certificate's validity, how long a device's certificate has left, when a device was last seen, an
+// API refusal, a request with no answer. Adapted from smgw's web/ui/lib/format.js: no policy, approver or prompt
+// words. No DOM.
 
 export const PRODUCT = "Secure Localhost Loophole";
 
 const DAY = 86400000;
 
-/** A time, in this browser's locale. @param {string | null | undefined} iso */
-export const when = (iso) => (iso ? new Date(iso).toLocaleString() : "");
+/** A date or a time the daemon sent (an ISO 8601 string), or the page's clock (ms), or a Date.
+ * @typedef {string | number | Date | null | undefined} Time */
 
-/** A day, in this browser's locale. @param {string | null | undefined} iso */
-export const day = (iso) => (iso ? new Date(iso).toLocaleDateString() : "");
+/** @param {number} n @param {number} [width] */
+const digits = (n, width = 2) => String(n).padStart(width, "0");
 
-/** A time of day, in this browser's locale. @param {string | null | undefined} iso */
-export const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+/** The one place the page turns a time into words: its day, DD/MM/YYYY, its time of day, 24-hour with no seconds, and
+ * which local calendar day it's on, all in this browser's time zone and written out here, so its locale can't change
+ * them. null for no time, or one that isn't. @param {Time} t */
+export function local(t) {
+  if (t === null || t === undefined || t === "") return null;
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return null;
+  return {
+    date: digits(d.getDate()) + "/" + digits(d.getMonth() + 1) + "/" + digits(d.getFullYear(), 4),
+    time: digits(d.getHours()) + ":" + digits(d.getMinutes()),
+    /** The local calendar day, counted in days: one apart from the day before and after, whatever the clocks did. */
+    daynum: Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY,
+  };
+}
+
+/** A day, "25/12/2026", or "" for none. @param {Time} t */
+export const day = (t) => local(t)?.date ?? "";
+
+/** A time of day, "07:23", or "". @param {Time} t */
+export const clock = (t) => local(t)?.time ?? "";
+
+/** A time, "25/12/2026, 16:03", or "". @param {Time} t */
+export function when(t) {
+  const l = local(t);
+  return l ? l.date + ", " + l.time : "";
+}
+
+/** How many local calendar days `to` is after `from`: 1 for tomorrow, -1 for yesterday, whatever the hours.
+ * @param {Time} from @param {Time} to */
+export function daysBetween(from, to) {
+  const a = local(from), b = local(to);
+  return a && b ? b.daynum - a.daynum : NaN;
+}
+
+/** When a device was last seen, by this browser's clock: "Today, 07:23", "Yesterday, 21:10" (the local calendar
+ * day's), else "25/12/2026, 16:03". @param {Time} t @param {number} now */
+export function seen(t, now) {
+  const l = local(t), n = daysBetween(t, now);
+  if (!l) return "";
+  return n === 0 ? "Today, " + l.time : n === 1 ? "Yesterday, " + l.time : l.date + ", " + l.time;
+}
 
 /** "DA 83 4C F5 …": hex in pairs, as a certificate viewer shows serials and keys. @param {string | null | undefined} hex */
 export const pairs = (hex) => (hex || "").toUpperCase().replace(/(..)(?=.)/g, "$1 ");
@@ -22,6 +62,10 @@ export const pairs = (hex) => (hex || "").toUpperCase().replace(/(..)(?=.)/g, "$
 /** "B8D2 B8D2 …": a SHA-256 in groups of four, as the setup window, the device pages and Settings show it.
  * @param {string | null | undefined} hex */
 export const grouped = (hex) => (hex || "").toUpperCase().replace(/(....)(?=.)/g, "$1 ");
+
+/** "41F7 41F7 41F7 41F7 …": a SHA-256's first four groups, for a certificate named in a row or a line (a server
+ * certificate, the device signer). @param {string | null | undefined} hex */
+export const shortSHA = (hex) => grouped((hex || "").slice(0, 16)) + " …";
 
 /** @param {number} n @param {string} one @param {string} many */
 export const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
@@ -57,16 +101,13 @@ export function untilText(c) {
 }
 
 /** How long a device's certificate has left, worked out here from its `not_after` and this browser's clock (the state
- * holds no time of its own): `soon` within 30 days, `expired` after.
+ * holds no time of its own), in local calendar days, so it agrees with its day beside it: "in 822 days", "in 1 day",
+ * "today" (on its last day), "expired today", "expired 3 days ago". `soon` within 30 days, `expired` after.
  * @param {string} notAfter @param {number} now @returns {{days: number, level: "ok" | "soon" | "expired", text: string}} */
 export function expiry(notAfter, now) {
-  const left = Date.parse(notAfter) - now;
-  if (!(left > 0)) {
-    const days = Math.floor(-left / DAY);
-    return { days: -days, level: "expired", text: days ? "expired " + plural(days, "day", "days") + " ago" : "expired today" };
-  }
-  const days = Math.floor(left / DAY);
-  return { days, level: left < 30 * DAY ? "soon" : "ok", text: days ? "expires in " + plural(days, "day", "days") : "expires today" };
+  const left = Date.parse(notAfter) - now, days = daysBetween(now, notAfter);
+  if (!(left > 0)) return { days, level: "expired", text: days ? "expired " + plural(-days, "day", "days") + " ago" : "expired today" };
+  return { days, level: left < 30 * DAY ? "soon" : "ok", text: days ? "in " + plural(days, "day", "days") : "today" };
 }
 
 /** A refusal in words: the daemon's message as a sentence, and its issues, each on its own.

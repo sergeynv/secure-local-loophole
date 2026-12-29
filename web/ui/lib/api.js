@@ -94,7 +94,8 @@ export function createAPI({ csrf, transport, after }) {
     },
     /** @param {number} n */
     log: (n) => get("/log?n=" + n),
-    /** Scans the listening sockets now: only the sockets pop-up asks. @param {AbortSignal} [signal] */
+    /** Scans the listening sockets now: the sockets pop-up asks while it's open, and the Services' Process column at
+     * load, after a service changed and on Scan again; never the poll. @param {AbortSignal} [signal] */
     sockets: (signal) => get("/sockets", signal),
     /** What Trust networks would do for these interfaces; null for every one that can be trusted.
      * @param {string[] | null} interfaces @param {AbortSignal} [signal] */
@@ -107,6 +108,9 @@ export function createAPI({ csrf, transport, after }) {
     trust: (interfaces, subnets) => post("/networks/trust", { interfaces, subnets }),
     /** @param {string} id */
     removeRule: (id) => post("/networks/" + seg(id) + "/remove", {}),
+    /** A rule's new id: 422 for one that can't be an id or is its own, 409 for another rule's.
+     * @param {string} id @param {string} newID */
+    renameRule: (id, newID) => post("/networks/" + seg(id) + "/rename", { id: newID }),
     /** @param {string[]} subnets */
     replaceCAs: (subnets) => post("/cas/replace", { subnets }),
     /** @param {number} n */

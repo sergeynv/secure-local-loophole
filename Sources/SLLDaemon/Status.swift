@@ -1,6 +1,6 @@
 // `loophole status [--json]` (docs/DESIGN.md 8): read-only and quick, since install.sh polls it while the daemon
 // starts. Adapted from smgw's SMGDaemon/Status.swift, cut down: no socket counts (the sockets are scanned only when
-// the page's pop-up asks), no policy, no approver.
+// the page asks), no policy, no approver.
 //
 //   1. GET /api/v1/state from 127.0.0.1:9171: the answer within 3 s
 //   2. answering: exit 0, whatever the daemon's state: its health, then the networks, home, the services, the CAs,

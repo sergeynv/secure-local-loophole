@@ -135,6 +135,15 @@ public struct StateWire: Encodable, Sendable {
         let enabled: Bool
         let websocket: Bool
         let state: ServiceStatus
+        /// Its last connect to 127.0.0.1:<port>, a device's request's; absent before its first since the daemon
+        /// started. The page weighs it against its own scan, the newer deciding whether anybody answers there.
+        let backend: Backend?
+    }
+
+    /// `{connect: "ok" | "failed", at}`: only the TCP connect, never an HTTP status.
+    public struct Backend: Encodable, Sendable {
+        let connect: String
+        let at: Date
     }
 
     public struct Listener: Encodable, Sendable {
@@ -272,7 +281,8 @@ extension StateWire.Service {
         let s = v.service
         self.init(
             id: s.id, name: s.name, port: s.port, enabled: s.enabled, websocket: s.websocket,
-            state: StateWire.ServiceStatus(v.state))
+            state: StateWire.ServiceStatus(v.state),
+            backend: v.backend.map { StateWire.Backend(connect: $0.connected ? "ok" : "failed", at: $0.at.wholeSeconds) })
     }
 }
 
@@ -405,7 +415,7 @@ public struct ServiceRecord: Encodable, Sendable {
 public struct ActionWire: Encodable, Sendable {
     /// `POST /api/v1/networks/trust`: the rules added.
     var rules: [String]? = nil
-    /// `POST /api/v1/networks/<id>/remove`: the rule removed.
+    /// `POST /api/v1/networks/<id>/remove`: the rule removed; `…/rename`: the rule, under its new id.
     var rule: StateWire.Rule? = nil
     var newCA: NewCA? = nil
     var reused: [Int]? = nil
@@ -423,6 +433,11 @@ public struct ActionWire: Encodable, Sendable {
 
     public init(_ r: RuleRemoved) {
         rule = StateWire.Rule(r.rule, ca: nil)
+        message = r.message
+    }
+
+    public init(_ r: RuleRenamed) {
+        rule = StateWire.Rule(r.rule, ca: r.ca)
         message = r.message
     }
 

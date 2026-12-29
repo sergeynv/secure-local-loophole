@@ -216,6 +216,9 @@ public actor Gateway {
     var editWaiters: [CheckedContinuation<Void, Never>] = []
     var generation: UInt64 = 0
     var lastState: GatewayState?
+    /// When GET /api/v1/sockets last answered with a scan: a backend's newer connect is worth a new generation only
+    /// once the page may hold a scan newer than the one the state gives (Gateway+State.swift).
+    nonisolated let socketsServed = NIOLockedValueBox<Date?>(nil)
     /// The enrollment's setup and its responder, once the device signer is known.
     var enrollment: Enrollment?
     /// While the setup app waits on Touch ID: a second setup is refused meanwhile.

@@ -53,9 +53,13 @@ enum Samples {
     static let notes = Service(id: "notes", name: "Notes", port: 4280)
     static let logs = Service(id: "build-logs", name: "Build Logs", port: 4290, websocket: true)
     static let dashboard = Service(id: "dashboard", name: "Dashboard", port: 5173, enabled: false)
+    /// Off, and its app listens on ::1 alone, which a browser's localhost reaches but SLL doesn't. Five digits, so the
+    /// Services table's ports are of two lengths.
+    static let storybook = Service(id: "storybook", name: "Storybook", port: 16006, enabled: false)
 
     static let officeConfig = Config(
-        hostLabel: hostLabel, rules: [wifiRule, ethernetRule], services: [notes, logs, dashboard], cas: [ca1], nextCANumber: 2)
+        hostLabel: hostLabel, rules: [wifiRule, ethernetRule], services: [notes, logs, dashboard, storybook], cas: [ca1],
+        nextCANumber: 2)
 
     // MARK: Devices
 
@@ -79,7 +83,8 @@ enum Samples {
     static func state(
         config: Config?, interfaces: [InterfaceObservation], health: GatewayHealth = .ready, notices: [String] = [],
         cas: [CAState] = [], open: Bool = true, held: [Binding: String] = [:], failed: [Binding: String] = [:],
-        devices: [DeviceEntry] = [], setup: SetupStatus? = nil, generation: UInt64 = 1
+        devices: [DeviceEntry] = [], setup: SetupStatus? = nil, backends: [String: BackendConnect] = [:],
+        generation: UInt64 = 1
     ) -> GatewayState {
         var s = GatewayState(generation: generation, health: health, notices: notices)
         guard let config else { return s }
@@ -91,7 +96,7 @@ enum Samples {
         }
         s.rules = config.rules
         s.cas = cas
-        s.services = config.services.map { ServiceView(service: $0, state: plan.state(of: .service($0.id))) }
+        s.services = config.services.map { ServiceView(service: $0, state: plan.state(of: .service($0.id)), backend: backends[$0.id]) }
         s.home = plan.state(of: .home)
         var listeners: [ListenerState] = []
         for b in plan.bindings.sorted(by: { ($0.port, $0.address) < ($1.port, $1.address) }) {
@@ -129,8 +134,16 @@ enum Samples {
             notices: ["Trust a network to start: no network is trusted yet."])
     }
 
+    /// The devices' last requests: Notes's app answered at 07:58; Build Logs' didn't at 07:59, its app not running.
+    static let deskBackends = [
+        "notes": BackendConnect(connected: true, at: now.addingTimeInterval(-120)),
+        "build-logs": BackendConnect(connected: false, at: now.addingTimeInterval(-60)),
+    ]
+
     static var desk: GatewayState {
-        state(config: officeConfig, interfaces: [officeWiFi, officeEthernet], cas: [ca1State], devices: [iPad, iPhone], generation: 42)
+        state(
+            config: officeConfig, interfaces: [officeWiFi, officeEthernet], cas: [ca1State], devices: [iPad, iPhone],
+            backends: deskBackends, generation: 42)
     }
 
     static var setupOpen: GatewayState {
@@ -201,6 +214,32 @@ enum Samples {
         return state(config: officeConfig, interfaces: [officeWiFi, ethernet], cas: [ca1State], devices: [iPad, iPhone], generation: 51)
     }
 
+    /// At the desk after the CAs were replaced twice: CA 2 took over CA 1's subnets and the lab's, then CA 3 took over
+    /// CA 2's, whose certificate isn't loaded. Both stay, retired, until they're removed, so a rule's subnet is named in
+    /// up to three CAs; the lab's Wi-Fi isn't in range.
+    static var replaced: GatewayState {
+        var config = officeConfig
+        config.rules.append(NetworkRule(id: "lab-wifi", kind: .wifi, subnet: cidr("10.20.60.0/23"), ssid: "Lab Wi-Fi", security: "PSK|SAE"))
+        let all = [cidr("10.20.30.0/23"), cidr("10.20.40.0/23"), cidr("10.20.60.0/23")]
+        let first = CARecord(number: 1, ranges: ca1.ranges, retired: true)
+        let second = CARecord(number: 2, ranges: all, retired: true)
+        let third = CARecord(number: 3, ranges: all)
+        config.cas = [first, second, third]
+        config.nextCANumber = 4
+        let rules = config.rules
+        /// As the daemon lists them: every rule whose subnet the CA's ranges hold, retired or not.
+        func using(_ ca: CARecord) -> [String] { rules.filter { ca.covers($0.subnet) }.map(\.id) }
+        let states = [
+            CAState(record: first, name: "\(hostLabel), SLL CA 1", fingerprint: caSHA, rules: using(first), server: nil, problem: nil),
+            CAState(record: second, name: nil, fingerprint: nil, rules: using(second), server: nil, problem: nil),
+            CAState(
+                record: third, name: "\(hostLabel), SLL CA 3", fingerprint: sha("d4a7"), rules: using(third),
+                server: ServerCertificateState(fingerprint: sha("5e3a"), addresses: [ip("10.20.30.15"), ip("10.20.40.15")], notAfter: days(395)),
+                problem: nil),
+        ]
+        return state(config: config, interfaces: [officeWiFi, officeEthernet], cas: states, devices: [iPad, iPhone], generation: 61)
+    }
+
     /// A setup whose code a device redeemed, after one wrong try: its profile not fetched yet.
     static var setupRedeemed: GatewayState {
         var s = setupOpen
@@ -214,7 +253,7 @@ enum Samples {
     static let states: [(String, GatewayState)] = [
         ("starting", starting), ("refused", refused), ("first-install", firstInstall), ("desk", desk),
         ("setup-open", setupOpen), ("setup-redeemed", setupRedeemed), ("away", away), ("troubles", troubles),
-        ("new-router", newRouter),
+        ("new-router", newRouter), ("replaced", replaced),
     ]
 
     // MARK: Proposals
@@ -292,12 +331,13 @@ enum Samples {
         func udp(_ family: ListeningSocket.Family, _ address: String, _ port: Int, _ process: String, _ pid: Int32) -> ListeningSocket {
             ListeningSocket(proto: .udp, family: family, address: address, port: port, process: process, pid: pid, pinned: false)
         }
+        // The services' apps: Notes's and Dashboard's on 127.0.0.1, Storybook's on ::1 alone, Build Logs' not running
+        // (nothing on 4290); pids of four, five and three digits; Dashboard's command long, as a versioned build's is.
         let sockets = [
             tcp(.v4, "127.0.0.1", 4280, "node", 2301),
-            tcp(.v4, "127.0.0.1", 4290, "python3", 2417),
-            tcp(.v4, "127.0.0.1", 5173, "node", 2588),
+            tcp(.v4, "127.0.0.1", 5173, "my-dev-server-1.17.1.darwin-arm64", 12588),
             tcp(.v4, "127.0.0.1", 5180, "vite", 2702),
-            tcp(.v6, "::1", 6006, "storybook", 2610),
+            tcp(.v6, "::1", 16006, "storybook", 961),
             tcp(.v4, "127.0.0.1", 9171, "loophole", ownPID),
             tcp(.v6, "::1", 9171, "loophole", ownPID),
             tcp(.v4, "10.20.30.15", 8443, "loophole", ownPID, pinned: true),

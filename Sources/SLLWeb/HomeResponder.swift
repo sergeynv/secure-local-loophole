@@ -89,15 +89,22 @@ public struct HomeResponder: LocalResponder {
     let devices: any HomeDevices
     let assets: WebAssets
     let now: @Sendable () -> Date
+    /// The time zone its dates are written in: the Mac's, which a device on its network shares. The page has no script,
+    /// so it can't use the device's own.
+    let timeZone: TimeZone
 
     /// How far ahead the page warns of the certificate's expiry (docs/DESIGN.md 7).
     public static let expiryWarning: TimeInterval = 30 * 86400
 
-    public init(board: HomeBoard, devices: any HomeDevices, assets: WebAssets, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+        board: HomeBoard, devices: any HomeDevices, assets: WebAssets, now: @escaping @Sendable () -> Date = { Date() },
+        timeZone: TimeZone = .current
+    ) {
         self.board = board
         self.devices = devices
         self.assets = assets
         self.now = now
+        self.timeZone = timeZone
     }
 
     public func respond(to request: LocalRequest, on eventLoop: any EventLoop) -> EventLoopFuture<LocalResponse> {
@@ -157,7 +164,7 @@ public struct HomeResponder: LocalResponder {
         var expiry = Markup.empty
         var warning = Markup.empty
         if let details {
-            expiry = " Its certificate expires \(Self.day(details.notAfter))."
+            expiry = " Its certificate expires \(Self.day(details.notAfter, in: timeZone))."
             let left = details.notAfter.timeIntervalSince(now)
             if left < Self.expiryWarning {
                 let days = max(0, Int((left / 86400).rounded(.down)))
@@ -208,7 +215,18 @@ public struct HomeResponder: LocalResponder {
             """
     }
 
-    static func day(_ date: Date) -> String { date.formatted(.iso8601.year().month().day()) }
+    /// A day as the admin page writes one, DD/MM/YYYY ("25/12/2026"), in `zone`: written out here, so no locale can
+    /// change it.
+    static func day(_ date: Date, in zone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        func digits(_ n: Int?, _ width: Int) -> String {
+            let s = String(n ?? 0)
+            return String(repeating: "0", count: max(0, width - s.count)) + s
+        }
+        return "\(digits(c.day, 2))/\(digits(c.month, 2))/\(digits(c.year, 4))"
+    }
 
     private func message(_ status: HTTPResponseStatus, title: String, _ body: Markup, _ snapshot: HomeSnapshot?) -> LocalResponse {
         Reply.html(

@@ -26,7 +26,7 @@ enum F {
 
     static let choices = [
         EnrollRequest.Choice(address: wifi, label: "Office Wi-Fi (en0 · Wi-Fi)", ca: ca1),
-        EnrollRequest.Choice(address: ethernet, label: "office-ethernet (en8 · USB 10/100/1000 LAN)", ca: ca1),
+        EnrollRequest.Choice(address: ethernet, label: "Ethernet (en8 · USB 10/100/1000 LAN)", ca: ca1),
         EnrollRequest.Choice(address: lab, label: "Lab Wi-Fi (en0 · Wi-Fi)", ca: ca2),
     ]
 

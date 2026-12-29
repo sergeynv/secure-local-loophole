@@ -1,6 +1,6 @@
 // `loophole serve` (docs/DESIGN.md 2, 5, 11): the daemon, as the LaunchAgent runs it in the user's Aqua session.
 // Adapted from smgw's SMGDaemon/Serve.swift: no socket loop (sockets are scanned only before something opens, or when
-// the page's pop-up asks), no developer mode, no signed state to reload.
+// the page asks), no developer mode, no signed state to reload.
 //
 //   whose install it is, first: any account but the one that installed it exits 0 before it touches anything ─►
 //   the admin page on 127.0.0.1:9171 and [::1]:9171 (first, so a refusal shows on the page; a port another app holds

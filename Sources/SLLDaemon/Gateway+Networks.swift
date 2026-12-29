@@ -9,6 +9,8 @@
 //               certificate, its listeners)
 //   replace  ─► CAPlanner.replace ─► a new CA as above, the covered CAs retired in config.json
 //   remove   ─► CAPlanner.remove (no rule uses it) ─► config.json first, then its key and cas/<n>/
+//   rename   ─► a rule's id, valid, new, not another rule's ─► config.json ─► recompute: the same listeners, the
+//               same CAs and certificates, the interfaces under the new id; one log line
 
 import Foundation
 import SLLAdmin
@@ -234,6 +236,52 @@ extension Gateway {
         endEdit()
         if case .success = result { await recompute() }
         return result
+    }
+
+    /// A rule's new id. Rules are known only by their id: config.json's `rules[].id` is the one place it's kept; the
+    /// CAs' rules, the exposure plan's places, the state's interfaces and the trust verdicts are all worked out from it,
+    /// so they follow at the recompute. What listens where doesn't depend on it, so nothing opens or closes, nothing is
+    /// scanned again, and no CA, certificate, setup or device changes. The last verdicts the log compares with are
+    /// renamed too, so the log has one line for it, not a trust change per interface.
+    public func renameRule(id: String, to newID: String) async -> AdminResult<RuleRenamed> {
+        await beginEdit()
+        let result: AdminResult<RuleRenamed> = {
+            guard case .ready = health, var next = config else { return .failure(notReady()) }
+            guard let i = next.rules.firstIndex(where: { $0.id == id }) else {
+                return .failure(AdminRefusal(404, "no-rule", "there's no network rule \(id)"))
+            }
+            guard Identifier.isValid(newID) else {
+                return .failure(AdminRefusal(
+                    422, "bad-id",
+                    "\(newID.isEmpty ? "an empty id" : String(newID.prefix(40))) can't be a rule's id: it's lowercase letters, "
+                        + "digits and -, at most 32, and starts with a letter or a digit"))
+            }
+            guard newID != id else { return .failure(AdminRefusal(422, "same-id", "\(id) is that rule's id already")) }
+            guard next.rule(id: newID) == nil else {
+                return .failure(AdminRefusal(409, "exists", "there's a network rule \(newID) already"))
+            }
+            next.rules[i].id = newID
+            if let refusal = commit(next, rescan: false) { return .failure(refusal) }
+            renameVerdicts(from: id, to: newID, config: next)
+            env.log.event("rule \(id) renamed \(newID)")
+            let rule = next.rules[i]
+            return .success(RuleRenamed(
+                from: id, rule: rule, ca: next.activeCAs.first { $0.covers(rule.subnet) }?.number,
+                message: "\(id) is \(newID) now: nothing else changes, and no listener closes."))
+        }()
+        endEdit()
+        if case .success = result { await recompute() }
+        return result
+    }
+
+    /// The last verdicts under rule `old`, as they are under `new` now: only where nothing else changed, so a real
+    /// change of trust meanwhile is still logged.
+    private func renameVerdicts(from old: String, to new: String, config: Config) {
+        for (bsd, verdict) in lastVerdicts where verdict.networkID == old {
+            guard let o = observations.first(where: { $0.bsdName == bsd }) else { continue }
+            let now = config.trust(of: o)
+            if now.networkID == new, now.reason == verdict.reason { lastVerdicts[bsd] = now }
+        }
     }
 
     // MARK: Replace and Remove (explicit only)

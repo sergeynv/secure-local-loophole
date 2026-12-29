@@ -6,7 +6,8 @@
 // HTTP/1.1, response parts relayed as they come (so SSE streams), with back-pressure both ways and a write-stall
 // limit. After an upstream 101 for an allowed WebSocket, both pipelines drop HTTP and relay raw bytes.
 //
-// Everything here runs on the client channel's event loop; the upstream channel is opened on the same loop.
+// Everything here runs on the client channel's event loop; the upstream channel is opened on the same loop. Each
+// connect's outcome, connected or not and when, goes to the engine's UpstreamOutcomes, for the admin page's state.
 
 import NIOCore
 import NIOHTTP1
@@ -348,7 +349,8 @@ final class GatewayHandler: ChannelDuplexHandler, RemovableChannelHandler {
         exchange.upstreamHandler = upstreamHandler
         let loop = context.eventLoop
         let bound = NIOLoopBound(upstreamHandler, eventLoop: loop)
-        listener.engine.connector.connect(toPort: port, on: loop, connectTimeout: timeouts.upstreamConnect) { channel in
+        let engine = listener.engine, name = service.name
+        engine.connector.connect(toPort: port, on: loop, connectTimeout: timeouts.upstreamConnect) { channel in
             channel.eventLoop.makeCompletedFuture {
                 let sync = channel.pipeline.syncOperations
                 try sync.addHandler(HTTPRequestEncoder())
@@ -358,6 +360,8 @@ final class GatewayHandler: ChannelDuplexHandler, RemovableChannelHandler {
                 try sync.addHandler(bound.value)
             }
         }.hop(to: loop).assumeIsolated().whenComplete { [weak self] result in
+            // Noted whatever became of the request: the connect itself says whether anybody listens there.
+            engine.upstreams.record(service: name, port: port, connected: (try? result.get()) != nil, at: engine.now())
             self?.upstreamConnected(exchange, result)
         }
     }

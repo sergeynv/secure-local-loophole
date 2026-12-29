@@ -62,7 +62,7 @@ test("Expose: the name from the process, the port fixed, where it answers; one r
   assert.equal(d.sub, "vite · pid 3101");
   assert.equal(d.name, "vite");
   assert.equal(d.websocket, false, "WebSocket off by default");
-  assert.deepEqual(d.targets, ["Office Wi-Fi (en0 · Wi-Fi) 10.20.30.15:5174 free", "office-ethernet (en8 · USB 10/100/1000 LAN) 10.20.40.15:5174 free"]);
+  assert.deepEqual(d.targets, ["Office Wi-Fi (en0 · Wi-Fi) 10.20.30.15:5174 free", "Ethernet (en8 · USB 10/100/1000 LAN) 10.20.40.15:5174 free"]);
   assert.deepEqual([d.refusals, d.warnings], [[], []]);
   assert.equal(p.document.activeElement, p.$("expose-body").querySelector("input[name=name]"), "the name takes the focus");
   const scansBefore = p.urls().filter((u) => u === "/api/v1/sockets").length;
@@ -106,7 +106,7 @@ test("what's in the way: held at an address, held everywhere, a port the daemon 
   const p = await openPage({ sockets });
   await openExpose(p, 5174);
   assert.deepEqual(dialog(p).targets, ["Office Wi-Fi (en0 · Wi-Fi) 10.20.30.15:5174 free",
-    "office-ethernet (en8 · USB 10/100/1000 LAN) 10.20.40.15:5174 held: python3 (pid 77) listens there"]);
+    "Ethernet (en8 · USB 10/100/1000 LAN) 10.20.40.15:5174 held: python3 (pid 77) listens there"]);
   assert.equal(dialog(p).submit.disabled, false, "held at one address: it still opens at the other");
   press(p.window, p.$("expose-dialog"), "Escape");
   await p.quiet();

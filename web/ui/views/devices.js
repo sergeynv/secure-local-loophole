@@ -1,12 +1,14 @@
 // @ts-check
-// Devices (docs/DESIGN.md 6, 7): each device's name, model, enrollment, certificate (a link) and how long it has left,
-// worked out here from its date and this browser's clock, warned of within 30 days; last seen. Remove is one click,
+// Devices (docs/DESIGN.md 6, 7): each device's name (its model in its tooltip), the day it enrolled, its certificate (a
+// link), the day that runs out and how long it has left, worked out here from its date and this browser's clock, warned
+// of within 30 days; when it was last seen, "Today, 07:23" or "Yesterday, 21:10" by the local calendar day, else its day
+// and time. Every date DD/MM/YYYY, every time 24-hour, in this browser's time zone (lib/format.js). Remove is one click,
 // immediate, with no Touch ID and no confirm (docs/DESIGN.md 7); Rename is for the page only. Add a device asks the daemon to start a setup: the setup app on the
 // Mac asks for Touch ID and shows the QR code, which this page never shows, nor the code. Then the setup's progress
 // from the state, with Cancel. Adapted from smgw's web/ui/views/devices.js: no revoke sheet, no setup address picker.
 
 import { $, el, labelNode } from "../lib/dom.js";
-import { clock, day, expiry, grouped, plural, when } from "../lib/format.js";
+import { clock, day, expiry, grouped, plural, seen, when } from "../lib/format.js";
 import { addressLabel } from "../model/iface.js";
 import { closedText, setupOpen, setupSteps } from "../model/devices.js";
 import { ask, control } from "./ask.js";
@@ -21,17 +23,16 @@ export function renderDevices(page) {
   const t = $("devices");
   t.replaceChildren();
   if (s.devices.length) {
-    t.append(el("thead", {}, el("tr", {}, ...["Device", "Model", "Enrolled", "Certificate", "Expires", "Last seen", ""].map((h) => el("th", {}, h)))));
+    t.append(el("thead", {}, el("tr", {}, ...["Device", "Enrolled", "Certificate", "Expires", "Last seen", ""].map((h) => el("th", {}, h)))));
     const body = el("tbody", {});
     for (const d of s.devices) {
       const x = expiry(d.not_after, now);
       body.append(el("tr", { "data-device": d.id },
-        el("td", {}, el("span", { class: "dev-name" }, d.name)),
-        el("td", {}, d.model),
-        el("td", {}, day(d.enrolled)),
+        el("td", {}, el("span", { class: "dev-name", title: d.model }, d.name)),
+        el("td", { class: "nowrap" }, day(d.enrolled)),
         el("td", { class: "fp" }, certLink(page, d.certificate, grouped(d.sha256.slice(0, 16)), "device", d.name + "'s certificate")),
-        el("td", { class: "expiry expiry-" + x.level, title: when(d.not_after) }, day(d.not_after), el("br"), x.text),
-        el("td", {}, d.last_seen ? when(d.last_seen) : el("span", { class: "dim" }, "never")),
+        el("td", { class: "nowrap expiry expiry-" + x.level, title: when(d.not_after) }, day(d.not_after) + ", " + x.text),
+        el("td", { class: "nowrap" }, d.last_seen ? seen(d.last_seen, now) : el("span", { class: "dim" }, "never")),
         el("td", { class: "actions" }, renameDevice(page, d), " ", removeDevice(page, d))));
     }
     t.append(body);
@@ -84,7 +85,7 @@ export function renderSetup(page) {
   box.replaceChildren();
   if (!p) return;
   const on = addressLabel(p.address, s);
-  const where = [el("span", { class: "mono" }, p.address), on ? " " : "", on ? labelNode(on) : ""];
+  const where = [el("span", { class: "value" }, p.address), on ? " " : "", on ? labelNode(on) : ""];
   if (setupOpen(p)) {
     box.append(el("p", { class: "setup-head" }, "A setup is open on ", ...where, ", until " + clock(p.expires) + "."),
       el("ol", { class: "steps" }, ...setupSteps(p).map((x) => el("li", { class: x.done ? "done" : "todo" }, x.text))));

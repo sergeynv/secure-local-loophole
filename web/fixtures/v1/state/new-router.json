@@ -181,6 +181,16 @@
         "state" : "off"
       },
       "websocket" : false
+    },
+    {
+      "enabled" : false,
+      "id" : "storybook",
+      "name" : "Storybook",
+      "port" : 16006,
+      "state" : {
+        "state" : "off"
+      },
+      "websocket" : false
     }
   ],
   "version" : "0.1.0"

@@ -15,8 +15,9 @@ extension Gateway {
         }
     }
 
-    /// Validates and writes `next`, and makes it the config in force. Whatever would open is scanned again.
-    func commit(_ next: Config) -> AdminRefusal? {
+    /// Validates and writes `next`, and makes it the config in force. Whatever would open is scanned again, unless
+    /// `rescan` is false: a change that can't change what listens where (a rule's new id) keeps what the scans found.
+    func commit(_ next: Config, rescan: Bool = true) -> AdminRefusal? {
         let issues = next.validationIssues()
         guard issues.isEmpty else {
             return AdminRefusal(422, "invalid", "that would make config.json invalid", issues: issues.map(\.description))
@@ -27,8 +28,10 @@ extension Gateway {
             return AdminRefusal(500, "not-written", "config.json can't be written: \(error)")
         }
         config = next
-        scannedFree = []
-        conflicts = [:]
+        if rescan {
+            scannedFree = []
+            conflicts = [:]
+        }
         return nil
     }
 
@@ -94,6 +97,7 @@ extension Gateway {
             }
             let removed = next.services.remove(at: i)
             if let refusal = commit(next) { return .failure(refusal) }
+            engine.upstreams.forget(id)
             env.log.event("service \(id) removed")
             return .success(removed)
         }()
@@ -151,7 +155,10 @@ extension Gateway {
     /// Scans the listening sockets now, for the page's pop-up: a thread of its own, with a deadline.
     public nonisolated func sockets() async -> AdminResult<SocketTable> {
         do {
-            return .success(try await env.scanSockets())
+            let table = try await env.scanSockets()
+            let now = env.now()
+            socketsServed.withLockedValue { $0 = now }
+            return .success(table)
         } catch {
             return .failure(AdminRefusal(503, "no-sockets", "the listening sockets can't be read: \(error)"))
         }

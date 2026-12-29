@@ -34,7 +34,8 @@ test("every fixture is valid against its definition", () => {
   // Each state fixture the page's tests render is there.
   const states = all.filter((f) => f.definition === "State").map((f) => f.path).sort();
   assert.deepEqual(states, ["state/away.json", "state/desk.json", "state/first-install.json", "state/new-router.json",
-    "state/refused.json", "state/setup-open.json", "state/setup-redeemed.json", "state/starting.json", "state/troubles.json"]);
+    "state/refused.json", "state/replaced.json", "state/setup-open.json", "state/setup-redeemed.json", "state/starting.json",
+    "state/troubles.json"]);
 });
 
 test("every schema property is seen in a fixture, or listed as uncovered with a reason", () => {
@@ -71,10 +72,11 @@ test("the page speaks the API routes.json serves: every call of its client is a 
   const id = "4f1c2a9be07d43a18c5e6b2d90a7f3c1", cert = "ca-" + "b8d2".repeat(16);
   await api.state(null); await api.state("\"run-1\""); await api.log(200); await api.sockets(); await api.proposal(null);
   await api.proposal(["en0", "en8"]); await api.certificate(cert);
-  await api.trust(["en0"], ["10.20.30.0/23"]); await api.removeRule("office-wifi"); await api.replaceCAs(["10.20.30.0/23"]);
+  await api.trust(["en0"], ["10.20.30.0/23"]); await api.removeRule("office-wifi"); await api.renameRule("office-wifi", "floor-3-wifi");
+  await api.replaceCAs(["10.20.30.0/23"]);
   await api.removeCA(2); await api.addService({ name: "Dashboard", port: 5173 }); await api.changeService("notes", { enabled: false });
   await api.removeService("notes"); await api.setup(); await api.cancelSetup(); await api.removeDevice(id); await api.renameDevice(id, "Kitchen iPad");
-  assert.equal(sent.length, 18);
+  assert.equal(sent.length, 19);
   for (const r of sent) assert.deepEqual(contractProblems(r), [], r.method + " " + r.url);
   assert.ok(routeOf("GET", pemURL(cert)), "the PEM download is a route");
   assert.equal(certificateURL(cert), "/api/v1/certificates/" + cert);

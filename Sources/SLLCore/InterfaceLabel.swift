@@ -1,9 +1,9 @@
 // How SLL names an interface in the words it writes (the log, `loophole status`): `<title> (<BSD name> · <name>)`, the
-// plain text of the 9171 page's label, by the page's own rule. The title is the Wi-Fi's SSID, else the trusted network
-// the interface is on, else a word for what it is; the name is what macOS calls it (a hardware port's name), left out
-// when there's none or it repeats the title. The page draws a badge before it; the text has none:
-// "Home Wi-Fi (en0 · Wi-Fi)", "home-ethernet (en8 · USB 10/100/1000 LAN)", "loopback (lo0)". Adapted from smgw's
-// SMGCore/InterfaceLabel.swift, without VPNs.
+// plain text of the 9171 page's label, by the page's own rule. The title is the Wi-Fi's SSID, else a word for what it
+// is, trusted or not (the page names the rule beside it, and the trust line says it); the name is what macOS calls it
+// (a hardware port's name), left out when there's none or it repeats the title. The page draws a badge before it; the
+// text has none: "Home Wi-Fi (en0 · Wi-Fi)", "Ethernet (en8 · USB 10/100/1000 LAN)", "loopback (lo0)". Adapted from
+// smgw's SMGCore/InterfaceLabel.swift, without VPNs.
 //
 // One rule in two languages: SLLCoreTests' InterfaceLabelTests holds its cases until the web side (docs/PLAN.md step
 // 8) shares them as a fixture both sides check.
@@ -57,7 +57,7 @@ public struct InterfaceFacts: Equatable, Sendable {
 }
 
 public enum InterfaceLabel {
-    /// What an interface is, as the label's title says when no network names it (model/iface.js's KINDS).
+    /// What an interface is, as the label's title says when no SSID names it (model/iface.js's KINDS).
     public static let words: [String: String] = [
         "wifi": "Wi-Fi", "ethernet": "Ethernet", "loopback": "loopback", "device": "device link",
         "tunnel": "tunnel", "awdl": "AWDL", "llw": "low-latency WLAN", "bridge": "bridge", "other": "other",
@@ -108,11 +108,10 @@ public enum InterfaceLabel {
         return false
     }
 
-    /// The title: the Wi-Fi's SSID, trusted or not; else the trusted network it's on; else what it is, and for one of
-    /// no known kind, that it has no IPv4 address when it has none.
+    /// The title: the Wi-Fi's SSID, trusted or not; else what it is, trusted or not, and for one of no known kind, that
+    /// it has no IPv4 address when it has none.
     public static func title(_ f: InterfaceFacts, kind: String) -> String {
         if let ssid = f.ssid, !ssid.isEmpty { return ssid }
-        if let network = f.network, !network.isEmpty { return network }
         if kind == "other" && (f.address ?? "").isEmpty { return "no IPv4 address" }
         return words[kind] ?? kind
     }

@@ -31,6 +31,11 @@ export type Attribute = {
   value: string;
 };
 
+export type Backend = {
+  connect: "ok" | "failed";
+  at: Date;
+};
+
 export type CA = {
   number: number;
   name?: string;
@@ -272,6 +277,10 @@ export type Reach = {
   unknown: number;
 };
 
+export type RenameRequest = {
+  id: Identifier;
+};
+
 export type ReplaceRequest = {
   subnets: Array<Subnet>;
 };
@@ -305,6 +314,7 @@ export type Service = {
   enabled: boolean;
   websocket: boolean;
   state: ServiceStatus;
+  backend?: Backend;
 };
 
 export type ServiceRecord = {

@@ -2,7 +2,8 @@
 // Expose (docs/DESIGN.md 5, 8): an app on 127.0.0.1, from its line in the sockets pop-up, made a service. A modal
 // dialog over the pop-up: its name (from the process's, to change), its port (the app's own, fixed), its WebSocket
 // switch, where it will answer (each trusted address, from the scan's `exposure`) and what's in the way there, then one
-// request, POST /api/v1/services {name, port, websocket?}: on at once, its id made by the daemon. Adapted from smgw's
+// request, POST /api/v1/services {name, port, websocket?}: on at once, its id made by the daemon; then a fresh scan for
+// the pop-up and one for the Services' Process column. Adapted from smgw's
 // web/ui/views/expose-dialog.js: no id, listen port, cells, options or staging, and no Touch ID.
 
 import { $, el, labelNode } from "../lib/dom.js";
@@ -10,6 +11,7 @@ import { interfaceLabel, bsdLabel } from "../model/iface.js";
 import { exposeCheck, nameProblem, NAME_MAX, suggestName } from "../model/expose.js";
 import { ask } from "./ask.js";
 import { closeDialog, mountDialog, openDialog } from "./dialogs.js";
+import { scanProcesses } from "./processes.js";
 import { scanNow } from "./sockets-dialog.js";
 
 /** @typedef {import("../lib/store.js").Page} Page */
@@ -44,7 +46,7 @@ export function openExpose(page, p, opener) {
 
   const targets = check.targets.map(({ target, held }) => {
     const l = target.interface ? interfaceLabel(target.interface) : bsdLabel(target.bsd, state);
-    return el("li", { class: "expose-target" }, labelNode(l), " ", el("span", { class: "mono" }, target.address + ":" + port), " ",
+    return el("li", { class: "expose-target" }, labelNode(l), " ", el("span", { class: "value" }, target.address + ":" + port), " ",
       held ? el("span", { class: "avail avail-no" }, "held: " + held + " listens there")
         : el("span", { class: "avail avail-free" }, "free"));
   });
@@ -60,7 +62,7 @@ export function openExpose(page, p, opener) {
     el("p", { class: "expose-warning" }, "This app may have no login of its own. Exposed, every enrolled device can use it "
       + "as fully as you can on this Mac. Expose only tools you trust: browsers share cookies between ports on one address."),
     el("p", { class: "expose-fields row" }, el("label", {}, "Name ", name)),
-    el("p", {}, "Port ", el("b", { class: "mono" }, String(port)), el("span", { class: "dim" },
+    el("p", {}, "Port ", el("b", { class: "value" }, String(port)), el("span", { class: "dim" },
       ": the app's own. Devices open https://<address>:" + port + "/, forwarded to 127.0.0.1:" + port + ".")),
     el("p", {}, el("label", {}, ws, " Allow WebSocket upgrades, from the service's own pages only")),
     where,
@@ -85,6 +87,7 @@ export function openExpose(page, p, opener) {
       closeDialog(page, "expose-dialog");
       page.say(words);
       scanNow(page);
+      scanProcesses(page);
     }
   });
   $("expose-body").replaceChildren(form);

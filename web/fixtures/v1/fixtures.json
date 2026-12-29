@@ -11,6 +11,7 @@
     "requests/change-service": "ChangeServiceRequest",
     "requests/empty": "EmptyRequest",
     "requests/name": "NameRequest",
+    "requests/rename": "RenameRequest",
     "requests/replace": "ReplaceRequest",
     "requests/setup": "SetupRequest",
     "requests/trust": "TrustRequest",

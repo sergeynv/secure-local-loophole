@@ -32,11 +32,11 @@ final class SocketsViewTests: XCTestCase {
         XCTAssertEqual(mdns?["count"] as? Int, 2, "identical lines folded")
         XCTAssertEqual(wildcard.first { $0["port"] as? Int == 22 }?["process"] as? String, "launchd (on demand)")
         let lo = sockets(group(v, "if:lo0"))
-        XCTAssertEqual(lo.count, 7)
+        XCTAssertEqual(lo.count, 6)
         let total = groups(v).reduce(0) { $0 + ($1["count"] as? Int ?? 0) }
-        // The table's 17 lines, one of them twice; and the listeners the reading didn't show yet, made up from the state.
+        // The table's 16 lines, one of them twice; and the listeners the reading didn't show yet, made up from the state.
         let ownListeners = Samples.desk.listeners.filter { $0.status == .open }.count
-        XCTAssertEqual(total, 17 + ownListeners - 3)
+        XCTAssertEqual(total, 16 + ownListeners - 3)
     }
 
     func testSLLsOwnAreKnownFromTheState() {
@@ -63,8 +63,9 @@ final class SocketsViewTests: XCTestCase {
         XCTAssertEqual(offer(4280)?["action"] as? String, "edit")
         XCTAssertEqual(offer(5180)?["action"] as? String, "add", "an app no service forwards to")
         XCTAssertEqual(lo.first { $0["port"] as? Int == 4280 }?["upstream_of"] as? String, "Notes")
-        XCTAssertEqual(offer(6006)?["action"] as? String, "none")
-        XCTAssertTrue((offer(6006)?["reason"] as? String)?.contains("127.0.0.1 only") == true)
+        XCTAssertNil(offer(4290), "Build Logs' app isn't running: nothing on 4290")
+        XCTAssertEqual(offer(16006)?["action"] as? String, "none", "Storybook's app listens on ::1 alone")
+        XCTAssertTrue((offer(16006)?["reason"] as? String)?.contains("127.0.0.1 only") == true)
         XCTAssertNil(offer(9171), "this page's own")
         var state = Samples.desk
         state.services.removeAll { $0.service.id == "dashboard" }
@@ -96,7 +97,7 @@ final class SocketsViewTests: XCTestCase {
         XCTAssertEqual(wildcards.map { $0["port"] as? Int }, [22, 3000, 5000])
         XCTAssertEqual(wildcards.first { $0["port"] as? Int == 5000 }?["by"] as? String, "ControlCenter")
         let claimed = try XCTUnwrap(exposure["claimed"] as? [[String: Any]])
-        XCTAssertEqual(claimed.map { $0["port"] as? Int }, [8443, 4280, 4290, 5173])
+        XCTAssertEqual(claimed.map { $0["port"] as? Int }, [8443, 4280, 4290, 5173, 16006])
         XCTAssertEqual(exposure["port_range"] as? [Int], [1024, 65535])
         XCTAssertEqual(exposure["reserved"] as? [Int], [9171, 8443])
     }

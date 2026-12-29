@@ -72,7 +72,7 @@ final class SetupSessionTests: XCTestCase {
         let snap = s.snapshot(at: F.start)
         XCTAssertEqual(snap.qrPayload, payload)
         XCTAssertEqual(snap.choices.map(\.title), [
-            "10.20.30.15 · Office Wi-Fi (en0 · Wi-Fi)", "10.20.40.15 · office-ethernet (en8 · USB 10/100/1000 LAN)",
+            "10.20.30.15 · Office Wi-Fi (en0 · Wi-Fi)", "10.20.40.15 · Ethernet (en8 · USB 10/100/1000 LAN)",
             "10.20.60.9 · Lab Wi-Fi (en0 · Wi-Fi)",
         ])
         XCTAssertEqual(snap.ca.name, "Example MacBook Pro, SLL CA 1")

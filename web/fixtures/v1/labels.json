@@ -77,7 +77,7 @@
       "text": "Wi-Fi (en0)"
     },
     {
-      "case": "trusted Ethernet: the network that trusts it",
+      "case": "trusted Ethernet: the word, as untrusted; the rule's label beside it names the network",
       "interface": {
         "address": "192.168.2.20",
         "bsd": "en8",
@@ -90,7 +90,23 @@
         "trusted": true
       },
       "kind": "ethernet",
-      "text": "home-ethernet (en8 · USB 10/100/1000 LAN)"
+      "text": "Ethernet (en8 · USB 10/100/1000 LAN)"
+    },
+    {
+      "case": "trusted Ethernet on a port macOS calls Ethernet: the name left out, since it repeats the word",
+      "interface": {
+        "address": "192.168.2.21",
+        "bsd": "en9",
+        "kind": "ethernet",
+        "label": "Ethernet",
+        "name": "Ethernet",
+        "network": "home-ethernet",
+        "reason": "on Ethernet (router 192.168.2.1)",
+        "subnet": "192.168.2.0/24",
+        "trusted": true
+      },
+      "kind": "ethernet",
+      "text": "Ethernet (en9)"
     },
     {
       "case": "untrusted Ethernet: the word",

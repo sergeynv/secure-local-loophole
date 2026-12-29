@@ -30,7 +30,9 @@ public final class GatewayEngine: Sendable {
     public let log: any ProxyLogSink
     public let timeouts: ProxyTimeouts
     public let limits: ProxyLimits
-    /// The clock certificate validity is checked against.
+    /// Each service's last connect to its upstream, as its requests found it: for the admin page's state.
+    public let upstreams: UpstreamOutcomes
+    /// The clock certificate validity is checked against, and an upstream connect's time noted by.
     let now: @Sendable () -> Date
 
     public init(
@@ -40,6 +42,7 @@ public final class GatewayEngine: Sendable {
         log: any ProxyLogSink = DiscardingLogSink(),
         timeouts: ProxyTimeouts = ProxyTimeouts(),
         limits: ProxyLimits = ProxyLimits(),
+        upstreams: UpstreamOutcomes = UpstreamOutcomes(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.authorizer = authorizer
@@ -48,6 +51,7 @@ public final class GatewayEngine: Sendable {
         self.log = log
         self.timeouts = timeouts
         self.limits = limits
+        self.upstreams = upstreams
         self.now = now
     }
 

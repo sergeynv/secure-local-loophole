@@ -49,7 +49,7 @@ function block(title, ...content) {
 
 /** @param {string} name @param {string} oid */
 function withOID(name, oid) {
-  return name === oid ? el("span", { class: "mono" }, oid) : el("span", {}, name + " ", el("span", { class: "dim mono oid" }, oid));
+  return name === oid ? el("span", { class: "value" }, oid) : el("span", {}, name + " ", el("span", { class: "dim value oid" }, oid));
 }
 
 /** @param {any[][]} rdns */
@@ -68,7 +68,7 @@ const NAME_TYPE = { dns: "DNS name", ip: "IP address", "ip-range": "IP range", e
 function nameList(names) {
   if (!names.length) return el("span", { class: "dim" }, "none");
   return el("ul", { class: "plain names" }, ...names.map((n) =>
-    el("li", {}, el("span", { class: "dim" }, (NAME_TYPE[n.type] || n.type) + " "), el("span", { class: "mono" }, n.value))));
+    el("li", {}, el("span", { class: "dim" }, (NAME_TYPE[n.type] || n.type) + " "), el("span", { class: "value" }, n.value))));
 }
 
 /** An extension's value, as rows. @param {any} v @returns {[string, any, string?][]} */
@@ -82,26 +82,26 @@ function extensionRows(v) {
     case "extended-key-usage":
       return v.usages.map((/** @type {any} */ u, /** @type {number} */ i) => ["Purpose" + (v.usages.length > 1 ? " " + (i + 1) : ""), withOID(u.name, u.oid)]);
     case "subject-alternative-names":
-      return v.names.map((/** @type {any} */ n) => [NAME_TYPE[n.type] || n.type, n.value, "mono"]);
+      return v.names.map((/** @type {any} */ n) => [NAME_TYPE[n.type] || n.type, n.value, "value"]);
     case "name-constraints":
       return [["Permitted", nameList(v.permitted)], ["Excluded", nameList(v.excluded)]];
     case "key-identifier":
-      return [["Key ID", pairs(v.key_identifier), "mono"]];
+      return [["Key ID", pairs(v.key_identifier), "value"]];
     case "authority-key-identifier":
-      return /** @type {[string, any, string?][]} */ (v.key_identifier ? [["Key ID", pairs(v.key_identifier), "mono"]] : [])
+      return /** @type {[string, any, string?][]} */ (v.key_identifier ? [["Key ID", pairs(v.key_identifier), "value"]] : [])
         .concat(v.issuer ? [["Issuer", nameList(v.issuer)]] : [])
-        .concat(v.serial ? [["Serial", pairs(v.serial), "mono"]] : []);
+        .concat(v.serial ? [["Serial", pairs(v.serial), "value"]] : []);
     case "malformed":
-      return [["Can't be read", v.reason], ["Data", pairs(v.hex), "mono"]];
+      return [["Can't be read", v.reason], ["Data", pairs(v.hex), "value"]];
     default:
-      return [["Data", pairs(v.hex), "mono"]];
+      return [["Data", pairs(v.hex), "value"]];
   }
 }
 
 /** @param {any} x */
 function extensionBlock(x) {
   return el("div", { class: "cert-ext" },
-    el("h4", {}, x.name, x.critical ? el("span", { class: "critical" }, "critical") : null, el("span", { class: "dim mono oid" }, x.oid)),
+    el("h4", {}, x.name, x.critical ? el("span", { class: "critical" }, "critical") : null, el("span", { class: "dim value oid" }, x.oid)),
     kv(extensionRows(x.value)));
 }
 
@@ -156,17 +156,17 @@ function showCertificate(d) {
   body.append(
     block("Subject", nameRows(c.subject)),
     block("Issuer", nameRows(c.issuer)),
-    block("Certificate", kv([["Version", String(c.version)], ["Serial number", pairs(c.serial), "mono"],
+    block("Certificate", kv([["Version", String(c.version)], ["Serial number", pairs(c.serial), "value"],
       ["Signature algorithm", withOID(c.signature_algorithm.name, c.signature_algorithm.oid)]])),
     block("Validity", kv([["Not valid before", when(c.validity.not_before)],
       ["Not valid after", when(c.validity.not_after) + " (" + untilText(c) + ")"]])),
     block("Public key", kv(/** @type {[string, any, string?][]} */ ([["Algorithm", withOID(key.algorithm.name, key.algorithm.oid)]])
       .concat(key.curve ? [["Curve", withOID(key.curve.name, key.curve.oid)]] : [])
       .concat(key.key_size ? [["Key size", key.key_size + " bits"]] : [])
-      .concat([["SPKI SHA-256", pairs(key.spki_sha256), "mono"], ["Public key", pairs(key.bytes), "mono"]]))),
+      .concat([["SPKI SHA-256", pairs(key.spki_sha256), "value"], ["Public key", pairs(key.bytes), "value"]]))),
     block("Extensions", ...(c.extensions.length ? c.extensions.map(extensionBlock) : [el("p", { class: "dim" }, "none")])),
-    block("Signature", kv([["Algorithm", withOID(c.signature_algorithm.name, c.signature_algorithm.oid)], ["Signature", pairs(c.signature), "mono"]])),
-    block("Fingerprints", kv([["SHA-256", pairs(c.fingerprints.sha256), "mono"], ["SHA-1", pairs(c.fingerprints.sha1), "mono"]])));
+    block("Signature", kv([["Algorithm", withOID(c.signature_algorithm.name, c.signature_algorithm.oid)], ["Signature", pairs(c.signature), "value"]])),
+    block("Fingerprints", kv([["SHA-256", pairs(c.fingerprints.sha256), "value"], ["SHA-1", pairs(c.fingerprints.sha1), "value"]])));
   const copied = el("span", { class: "dim", role: "status", "aria-live": "polite" });
   const copy = el("button", { type: "button", class: "cert-copy" }, "Copy");
   copy.addEventListener("click", () => copyPEM(c.pem + "\n", copied));

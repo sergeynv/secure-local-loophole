@@ -112,7 +112,7 @@ function draw(page) {
 /** One candidate: a tick-box with its label, subnet and rule, and its warning; or, when it can't be trusted, why.
  * @param {Page} page @param {any} c @param {number} j */
 function candidate(page, c, j) {
-  const facts = [el("span", { class: "iface-title" }, c.label), " ", el("span", { class: "mono dim" }, c.subnet)];
+  const facts = [el("span", { class: "iface-title" }, c.label), " ", el("span", { class: "value dim" }, c.subnet)];
   const extra = [
     c.rule ? el("span", { class: "dim cand-rule" }, ruleWhat(c.rule) + ", as " + c.rule.id) : null,
     c.warning ? el("span", { class: "warn cand-warning" }, c.warning) : null,

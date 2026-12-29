@@ -1,0 +1,11 @@
+{
+  "message" : "office-wifi is floor-3-wifi now: nothing else changes, and no listener closes.",
+  "rule" : {
+    "ca" : 1,
+    "id" : "floor-3-wifi",
+    "kind" : "wifi",
+    "security" : "8021X",
+    "ssid" : "Office Wi-Fi",
+    "subnet" : "10.20.30.0/23"
+  }
+}

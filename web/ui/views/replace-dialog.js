@@ -44,7 +44,7 @@ export function openReplace(page, preset = []) {
     const box = el("input", { type: "checkbox", "data-subnet": o.subnet });
     box.checked = ticked.has(o.subnet);
     box.addEventListener("change", () => { if (box.checked) ticked.add(o.subnet); else ticked.delete(o.subnet); update(); });
-    return el("label", { class: "replace-option" }, box, " ", el("span", { class: "mono" }, o.subnet), " ",
+    return el("label", { class: "replace-option" }, box, " ", el("span", { class: "value" }, o.subnet), " ",
       el("span", { class: "dim" }, "from " + list(o.from)));
   });
   const cancel = el("button", { type: "button" }, "Cancel");

@@ -1,4 +1,8 @@
 /* The admin page's one stylesheet (docs/DESIGN.md 8), light and dark. No inline style anywhere: the CSP allows none.
+   One font family, the page's: no monospace anywhere. What a code font used to set apart (addresses, subnets, ports,
+   ids, fingerprints, the certificate pop-up's values, the sockets' values, the log) is italic instead, its digits all
+   one width (tabular-nums), so fingerprint groups and addresses line up without a second font. The Services table's
+   ports are upright, their digits one width all the same.
    Adapted from smgw's web/ui/ui.css: no grid or staging; the sockets tree in a pop-up; the dialogs share one frame;
    networks, CAs, devices and the setup's steps. */
 :root {
@@ -9,6 +13,7 @@
   --own-bg: #e3edff; --own-fg: #0050a8; --wild: #a15c00; --pin: #6f42c1;
   --guide: #c7c7cc; --hover: rgba(0, 0, 0, 0.045);
   --ok-bg: #e3f5e8; --wait-bg: #fff4d6; --err-bg: #fde8e6; --ca-bg: #efe8ff; --ca-fg: #5b3ab0; --on-accent: #fff;
+  --danger-fill: #b42318; --on-danger: #fff;
 }
 @media (prefers-color-scheme: dark) {
   :root { --fg: #f5f5f7; --bg: #161617; --dim: #a1a1a6; --line: #424245; --card: #1d1d1f;
@@ -16,7 +21,8 @@
           --trusted-bg: #1c3a25; --trusted-badge: #30d158;
           --own-bg: #15335a; --own-fg: #9ccaff; --wild: #f5b553; --pin: #c6a9ff;
           --guide: #545458; --hover: rgba(255, 255, 255, 0.06);
-          --ok-bg: #1c3a25; --wait-bg: #3d3112; --err-bg: #44201c; --ca-bg: #2e2450; --ca-fg: #c6a9ff; --on-accent: #000; }
+          --ok-bg: #1c3a25; --wait-bg: #3d3112; --err-bg: #44201c; --ca-bg: #2e2450; --ca-fg: #c6a9ff; --on-accent: #000;
+          --danger-fill: #d93b2f; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -32,12 +38,15 @@ section { background: var(--card); border: 1px solid var(--line); border-radius:
 .ok { color: var(--ok); }
 .warn { color: var(--wait); }
 .no { color: var(--err); }
-.mono, pre, td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.value, pre { font-style: italic; font-variant-numeric: tabular-nums; }
 table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+/* Every cell of every table centred vertically, a cell of several lines (a rule's Network) as one block, still to the
+   left. */
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: middle;
+         font-variant-numeric: tabular-nums; }
 th { font-weight: 600; color: var(--dim); font-size: 12px; }
 td.actions { text-align: right; white-space: nowrap; }
-td.mono, td.nowrap { white-space: nowrap; }
+td.value, td.nowrap { white-space: nowrap; }
 input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; vertical-align: -2px; }
 .scroll { overflow-x: auto; }
 .banner { border-radius: 8px; padding: 10px 12px; margin: 10px 0; border: 1px solid var(--wait); color: var(--wait); }
@@ -56,6 +65,24 @@ button { padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); b
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button.danger { color: var(--err); border-color: var(--err); }
 button.danger-fill { background: var(--err); border-color: var(--err); color: var(--on-accent); }
+/* Rename and Remove, in the Services' rows and the rules' (lib/dom.js's iconButton): square, the height of a text
+   button, an icon and no text, a small gap between them. Rename white (the dark theme's button surface) with the blue
+   outline and icon; Remove red with a white icon in both themes: the page's red in the light theme, where white on it
+   reads at 6.6:1, a deeper one than the dark theme's (white on #ff6b5e is 2.8:1) at 4.6:1. The icons 18px, stroked as
+   Scan again's arrow is, about 1.3px; hover and press darken; focus and disabled as every button's. */
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0;
+              vertical-align: middle; }
+button.icon + button.icon { margin-left: 6px; }
+.button-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round;
+               stroke-linejoin: round; }
+button.icon.rename { background: var(--card); border-color: var(--accent); color: var(--accent); }
+button.icon.rename:hover:not(:disabled) { background: var(--own-bg); }
+button.icon.rename:active:not(:disabled) { background: var(--own-bg); border-color: var(--own-fg); color: var(--own-fg); }
+button.icon.remove { background: var(--danger-fill); border-color: var(--danger-fill); color: var(--on-danger); }
+button.icon.remove:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-fill) 86%, #000);
+                                          border-color: color-mix(in srgb, var(--danger-fill) 86%, #000); }
+button.icon.remove:active:not(:disabled) { background: color-mix(in srgb, var(--danger-fill) 72%, #000);
+                                           border-color: color-mix(in srgb, var(--danger-fill) 72%, #000); }
 button:disabled { opacity: 0.5; cursor: default; }
 button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ul.plain { list-style: none; padding: 0; margin: 4px 0; }
@@ -66,16 +93,61 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
 legend { font-weight: 600; }
 details summary { cursor: pointer; font-weight: 600; }
 
-/* Services: each on or off, its state; the listeners held or failed beneath it. */
+/* Services: each on or off, its state a coloured dot and a word or two; the listeners held or failed beneath it; the
+   home page's row last. Every head and every cell of a row on one line, the name, the state, the ports and the
+   buttons too; but the lines that span the table (no service yet, a listener's issue) wrap. When the table doesn't fit
+   its card, the command alone gives way: its cell takes what the others leave (width 100%, max-width 0), and ends in
+   an ellipsis, its whole name in the tooltip, down to a few characters; past that, the table scrolls sideways in its
+   card. Service, On and WS as narrow as what's in them; the switches centred under their heads. The ports, "localhost
+   → SLL", in three narrow columns so that every row's "→" and the head's land in one place: the left one
+   right-aligned, the arrow centred, the right one left-aligned, with little room either side of the arrow; upright,
+   in the page's font, their digits one width; the arrows all one size and dim, the head's too. Process the same way
+   about its "•" (or "-" when nothing listens): "pid:" upright as the rules' keys are, the pid and the command italic;
+   its head, "Process", centred on the "•" in a box of no width (so it neither widens that column nor moves the "•"),
+   Scan again just to its right, out of the centring, and room in the pid's head cell for the word's left half while
+   no pid shows. A state's dot and word share its colour: live green and no backend amber, both bold; waiting and off
+   grey. Then Live at, each column as wide as it needs but the last, as the interfaces'. */
+table.services th, table.services td { white-space: nowrap; }
+table.services td.note, table.services tr.issues-row td { white-space: normal; }
 .svc-name, .dev-name, .rule-name { font-weight: 600; }
-.state-live { color: var(--ok); }
-.state-waiting { color: var(--wait); }
+th.tight, td.tight { width: 1%; white-space: nowrap; }
+th.switch, td.switch { text-align: center; }
+th.port-l, td.port-l, th.port-arrow, td.port-arrow, th.port-r, td.port-r { width: 1%; white-space: nowrap;
+  font-style: normal; font-variant-numeric: tabular-nums; }
+th.port-l, td.port-l { text-align: right; padding-right: 4px; }
+th.port-arrow, td.port-arrow { text-align: center; padding-left: 0; padding-right: 0; }
+th.port-r, td.port-r { text-align: left; padding-left: 4px; }
+th.port-arrow, td.port-arrow { font-size: 14px; font-weight: 400; color: var(--dim); }
+td.proc-l, td.proc-sep, th.proc-sep, td.proc-r { white-space: nowrap; }
+td.proc-l { width: 1%; text-align: right; padding-right: 4px; }
+td.proc-sep, th.proc-sep { width: 1%; text-align: center; padding-left: 0; padding-right: 0; }
+td.proc-r { width: 100%; max-width: 0; min-width: calc(6ch + 12px); text-align: left; padding-left: 4px; overflow: hidden;
+            text-overflow: ellipsis; }
+.proc-pid, .proc-cmd { font-style: italic; font-variant-numeric: tabular-nums; }
+.proc-none { color: var(--dim); }
+th.proc-head .proc-anchor { display: inline-flex; justify-content: center; width: 0; }
+th.proc-head .proc-label { flex: none; position: relative; }
+thead td.proc-l::before { content: ""; display: inline-block; width: 2.5em; }
+button.again { padding: 0 3px; margin-left: 4px; border: 0; border-radius: 4px; background: none; color: var(--dim);
+               line-height: 0; vertical-align: -3px; }
+th.proc-head button.again { position: absolute; left: 100%; top: calc(50% - 6px); }
+button.again:hover:not(:disabled) { color: var(--accent); }
+.again-arrow { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round;
+               stroke-linejoin: round; }
+.state .dot { font-size: 0.7em; vertical-align: 0.12em; margin-right: 0.4em; }
+.state-live { color: var(--ok); font-weight: 600; }
+.state-nobackend { color: var(--wait); font-weight: 600; }
+.state-waiting { color: var(--dim); }
 .state-off { color: var(--dim); }
+/* Text for a screen reader only: what a decorative mark stands for. */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%);
+           white-space: nowrap; border: 0; }
+table.live-at th:not(:last-child), table.live-at td:not(:last-child) { width: 1%; white-space: nowrap; padding-right: 28px; }
+.cert-and-ca { white-space: nowrap; }
 tr.issues-row td { border-bottom: 1px solid var(--line); padding-top: 0; padding-left: 24px; }
 ul.issues { margin: 0; }
 .issue-held .issue-what { color: var(--wait); font-weight: 600; }
 .issue-failed .issue-what { color: var(--err); font-weight: 600; }
-.home { margin-top: 8px; }
 tr.flash > td { animation: flash 1.6s ease-out; }
 @keyframes flash { from { background: var(--wait-bg); } to { background: transparent; } }
 
@@ -84,8 +156,25 @@ tr.flash > td { animation: flash 1.6s ease-out; }
 table.ifaces { margin: 4px 0 12px; }
 table.ifaces th:not(:last-child), table.ifaces td:not(:last-child) { width: 1%; white-space: nowrap; padding-right: 28px; }
 tr.iface-row.trusted > td { background: var(--trusted-bg); }
+/* The rules: a rule's label, on one line, wherever it is: the seal when an interface passes it now, else the seal's
+   outline, dim, in the seal's 14px box, then its id, bold; the Network as YAML would write it, its subnet first, nested
+   definition lists with a field a line (one too long for the column goes on indented) and a group's fields indented
+   beneath it, the title bold, the keys regular, the values italic. The Services' Process column labels its pid as
+   these keys are ("pid:"). */
+.rule-label { white-space: nowrap; }
+.rule-badge { display: inline-block; width: 14px; height: 14px; margin-right: 0.45em; vertical-align: -2px; }
+.idle-seal { display: block; width: 14px; height: 14px; }
+.idle-seal .seal { fill: none; stroke: var(--dim); stroke-width: 1.6; opacity: 0.7; }
+dl.rule-net, dl.rule-map { margin: 0; }
+dl.rule-map { padding-left: 1.25em; }
+.rule-field { padding-left: 1em; text-indent: -1em; }
+.rule-field > dt, .rule-field > dd, .rule-group > dt { display: inline; margin: 0; }
+.rule-group > dd { display: block; margin: 0; }
+.rule-title { font-weight: 600; }
+.rule-key, .proc-key { font-weight: 400; }
+.rule-value { font-style: italic; font-variant-numeric: tabular-nums; }
 
-/* CAs: one card each; a retired one dim, one with a problem outlined in red. */
+/* CAs: one card each, its server certificates beneath it; a retired one dim, one with a problem outlined in red. */
 .ca { border: 1px solid var(--line); border-radius: 8px; padding: 2px 12px 4px; margin: 8px 0; }
 .ca h3 { margin: 8px 0 6px; }
 .ca .ca-name { font-weight: 400; }
@@ -94,11 +183,20 @@ tr.iface-row.trusted > td { background: var(--trusted-bg); }
 .ca p { margin: 6px 0; }
 .retired-badge { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 7px;
                  border-radius: 9px; background: var(--wait-bg); color: var(--wait); }
-.fp { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; word-spacing: 0.1em; }
+.fp { font-style: italic; font-variant-numeric: tabular-nums; line-height: 1.6; word-spacing: 0.1em; }
 /* A fingerprint's groups: an underline would run through the spaces between them, like underscores. */
 .fp a.cert-link { text-decoration: none; }
 .fp a.cert-link:hover { text-decoration: underline; }
-ul.addresses { margin: 2px 0 0; }
+/* A CA's server certificates, a tree beneath it as a terminal draws one: a guide down the left past each but the last,
+   a stub to each one's first line, and its naming lines indented beneath that line, the first beside "naming:". */
+ul.server-certs { list-style: none; margin: 4px 0 6px 0.5em; padding: 0; }
+ul.server-certs > li { position: relative; padding: 1px 0 1px 1.6em; }
+ul.server-certs > li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--guide); }
+ul.server-certs > li:last-child::before { bottom: auto; height: 11px; }
+ul.server-certs > li::after { content: ""; position: absolute; left: 0; top: 11px; width: 1.1em; border-top: 1px solid var(--guide); }
+.server-naming { display: flex; gap: 0.5em; align-items: baseline; padding-left: 1.6em; }
+ul.addresses { margin: 0; }
+ul.addresses li { padding: 0 0 2px; }
 
 /* Devices: the expiry warned of within 30 days, red once past; the setup's steps ticked as they're done. */
 .expiry-soon { color: var(--wait); font-weight: 600; }
@@ -109,11 +207,14 @@ ol.steps li::before { display: inline-block; width: 1.4em; content: "○"; color
 ol.steps li.done::before { content: "✓"; color: var(--ok); font-weight: 700; }
 ol.steps li.todo { color: var(--dim); }
 
-/* The sockets pop-up's tree, drawn as a terminal tree view draws one: a monospace line per node, names bold, metadata
-   dim, counts grey in one column at the right whatever the depth. The guides are each child's borders (a vertical
-   through it and its children, a stub to its line; the last child's vertical stops at its line), so they stay crisp
-   and line up at every depth. A long value ends in an ellipsis; its tooltip has it whole. */
-.tree-head, ul.tree { font: 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* The sockets pop-up's tree, drawn as a terminal tree view draws one, in the page's font: a line per node, names bold,
+   metadata dim, the values (ports, protocols, bindings, addresses, pids, counts) italic with digits one width, counts
+   grey in one column at the right whatever the depth. The guides are each child's borders (a vertical through it and
+   its children, a stub to its line; the last child's vertical stops at its line), so they stay crisp and line up at
+   every depth. A long value ends in an ellipsis; its tooltip has it whole. */
+.tree-head, ul.tree { font-size: 12px; line-height: 20px; }
+.tl .port, .tl .proto, .tl .bind, .tl .addr, .tl .label.value, .tl .pid, .tl .n, .tl .times, .tl .reach, .tree-head .n {
+  font-style: italic; font-variant-numeric: tabular-nums; }
 ul.tree, ul.tree ul { list-style: none; margin: 0; padding: 0; }
 ul.tree ul { margin-left: 7px; }
 ul.tree ul > li { position: relative; padding-left: 13px; }
@@ -217,8 +318,7 @@ dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
 .oid { font-weight: 400; margin-left: 8px; font-size: 11px; }
 dl.kv { display: grid; grid-template-columns: 11.5em minmax(0, 1fr); gap: 2px 16px; margin: 0; }
 dl.kv dt { color: var(--dim); }
-dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-dl.kv dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 ul.names { margin: 0; }
 details.pem summary { cursor: pointer; color: var(--accent); margin: 4px 0; font-weight: 400; }
 pre.pem-text { white-space: pre; overflow-x: auto; word-break: normal; max-height: 260px; }

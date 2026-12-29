@@ -1,19 +1,29 @@
 // @ts-check
-// Networks (docs/DESIGN.md 4): the interfaces, a table with each one's label (the badge of what it is), its address
-// and prefix, and the rule that trusts it, its row green when one does, its verdict and why its tooltip, and why
-// nothing opens on it when it's trusted but unusable; the rules, each with its CA (a link to its certificate) and the
-// interfaces it trusts now, each removable (its CA stays); Trust networks, the one step that trusts everything the Mac
-// is on now, which opens the trust dialog. A fresh install has no rule: the page says so, and offers it. Adapted from
-// smgw's web/ui/views/options.js: rules are read from the system by the daemon, never typed or staged.
+// Networks (docs/DESIGN.md 4): the interfaces, a table with each one's label (the badge of what it is), its address and
+// prefix, and the label of the rule that trusts it, its row green when one does, its verdict and why its tooltip, and
+// why nothing opens on it when it's trusted but unusable; the rules, each by its label (the seal when an interface
+// passes it now, a dim outline when none does), its network as YAML would write it, its subnet first, and the
+// interfaces that pass it now, each renamable (its id, and nothing else) and removable (its CAs stay), by the two square
+// icon buttons the services have, a pencil and a bin; Live at and the CAs' section link the CAs; Trust networks, the
+// one step that trusts everything the Mac is on now, which opens the trust dialog. A fresh install has no rule: the
+// page says so, and offers it. Adapted from smgw's web/ui/views/options.js: rules are read from the system by the
+// daemon, never typed or staged.
 
-import { $, el, labelNode } from "../lib/dom.js";
-import { kindLabel, verdictTip } from "../model/iface.js";
-import { caOf, interfacesOn, ruleWhat } from "../model/networks.js";
+import { $, el, iconButton, labelNode, ruleLabel } from "../lib/dom.js";
+import { interfaceLabel, kindLabel, verdictTip } from "../model/iface.js";
+import { interfacesOn, passWords, passWordsOf, ruleFields, ruleIDProblem } from "../model/networks.js";
 import { withPrefix } from "../model/sockets-tree.js";
 import { ask, control } from "./ask.js";
-import { certLink } from "./certificates.js";
 
 /** @typedef {import("../lib/store.js").Page} Page */
+
+/** An interface named with the rule it's on: its label, with the badge of what it is, then, when it's trusted, its
+ * rule's label: "🛜 Office Wi-Fi (en0 · Wi-Fi) ✅ office-wifi". For the addresses a server certificate names.
+ * @param {any} i @param {any} s @returns {any[]} */
+export function interfaceAndRule(i, s) {
+  const label = labelNode(interfaceLabel(i));
+  return i.trusted && i.network ? [label, " ", ruleLabel(i.network, passWordsOf(i.network, s))] : [label];
+}
 
 /** @param {Page} page */
 export function renderNetworks(page) {
@@ -23,7 +33,7 @@ export function renderNetworks(page) {
   ifaces.replaceChildren();
   if (s.interfaces.length) {
     ifaces.append(el("thead", {}, el("tr", {}, ...["Interface", "Addresses", "Trusted"].map((h) => el("th", {}, h)))),
-      el("tbody", {}, ...s.interfaces.map(interfaceRow)));
+      el("tbody", {}, ...s.interfaces.map((/** @type {any} */ i) => interfaceRow(i, s))));
   } else {
     ifaces.append(el("tbody", {}, el("tr", {},
       el("td", { class: "dim" }, ready ? "No interface reported." : "Nothing to show until it's ready."))));
@@ -32,18 +42,16 @@ export function renderNetworks(page) {
   const t = $("rules");
   t.replaceChildren();
   if (s.rules.length) {
-    t.append(el("thead", {}, el("tr", {}, ...["Rule", "Network", "Subnet", "CA", "Now on (interface)", ""].map((h) => el("th", {}, h)))));
+    t.append(el("thead", {}, el("tr", {}, ...["Rule", "Network", "Passes", ""].map((h) => el("th", {}, h)))));
     const body = el("tbody", {});
     for (const r of s.rules) {
       const on = interfacesOn(r, s);
       body.append(el("tr", { "data-rule": r.id },
-        el("td", { class: "rule-name nowrap" }, r.id),
-        el("td", {}, ruleWhat(r)),
-        el("td", { class: "nowrap" }, r.subnet),
-        el("td", { class: "nowrap" }, caCell(page, r, s)),
+        el("td", { class: "nowrap" }, ruleLabel(r.id, passWords(on))),
+        el("td", {}, fieldList([ruleFields(r)], true)),
         el("td", {}, ...(on.length ? on.flatMap((i, j) => (j ? [", ", labelNode(kindLabel(i))] : [labelNode(kindLabel(i))]))
-          : [el("span", { class: "dim" }, "not connected")])),
-        el("td", { class: "actions" }, removeRule(page, r, ready))));
+          : [el("span", { class: "dim" }, "none")])),
+        el("td", { class: "actions" }, renameRule(page, r, ready), removeRule(page, r, ready))));
     }
     t.append(body);
   }
@@ -51,30 +59,51 @@ export function renderNetworks(page) {
   control(page, "trust", $("trust"), !ready);
 }
 
-/** An interface's row: its label with the badge of what it is, its address and prefix or nothing, the rule that trusts
- * it or nothing (and why nothing opens on it, when that's so). Its verdict and why is the row's tooltip and the Trusted
- * cell's accessible name, so a blank cell still says why. @param {any} i */
-function interfaceRow(i) {
+/** An interface's row: its label with the badge of what it is, its address and prefix or nothing, the label of the
+ * rule that trusts it or nothing (and why nothing opens on it, when that's so). Its verdict and why is the row's tooltip
+ * and the Trusted cell's accessible name, so a blank cell still says why. @param {any} i @param {any} s */
+function interfaceRow(i, s) {
   const verdict = verdictTip(i);
   return el("tr", { class: "iface-row" + (i.trusted ? " trusted" : ""), "data-interface": i.bsd, title: verdict },
     el("td", {}, labelNode(kindLabel(i))),
-    el("td", { class: "nowrap" }, i.address ? withPrefix(i.address, i.subnet) : ""),
+    el("td", { class: "nowrap value" }, i.address ? withPrefix(i.address, i.subnet) : ""),
     el("td", { "aria-label": verdict + (i.unusable ? ". Nothing opens here: " + i.unusable : "") },
-      i.trusted ? i.network || "a rule" : "",
+      i.trusted ? (i.network ? ruleLabel(i.network, passWordsOf(i.network, s)) : "a rule") : "",
       i.unusable ? el("div", { class: "warn unusable" }, "Nothing opens here: " + i.unusable) : null));
 }
 
-/** A rule's CA: a link that opens its certificate in the certificate dialog; its number alone while the certificate
- * isn't loaded; or that none names its subnet. @param {Page} page @param {any} r @param {any} s */
-function caCell(page, r, s) {
-  if (!r.ca) return el("span", { class: "warn" }, "none names it");
-  const c = caOf(r, s), label = "CA " + r.ca;
-  return c && c.certificate ? certLink(page, c.certificate, label, "rule|" + r.id, label, "Show " + label + "'s certificate") : label;
+/** Fields as YAML writes them (model/networks.js's ruleFields), in nested definition lists: a field a line, its key and
+ * its value (a line too long for the column goes on indented), or a group, its key with its own fields beneath,
+ * indented. The top's key is the title, bold; the keys are regular, the values italic (ui.css).
+ * @param {import("../model/networks.js").RuleField[]} fields @param {boolean} [top] */
+function fieldList(fields, top = false) {
+  return el("dl", { class: top ? "rule-net" : "rule-map" }, ...fields.map((f) => el("div", { class: f.fields ? "rule-group" : "rule-field" },
+    el("dt", { class: top ? "rule-title" : "rule-key" }, f.key + ":"), " ",
+    f.fields ? el("dd", { class: "rule-sub" }, fieldList(f.fields)) : el("dd", { class: "rule-value" }, f.value || ""))));
 }
 
-/** @param {Page} page @param {any} r @param {boolean} ready */
+/** Rename, a square button with a pencil as the services' is, "Rename <id>" to a screen reader: a new id for the rule,
+ * its current one suggested. Checked here first (model/networks.js's ruleIDProblem), then by the daemon, whose refusal
+ * the message line explains. Nothing opens or closes. @param {Page} page @param {any} r @param {boolean} ready */
+function renameRule(page, r, ready) {
+  const b = iconButton("rename", "Rename " + r.id, "Rename");
+  control(page, "rule-rename|" + r.id, b, !ready);
+  b.addEventListener("click", async () => {
+    const given = window.prompt("A new id for the rule " + r.id + " (lowercase letters, digits and -, at most 32):", r.id);
+    const id = given === null ? "" : given.trim();
+    if (!id || id === r.id) return;
+    const problem = ruleIDProblem(id, r.id, page.store.state);
+    if (problem) { page.say(problem, true); return; }
+    await ask(page, { key: "rule-rename|" + r.id, control: b, waiting: "Renaming " + r.id + " to " + id + "…",
+      call: () => page.api.renameRule(r.id, id), done: (x) => x.body.message });
+  });
+  return b;
+}
+
+/** Remove, a square red button with a bin as the services' is, "Remove <id>" to a screen reader. @param {Page} page
+ * @param {any} r @param {boolean} ready */
 function removeRule(page, r, ready) {
-  const b = el("button", { type: "button", class: "danger" }, "Remove");
+  const b = iconButton("remove", "Remove " + r.id, "Remove");
   control(page, "rule-remove|" + r.id, b, !ready);
   b.addEventListener("click", async () => {
     const ca = r.ca ? "CA " + r.ca + " stays, so trusting this network again needs nothing on the devices." : "";

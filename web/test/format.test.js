@@ -1,11 +1,15 @@
 // @ts-check
 // How the page words what the daemon sends (ui/lib/format.js, ui/model/devices.js): fingerprints in fours, a clause as
-// a sentence without capitalising a name, how long a device's certificate has left by this browser's clock, a refusal
-// and its issues, a request with no answer, a setup's steps and why it closed. The model tier, no DOM. New in SLL.
+// a sentence without capitalising a name, dates DD/MM/YYYY and times 24-hour in this browser's time zone whatever its
+// locale, how long a device's certificate has left and when it was last seen by this browser's clock, a refusal and
+// its issues, a request with no answer, a setup's steps and why it closed. The model tier, no DOM. Each date test sets
+// the time zone it reads in (process.env.TZ, which Node applies at once), so none depends on this machine's. New in
+// SLL.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expiry, explain, grouped, list, noAnswer, pairs, sentence, untilText } from "../ui/lib/format.js";
+import { clock, day, daysBetween, expiry, explain, grouped, list, local, noAnswer, pairs, seen, sentence, untilText, when }
+  from "../ui/lib/format.js";
 import { closedText, setupOpen, setupSteps } from "../ui/model/devices.js";
 import { fixture } from "./fixtures.js";
 
@@ -21,13 +25,89 @@ test("fingerprints, lists, sentences", () => {
   assert.equal(sentence(""), "");
 });
 
-test("how long a device's certificate has left, by this browser's clock", () => {
-  const now = Date.parse("2026-12-24T08:00:00Z");
-  assert.deepEqual(expiry("2029-03-08T08:00:00Z", now), { days: 805, level: "ok", text: "expires in 805 days" });
-  assert.deepEqual(expiry("2027-01-23T07:00:00Z", now), { days: 29, level: "soon", text: "expires in 29 days" });
-  assert.deepEqual(expiry("2026-12-24T20:00:00Z", now), { days: 0, level: "soon", text: "expires today" });
-  assert.deepEqual(expiry("2026-12-24T08:00:00Z", now), { days: 0, level: "expired", text: "expired today" });
-  assert.deepEqual(expiry("2026-12-19T08:00:00Z", now), { days: -5, level: "expired", text: "expired 5 days ago" });
+/** Runs `f` with this browser's time zone `zone`, and puts the one before back. @param {string} zone @param {() => void} f */
+function inZone(zone, f) {
+  const was = process.env.TZ;
+  process.env.TZ = zone;
+  try { f(); } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+}
+
+test("dates DD/MM/YYYY and times 24-hour, no seconds, in the browser's time zone, whatever its locale", () => {
+  inZone("UTC", () => {
+    assert.equal(day("2026-12-25T16:03:59Z"), "25/12/2026");
+    assert.equal(clock("2026-12-25T16:03:59Z"), "16:03", "no seconds, not rounded");
+    assert.equal(when("2026-12-25T16:03:59Z"), "25/12/2026, 16:03");
+    assert.equal(when("2026-03-05T07:08:00Z"), "05/03/2026, 07:08", "two digits each");
+    assert.equal(when("2026-12-24T00:00:00Z"), "24/12/2026, 00:00", "midnight starts its day");
+    assert.equal(when("2026-12-23T23:59:59Z"), "23/12/2026, 23:59");
+    assert.equal(when("2026-12-31T12:00:00Z"), "31/12/2026, 12:00", "noon, not 12 PM");
+    assert.equal(when(Date.parse("2027-01-01T00:30:00Z")), "01/01/2027, 00:30", "the page's clock, in ms");
+    assert.equal(when(new Date(Date.UTC(2028, 1, 29, 9))), "29/02/2028, 09:00", "a Date; a leap day");
+    assert.deepEqual([day(""), day(null), day(undefined), day("not a date"), when("not a date"), clock(null)], ["", "", "", "", "", ""]);
+    assert.equal(local("0999-01-02T03:04:00Z")?.date, "02/01/0999", "four digits of year");
+  });
+  // The same instants read where the browser is: the calendar day and the hours are its own.
+  const newYear = "2026-12-31T23:30:00Z";
+  inZone("Europe/Berlin", () => assert.equal(when(newYear), "01/01/2027, 00:30", "east of UTC: the next year"));
+  inZone("America/Los_Angeles", () => assert.equal(when(newYear), "31/12/2026, 15:30"));
+  inZone("Pacific/Auckland", () => assert.equal(when("2026-06-30T12:00:00Z"), "01/07/2026, 00:00", "midnight, a new month"));
+  inZone("Asia/Kolkata", () => assert.equal(when("2026-12-25T10:33:00Z"), "25/12/2026, 16:03", "a half-hour zone"));
+});
+
+test("calendar days between two times, by the local calendar, across months, years and a clock change", () => {
+  inZone("UTC", () => {
+    assert.equal(daysBetween("2026-12-24T23:59:00Z", "2026-12-25T00:01:00Z"), 1, "two minutes, one day apart");
+    assert.equal(daysBetween("2026-12-24T00:01:00Z", "2026-12-24T23:59:00Z"), 0);
+    assert.equal(daysBetween("2026-12-31T12:00:00Z", "2027-01-01T12:00:00Z"), 1);
+    assert.equal(daysBetween("2027-01-01T08:00:00Z", "2026-12-31T08:00:00Z"), -1);
+    assert.equal(daysBetween("2026-12-24T08:00:00Z", "2029-03-08T08:00:00Z"), 805, "2028's leap day counted");
+    assert.ok(Number.isNaN(daysBetween("2026-12-24T08:00:00Z", "")));
+  });
+  inZone("Europe/Berlin", () => {
+    // 29 March 2026: Berlin's clocks go forward an hour, so that day has 23 hours.
+    assert.equal(daysBetween("2026-03-28T23:30:00Z", "2026-03-29T22:30:00Z"), 1, "00:30 on the 29th to 00:30 on the 30th");
+    assert.equal(daysBetween("2026-12-31T22:30:00Z", "2026-12-31T23:30:00Z"), 1, "23:30 and 00:30 the next year, an hour apart");
+  });
+});
+
+test("when a device was last seen: Today, Yesterday, by the local calendar day, else its day and time", () => {
+  inZone("UTC", () => {
+    const now = Date.parse("2026-12-25T09:00:00Z");
+    assert.equal(seen("2026-12-25T07:23:41Z", now), "Today, 07:23");
+    assert.equal(seen("2026-12-25T00:00:00Z", now), "Today, 00:00", "since midnight: today");
+    assert.equal(seen("2026-12-24T23:59:59Z", now), "Yesterday, 23:59", "a minute before midnight: yesterday");
+    assert.equal(seen("2026-12-24T00:00:00Z", now), "Yesterday, 00:00");
+    assert.equal(seen("2026-12-23T23:59:59Z", now), "23/12/2026, 23:59", "two calendar days ago, though under 34 hours");
+    assert.equal(seen("2026-12-25T16:03:00Z", now), "Today, 16:03", "later today, by a device's clock ahead of this one");
+    assert.equal(seen("2025-12-25T16:03:00Z", now), "25/12/2025, 16:03");
+    assert.equal(seen("2026-12-31T21:10:00Z", Date.parse("2027-01-01T08:00:00Z")), "Yesterday, 21:10", "across the new year");
+    assert.equal(seen("2026-12-30T21:10:00Z", Date.parse("2027-01-01T08:00:00Z")), "30/12/2026, 21:10");
+    assert.equal(seen("", now), "");
+  });
+  // 23:30 UTC on the 24th is the 25th in Berlin: today there, yesterday in UTC.
+  inZone("Europe/Berlin", () => assert.equal(seen("2026-12-24T23:30:00Z", Date.parse("2026-12-25T09:00:00Z")), "Today, 00:30"));
+  inZone("America/Los_Angeles", () => assert.equal(seen("2026-12-25T07:30:00Z", Date.parse("2026-12-25T09:00:00Z")), "Yesterday, 23:30"));
+});
+
+test("how long a device's certificate has left, by this browser's clock and its local calendar days", () => {
+  inZone("UTC", () => {
+    const now = Date.parse("2026-12-24T08:00:00Z");
+    assert.deepEqual(expiry("2029-03-08T08:00:00Z", now), { days: 805, level: "ok", text: "in 805 days" });
+    assert.deepEqual(expiry("2027-01-23T07:00:00Z", now), { days: 30, level: "soon", text: "in 30 days" }, "just under 30 days: soon");
+    assert.deepEqual(expiry("2027-01-23T09:00:00Z", now), { days: 30, level: "ok", text: "in 30 days" }, "just over: not yet");
+    assert.deepEqual(expiry("2026-12-25T07:00:00Z", now), { days: 1, level: "soon", text: "in 1 day" }, "23 hours, but tomorrow");
+    assert.deepEqual(expiry("2026-12-25T23:59:00Z", now), { days: 1, level: "soon", text: "in 1 day" });
+    assert.deepEqual(expiry("2026-12-24T20:00:00Z", now), { days: 0, level: "soon", text: "today" }, "its last day");
+    assert.deepEqual(expiry("2026-12-24T23:59:59Z", now), { days: 0, level: "soon", text: "today" });
+    assert.deepEqual(expiry("2026-12-24T08:00:00Z", now), { days: 0, level: "expired", text: "expired today" }, "at its moment");
+    assert.deepEqual(expiry("2026-12-24T00:00:00Z", now), { days: 0, level: "expired", text: "expired today" });
+    assert.deepEqual(expiry("2026-12-23T23:00:00Z", now), { days: -1, level: "expired", text: "expired 1 day ago" }, "9 hours ago, yesterday");
+    assert.deepEqual(expiry("2026-12-21T08:00:00Z", now), { days: -3, level: "expired", text: "expired 3 days ago" });
+    assert.deepEqual(expiry("2027-01-01T00:30:00Z", Date.parse("2026-12-31T23:00:00Z")), { days: 1, level: "soon", text: "in 1 day" },
+      "across the new year");
+  });
+  // An hour before midnight in UTC is an hour after it in Berlin: tomorrow here is today there.
+  inZone("Europe/Berlin", () => assert.equal(expiry("2026-12-25T00:30:00Z", Date.parse("2026-12-24T23:30:00Z")).text, "today"));
   assert.equal(untilText({ validity: { state: "valid", days_left: 1 } }), "1 day left");
   assert.equal(untilText({ validity: { state: "expired", days_left: -2 } }), "expired 2 days ago");
 });

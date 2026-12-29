@@ -1,11 +1,31 @@
 // @ts-check
-// Networks and CAs (docs/DESIGN.md 4): a rule in words, the interfaces on it now, what the trust dialog offers and
-// sends, and the subnets Replace the CAs can choose from. The daemon reads every rule from the system and decides what
-// confirming does (the proposal); this only words it and carries its subnets back. No DOM: the model tier tests this
-// alone. Adapted from smgw's web/ui/model/networks.js: no rule is typed or staged here.
+// Networks and CAs (docs/DESIGN.md 4): a rule in words (a line for the trust dialog, fields for the rules table), the
+// interfaces that pass it now, the addresses SLL is live at now (each with its interface, its rule and the CAs whose
+// server certificates it presents), what the trust dialog offers and sends, and the subnets Replace the CAs can choose
+// from. The daemon reads every rule from the system and decides what confirming does (the proposal); this only words it
+// and carries its subnets back. No DOM: the model tier tests this alone. Adapted from smgw's web/ui/model/networks.js:
+// no rule is typed or staged here.
+
+import { list } from "../lib/format.js";
 
 /** At most this many subnets in one CA (docs/DESIGN.md 16), so in one Replace. */
 export const REPLACE_MAX = 8;
+
+/** A rule's id, as the daemon takes one (SLLCore's Identifier; schema.json's Identifier): lowercase letters, digits
+ * and -, at most 32, starting with a letter or a digit. */
+export const RULE_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** Why `id` can't be the new id of the rule `current`, or "" when it can, checked here before anything is sent (the
+ * daemon checks again): it must be an id, and not another rule's. Its own id is no change, so "" too.
+ * @param {string} id @param {string} current @param {any} state */
+export function ruleIDProblem(id, current, state) {
+  if (id === current) return "";
+  if (!RULE_ID.test(id)) {
+    return "“" + id + "” can't be a rule's id: use lowercase letters, digits and -, at most 32, starting with a letter or a digit.";
+  }
+  if (((state && state.rules) || []).some((/** @type {any} */ r) => r.id === id)) return "There's a rule " + id + " already: choose another id.";
+  return "";
+}
 
 /** "10.20.40.1" for a /32, the block as it is otherwise. @param {string | undefined} cidr */
 const host = (cidr) => (cidr || "").replace(/\/32$/, "");
@@ -16,6 +36,43 @@ export function securityWords(s) {
   if (!s) return "";
   if (s === "PSK|SAE" || s === "SAE|PSK") return "WPA2 or WPA3 Personal";
   return s.split("|").map((a) => (a === "8021X" ? "802.1X" : a === "PSK" ? "WPA2 Personal" : a === "SAE" ? "WPA3 Personal" : a)).join(" or ");
+}
+
+/** A Wi-Fi rule's security as people read it, for the rules table: `8021X` is 802.1X, `PSK|SAE` WPA2/WPA3 Personal,
+ * `PSK` WPA2 Personal, `SAE` WPA3 Personal; anything else is its alternatives as stored, "A or B".
+ * @param {string | undefined} s */
+export function securityName(s) {
+  if (!s) return "";
+  if (s === "PSK|SAE" || s === "SAE|PSK") return "WPA2/WPA3 Personal";
+  if (s === "8021X") return "802.1X";
+  if (s === "PSK") return "WPA2 Personal";
+  if (s === "SAE") return "WPA3 Personal";
+  return s.split("|").join(" or ");
+}
+
+/** A field of a rule's network, as YAML would write it: a key and its value, or a key and the fields beneath it.
+ * @typedef {{key: string, value?: string, fields?: RuleField[]}} RuleField */
+
+/** A rule's network as fields, for the rules table: its kind, and beneath it what it pins, first its subnet, one of
+ * its conditions like the rest. Wi-Fi: then the SSID and the security. Ethernet (IPv4): then the router, its IP address
+ * (a /32 as the bare address, a wider block as written) and its hardware address when the rule pins it; an older rule's
+ * DHCP server; the DHCP domain when the rule has one. @param {any} r @returns {RuleField} */
+export function ruleFields(r) {
+  /** @type {RuleField[]} */
+  const fields = r.subnet ? [{ key: "Subnet", value: r.subnet }] : [];
+  if (r.kind === "wifi") {
+    if (r.ssid) fields.push({ key: "SSID", value: r.ssid });
+    if (r.security) fields.push({ key: "Security", value: securityName(r.security) });
+    return { key: "Wi-Fi", fields };
+  }
+  /** @type {RuleField[]} */
+  const router = [];
+  if (r.router_in) router.push({ key: "IP address", value: host(r.router_in) });
+  if (r.router_mac) router.push({ key: "Hardware address", value: r.router_mac });
+  if (router.length) fields.push({ key: "Router", fields: router });
+  if (r.server_in) fields.push({ key: "DHCP server", value: host(r.server_in) });
+  if (r.dhcp_domain) fields.push({ key: "DHCP domain", value: r.dhcp_domain });
+  return { key: "Ethernet (IPv4)", fields };
 }
 
 /** A rule in words: "Wi-Fi “Office Wi-Fi”, 802.1X", "Ethernet, router 10.20.40.1 (aa:bb:cc:dd:ee:ff), domain
@@ -32,14 +89,47 @@ export function ruleWhat(r) {
   return parts.join(", ");
 }
 
-/** The interfaces a rule trusts now. @param {any} r @param {any} state @returns {any[]} */
+/** The interfaces a rule trusts now: those that pass it. @param {any} r @param {any} state @returns {any[]} */
 export function interfacesOn(r, state) {
   return ((state && state.interfaces) || []).filter((/** @type {any} */ i) => i.trusted && i.network === r.id);
 }
 
-/** The CA a rule's subnet is in, as the state lists it, or undefined. @param {any} r @param {any} state */
-export function caOf(r, state) {
-  return r.ca ? ((state && state.cas) || []).find((/** @type {any} */ c) => c.number === r.ca) : undefined;
+/** Whether an interface passes a rule now, in words, for the badge of its label (lib/dom.js's ruleLabel): whether one
+ * does, the badge's accessible name ("passes now on en0", "no interface passes it now") and its tooltip.
+ * @param {any[]} on the interfaces that pass it (interfacesOn) @returns {{passes: boolean, name: string, tip: string}} */
+export function passWords(on) {
+  const name = on.length ? "passes now on " + list(on.map((i) => i.bsd)) : "no interface passes it now";
+  return { passes: on.length > 0, name, tip: name.charAt(0).toUpperCase() + name.slice(1) };
+}
+
+/** The same, for the rule `id`, from the state. @param {string} id @param {any} state */
+export const passWordsOf = (id, state) => passWords(interfacesOn({ id }, state));
+
+/** An IPv4 address as a number, for sorting. @param {string} a */
+const ipNumber = (a) => a.split(".").reduce((n, o) => n * 256 + (Number(o) || 0), 0);
+
+/** Where SLL is live now: each address with a listener open, whatever it serves, in the order of the interfaces that
+ * have them (an address no interface has now after them, by address). Each with that interface (or null), the rule
+ * that trusts it (or null, as for an interface that isn't trusted now), and the numbers of the CAs whose server
+ * certificates its listeners present: one, since one active CA names an address, unless the state ever says otherwise.
+ * @param {any} state @returns {{address: string, iface: any, rule: any, cas: number[]}[]} */
+export function liveAddresses(state) {
+  /** @type {Map<string, number[]>} */
+  const at = new Map();
+  for (const l of (state && state.listeners) || []) {
+    if (l.status !== "open") continue;
+    const cas = at.get(l.address) || [];
+    if (!cas.includes(l.ca)) cas.push(l.ca);
+    at.set(l.address, cas);
+  }
+  const ifaces = (state && state.interfaces) || [];
+  /** @param {string} a */
+  const place = (a) => { const i = ifaces.findIndex((/** @type {any} */ x) => x.address === a); return i < 0 ? ifaces.length : i; };
+  return [...at.keys()].sort((a, b) => place(a) - place(b) || ipNumber(a) - ipNumber(b)).map((address) => {
+    const iface = ifaces.find((/** @type {any} */ i) => i.address === address) || null;
+    const rule = iface && iface.trusted ? ((state && state.rules) || []).find((/** @type {any} */ r) => r.id === iface.network) || null : null;
+    return { address, iface, rule, cas: (at.get(address) || []).sort((a, b) => a - b) };
+  });
 }
 
 /** Whether a candidate can be ticked: it has a rule to add; without one, its `problem` says why.

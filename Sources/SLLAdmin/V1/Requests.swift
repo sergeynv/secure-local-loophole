@@ -187,6 +187,14 @@ enum NameBody {
     }
 }
 
+/// `POST /api/v1/networks/<id>/rename`: `{id}`, the rule's new id. Whether it can be one is the daemon's to say (422).
+enum RenameBody {
+    static func parse(_ data: Data) throws(MalformedRequest) -> String {
+        let o = try BodyObject(data, allowed: ["id"])
+        return try o.requiredString("id")
+    }
+}
+
 /// The removals and cancel: `{}` or nothing.
 enum EmptyBody {
     static func parse(_ data: Data) throws(MalformedRequest) {

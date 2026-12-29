@@ -32,6 +32,11 @@ final class FixtureTests: XCTestCase {
             rule: Samples.ethernetRule,
             message: "office-ethernet is no longer trusted: its listeners close. CA 1 stays, so trusting it again needs "
                 + "nothing on the devices.")))))
+        var renamed = Samples.wifiRule
+        renamed.id = "floor-3-wifi"
+        out.append(("actions/rule-renamed.json", Wire.encode(ActionWire(RuleRenamed(
+            from: "office-wifi", rule: renamed, ca: 1,
+            message: "office-wifi is floor-3-wifi now: nothing else changes, and no listener closes.")))))
         out.append(("actions/replaced.json", Wire.encode(ActionWire(CAReplaced(
             newCA: CARecord(number: 4, ranges: [Samples.cidr("10.20.30.0/23"), Samples.cidr("10.20.40.0/23"), Samples.cidr("10.20.60.0/23")]),
             retired: [1, 2],
@@ -89,6 +94,7 @@ final class FixtureTests: XCTestCase {
         ("setup", ["address": "10.20.30.15"]),
         ("setup-default", [String: Any]()),
         ("name", ["name": "Kitchen iPad"]),
+        ("rename", ["id": "floor-3-wifi"]),
         ("empty", [String: Any]()),
     ]
 

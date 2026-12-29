@@ -110,6 +110,10 @@ async function daemon(options, stateOf, req) {
   let m;
   if (path === "/api/v1/networks/trust") return { status: 200, body: fixture("actions/trusted.json") };
   if (/^\/api\/v1\/networks\/[^/]+\/remove$/.test(path)) return { status: 200, body: fixture("actions/rule-removed.json") };
+  if ((m = /^\/api\/v1\/networks\/([^/]+)\/rename$/.exec(path))) {
+    const a = fixture("actions/rule-renamed.json"), rule = s.rules.find((/** @type {any} */ r) => r.id === m[1]) || a.rule;
+    return { status: 200, body: { rule: { ...rule, id: json.id }, message: m[1] + " is " + json.id + " now: nothing else changes, and no listener closes." } };
+  }
   if (path === "/api/v1/cas/replace") return { status: 200, body: fixture("actions/replaced.json") };
   if (/^\/api\/v1\/cas\/\d+\/remove$/.test(path)) return { status: 200, body: fixture("actions/ca-removed.json") };
   if (path === "/api/v1/services") {
