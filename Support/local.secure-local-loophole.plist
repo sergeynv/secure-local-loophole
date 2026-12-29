@@ -7,7 +7,8 @@
      loophole.log, beside it; launchd.log catches only what reaches stdout and stderr (startup failures, crashes), and
      isn't rotated.
 
-     - Aqua only: Touch ID, the setup app's window and the login keychain need the user's GUI session.
+     - The program is the app bundle's main executable, so what the daemon is granted (Location) is the app's.
+     - Aqua only: Touch ID, the setup window and the login keychain need the user's GUI session.
      - /Library/LaunchAgents loads it in every account's Aqua session; loophole serve exits 0 at once in any account but
        the one that installed it (installer-uid in the installed folder).
      - KeepAlive SuccessfulExit false: launchd starts loophole again after a failure or a crash, at most every
@@ -21,7 +22,7 @@
 	<string>local.secure-local-loophole</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/libexec/secure-local-loophole/loophole</string>
+		<string>/usr/local/libexec/secure-local-loophole/Secure Localhost Loophole.app/Contents/MacOS/loophole</string>
 		<string>serve</string>
 	</array>
 	<key>LimitLoadToSessionType</key>

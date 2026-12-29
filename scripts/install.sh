@@ -11,27 +11,38 @@
 #   checks   macOS 26 on arm64; you, not root or sudo, at this Mac's screen; Swift 6.2 or later on PATH; uncommitted
 #            files (a warning, never a refusal); smgw: a refusal while its LaunchAgent is loaded or installed (it has
 #            RunAtLoad, so it would come back at the next login and take port 9171), a note if anything else of it is
-#            installed; a refusal while anything but SLL's own daemon listens on port 9171; your state folder and the
-#            keychain items its files need (their attributes only, so no dialog): if any is missing, it says what and
-#            why, and offers a fresh start (default no; --yes answers no); then it asks, once
-#   1. as you   swift build -c release of loophole and loophole-setup, from the checkout, with the pinned dependencies
-#   2. as you   assembles what gets installed in the checkout's .build/install/: loophole, Secure Localhost
-#               Loophole.app, web/ (web/device and web/ui only), the LaunchAgent with your log folder filled in, and
-#               installer-uid, your uid (the LaunchAgent loads in every account's session; only yours serves); signs
-#               both ad hoc with the hardened runtime, which the keychain items' ACL and the firewall entry depend on
+#            installed; a refusal while anything but SLL's own daemon listens on port 9171; what's installed: nothing,
+#            an install of this layout, or one of the old layout (the daemon a bare loophole beside the setup app),
+#            with a note on what an upgrade from it replaces and keeps; your state folder and the keychain items its
+#            files need (their attributes only, so no dialog): if any is missing, it says what and why, and offers a
+#            fresh start (default no; --yes answers no); then it asks, once
+#   1. as you   swift build -c release of loophole, from the checkout, with the pinned dependencies
+#   2. as you   assembles what gets installed in the checkout's .build/install/: Secure Localhost Loophole.app, whose
+#               main executable is loophole (the daemon, the CLI and the setup window), web/ (web/device and web/ui
+#               only), the LaunchAgent with your log folder filled in, and installer-uid, your uid (the LaunchAgent
+#               loads in every account's session; only yours serves); signs the app ad hoc with the hardened runtime
+#               and its one entitlement, Location: the keychain items' ACL and the firewall entry depend on it
 #   3. sudo -v; stops the running daemon (launchctl bootout, as you: it's an agent in your GUI session); the fresh
 #               start if you chose it, as you: the state folder and the logs, then the keychain items left
 #   4. sudo     copies that tree to /usr/local/libexec/secure-local-loophole.new, root:wheel, 755 for folders and
-#               executables and 644 otherwise; checks it (root's alone, no symlink, every file there, installer-uid
-#               naming you), then swaps it in: the old copy is removed only once the new one is whole and checked
+#               executables and 644 otherwise; checks it (root's alone, no symlink, every file there and none of the
+#               old layout's, installer-uid naming you), then swaps it in: the old copy, of either layout, is removed
+#               only once the new one is whole and checked; an old layout's firewall entry goes just before, while
+#               its bare loophole is still there to name it
 #   5. sudo     /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644, from the installed copy
-#   6. sudo     the application firewall: the old entry out, the new binary in and unblocked; then sudo -k
-#   7. as you   your log folder; the installed loophole keys, so the keychain's dialogs after a rebuild come up here
+#   6. sudo     the application firewall: the app's old entry out, the app in and unblocked; then sudo -k
+#   7. as you   your log folder; the installed loophole keys, so the keychain's dialogs after a rebuild (or the
+#               upgrade from the old layout) come up here
 #   8. as you   launchctl bootstrap gui/<uid>; waits until loophole status answers
+#   9. as you   Location, only if macOS hides the Wi-Fi's name: ipconfig getsummary of each interface getiflist lists;
+#               when a connected Wi-Fi's SSID is <redacted> or missing, open -W -n launches the app through
+#               LaunchServices with location-request (the only way it gets macOS's prompt, and then the name), which
+#               writes macOS's answer to a temporary file of yours. Each install signs the app anew, so on such a Mac
+#               macOS asks again after every install. A failure here is a warning: the install is done
 #
 #   --dry-run   print every command, root or not, and run none of them. Only read-only checks run: id, uname, sw_vers,
 #               stat, find, swift --version, git status, launchctl print, lsof, security find-generic-password
-#               (without -g or -w: an item's attributes, never its data)
+#               (without -g or -w: an item's attributes, never its data), ipconfig getiflist and getsummary
 #   --yes       install without asking; no fresh start
 #
 # Exit status: 0 installed (or the dry run printed), 1 failed or refused, 2 usage.
@@ -41,8 +52,8 @@
 set -euo pipefail
 shopt -s nullglob
 
-readonly DAEMON_IDENTIFIER=local.secure-local-loophole
-readonly SETUP_IDENTIFIER=local.secure-local-loophole.setup
+# The app's code-signing identifier, its CFBundleIdentifier (Support/Info.plist): the daemon's too, as its executable.
+readonly BUNDLE_IDENTIFIER=local.secure-local-loophole
 readonly MIN_MACOS=26
 readonly MAX_LISTED=20
 STATUS_WAIT_SECONDS=90 # not readonly: the tests shorten it
@@ -206,7 +217,9 @@ check_port() { # refuses while anything but SLL's own daemon (the LaunchAgent's 
     fi
 }
 
-check_targets() { # where it goes: root-only all the way up, as the daemon and the setup app check
+check_targets() { # where it goes: root-only all the way up, as the daemon and its setup window check; and what's there
+    # now: nothing, an install of this layout (the daemon the app's executable), or one of the old layout (the daemon a
+    # bare loophole beside the setup app). Each layout's firewall entry goes by its own path (steps 4 and 6)
     local p
     check_root_chain "$LIBEXEC_PARENT"
     check_root_chain "$AGENTS_DIR"
@@ -214,13 +227,32 @@ check_targets() { # where it goes: root-only all the way up, as the daemon and t
         [[ ! -L $p ]] || die "$p is a symlink: remove it (sudo rm '$p'), then run install.sh again"
     done
     if [[ -e $LIB && ! -d $LIB ]]; then die "$LIB isn't a folder: remove it, then run install.sh again"; fi
-    HAD_INSTALL=0
+    HAD_INSTALL=0 HAD_OLD_LAYOUT=0
     if [[ -e $LOOPHOLE ]]; then HAD_INSTALL=1; fi
-    if ((HAD_INSTALL)); then
+    if [[ -e $OLD_LOOPHOLE || -L $OLD_LOOPHOLE ]]; then HAD_OLD_LAYOUT=1; fi
+    if ((HAD_OLD_LAYOUT)); then
+        info "install    $LIB, upgrading an install of the old layout: see the note below"
+    elif ((HAD_INSTALL)); then
         info "install    $LIB, replacing the installed copy"
     else
         info "install    $LIB, a first install"
     fi
+}
+
+upgrade_note() { # an install of the old layout: what the upgrade replaces, and what it keeps
+    section "Upgrading from the old layout: the daemon moves into the app"
+    info "Found: $OLD_LOOPHOLE, the daemon as a bare binary beside the setup app."
+    info "From now on the daemon is the app's own executable, so what it's granted (Location) is the app's:"
+    info "$LOOPHOLE."
+    info "- The old loophole and the old setup app go with the old folder, when the new one is swapped in (step 4);"
+    info "  the old loophole's firewall entry goes just before, and the app gets one instead (step 6)."
+    info "- The LaunchAgent is replaced by one that runs the app's executable (step 5)."
+    info "- The binary's signature is new, so the keychain asks for your login password once per key (the device"
+    info "  signer's, each CA's), as after any rebuild (step 7): enter it and choose Always Allow."
+    info "- The keychain items, the state folder (CAs, rules, devices) and the devices' profiles stay as they are: no"
+    info "  fresh start is needed."
+    info "- If macOS hides the Wi-Fi network's name from the daemon, the install asks, at its end, whether Secure"
+    info "  Localhost Loophole may use Location (step 9): choose Allow."
 }
 
 check_state() { # your state folder and the keys its files need (lib/common.sh): a fresh start is offered when any is
@@ -307,7 +339,7 @@ preflight() {
     check_toolchain
 
     PKG=$(cd "$HERE/.." && pwd -P)
-    for w in Package.swift "Support/$AGENT_LABEL.plist" Support/loophole-setup-Info.plist; do
+    for w in Package.swift "Support/$AGENT_LABEL.plist" Support/Info.plist Support/loophole.entitlements; do
         [[ -f $PKG/$w ]] || die "$PKG isn't the secure-local-loophole package (it has no $w)"
     done
     STAGE=$PKG/.build/install
@@ -320,6 +352,7 @@ preflight() {
     check_targets
     check_state
     if ((${#SMGW_NOTE[@]})); then smgw_note; fi
+    if ((HAD_OLD_LAYOUT)); then upgrade_note; fi
     if ((${#STATE_MISSING[@]})); then
         state_note
         say ""
@@ -340,30 +373,32 @@ step_build() {
     section "1. Build, as you, from the checkout, with the dependencies pinned in Package.resolved"
     info "the first build fetches the dependencies from github.com and takes a few minutes"
     run "$SWIFT" build -c release --package-path "$PKG" --force-resolved-versions --product loophole
-    run "$SWIFT" build -c release --package-path "$PKG" --force-resolved-versions --product loophole-setup
     capture BIN "$PKG/.build/release" \
         "$SWIFT" build -c release --package-path "$PKG" --force-resolved-versions --show-bin-path ||
         die "swift build --show-bin-path failed"
     if ((DRY_RUN == 0)); then
-        [[ -x $BIN/loophole && -x $BIN/loophole-setup ]] || die "the build has no loophole and loophole-setup in $BIN"
+        [[ -x $BIN/loophole ]] || die "the build has no loophole in $BIN"
     fi
 }
 
 step_assemble() {
     CURRENT_STEP="assembling and signing (2)"
     local app=$TREE/$APP_NAME plist=$TREE/$AGENT_LABEL.plist f dirs=()
-    section "2. Assemble what gets installed, as you, in $STAGE; sign it ad hoc, with the hardened runtime"
+    section "2. Assemble what gets installed, as you, in $STAGE; sign the app ad hoc, with the hardened runtime"
     guard "$STAGE"
     run "$RM" -rf "$STAGE"
     for f in "${WEB_DIRS[@]}"; do dirs+=("$TREE/web/$f"); done
     run "$INSTALL" -d -m 755 "$TREE" "$app" "$app/Contents" "$app/Contents/MacOS" "$TREE/web" "${dirs[@]}"
-    run "$INSTALL" -m 755 "$BIN/loophole" "$TREE/loophole"
-    run "$INSTALL" -m 755 "$BIN/loophole-setup" "$app/Contents/MacOS/loophole-setup"
-    run "$INSTALL" -m 644 "$PKG/Support/loophole-setup-Info.plist" "$app/Contents/Info.plist"
+    # The daemon is the app's main executable (Info.plist's CFBundleExecutable), so what it's granted (Location) is the
+    # app's; the CLI and the setup window are the same binary.
+    run "$INSTALL" -m 755 "$BIN/loophole" "$app/Contents/MacOS/loophole"
+    run "$INSTALL" -m 644 "$PKG/Support/Info.plist" "$app/Contents/Info.plist"
     for f in "${WEB_FILES[@]}"; do run "$INSTALL" -m 644 "$PKG/web/$f" "$TREE/web/$f"; done
-    run "$CODESIGN" --force --sign - --options runtime --identifier "$DAEMON_IDENTIFIER" "$TREE/loophole"
-    run "$CODESIGN" --force --sign - --options runtime --identifier "$SETUP_IDENTIFIER" "$app"
-    run "$CODESIGN" --verify --strict --verbose=2 "$TREE/loophole"
+    # One signature, the bundle's: it seals Info.plist and names the one entitlement, Location, which Core Location
+    # needs under the hardened runtime. The app holds no nested code (one binary, no frameworks or helpers), so
+    # nothing inside it is signed first.
+    run "$CODESIGN" --force --sign - --options runtime --entitlements "$PKG/Support/loophole.entitlements" \
+        --identifier "$BUNDLE_IDENTIFIER" "$app"
     run "$CODESIGN" --verify --strict --verbose=2 "$app"
     # The LaunchAgent, with your log folder filled in, in the tree: root installs it from its root-owned copy (step 5),
     # never from a file you own.
@@ -412,24 +447,31 @@ step_install() {
     # Checked before the swap, so a failure leaves the old install as it was.
     if ((DRY_RUN)); then
         info "(a real run checks $LIB.new here, before the old copy goes: root-owned, closed to others, no symlink," \
-            "every file there)"
+            "every file there and none of the old layout's)"
     else
         verify_new_tree "$LIB.new"
-        info "$LIB.new: root-owned, closed to others, no symlink, every file there"
+        info "$LIB.new: root-owned, closed to others, no symlink, every file there and none of the old layout's"
     fi
     guard "$LIB"
+    if ((HAD_OLD_LAYOUT)); then
+        info "the old layout goes with the old folder: its bare loophole, and the setup app with its loophole-setup"
+        # Its firewall entry first, while the bare loophole is still there: socketfilterfw finds an entry by the file at
+        # its path. If this fails, the entry is left naming a file that's gone, and does nothing.
+        try "$SUDO" "$SOCKETFILTERFW" --remove "$OLD_LOOPHOLE"
+    fi
     run "$SUDO" "$RM" -rf "$LIB"
     run "$SUDO" "$MV" "$LIB.new" "$LIB"
-    run "$CODESIGN" --verify --strict --verbose=2 "$LOOPHOLE"
     run "$CODESIGN" --verify --strict --verbose=2 "$APP"
 }
 
-verify_new_tree() { # DIR: the copy, before it's swapped in. What the daemon and the setup app check when they start
-    # (SLLSetup's TrustedPath): DIR a folder, nothing in it anyone else's or writable by others, no symlink (cp -R
-    # copies a symlink you staged as a symlink: refused here, so root never reads through it), every file there, and
-    # the uid file naming you, as loophole serve reads it. The folders above it were checked before the build
-    # (check_targets)
-    local dir=$1 bad uid_file
+verify_new_tree() { # DIR: the copy, before it's swapped in. What the daemon checks when it starts, and its setup window
+    # before it asks for Touch ID (SLLSetup's TrustedPath): DIR a folder, nothing in it anyone else's or writable by
+    # others, no symlink (cp -R copies a symlink you staged as a symlink: refused here, so root never reads through it),
+    # every file there, as the kind it should be, and the uid file naming you, as loophole serve reads it. And none of
+    # the old layout's files: a bare loophole beside the app, or a second executable in it (its loophole-setup). The
+    # signature isn't looked at here: codesign --verify checks it after the swap. The folders above it were checked
+    # before the build (check_targets)
+    local dir=$1 app=$1/$APP_NAME bad uid_file
     uid_file=$1/${INSTALLER_UID##*/}
     [[ -d $dir && ! -L $dir ]] || die "$dir isn't a folder after the copy; the installed copy stays as it was"
     bad=$(tree_violation "$dir")
@@ -437,12 +479,21 @@ verify_new_tree() { # DIR: the copy, before it's swapped in. What the daemon and
     bad=$("$FIND" "$dir" -type l -print -quit)
     [[ -z $bad ]] || die "$bad is a symlink: nothing in $LIB may point elsewhere; the installed copy stays as it was"
     check_root_only "$dir" dir
-    check_root_only "$dir/loophole" file
-    check_root_only "$dir/$APP_NAME/Contents/MacOS/loophole-setup" file
-    check_root_only "$dir/$APP_NAME/Contents/Info.plist" file
+    check_root_only "$app" dir
+    check_root_only "$app/Contents" dir
+    check_root_only "$app/Contents/MacOS" dir
+    check_root_only "$app/Contents/MacOS/loophole" file
+    check_root_only "$app/Contents/Info.plist" file
     check_root_only "$dir/web" dir
     check_root_only "$dir/$AGENT_LABEL.plist" file
     check_root_only "$uid_file" file
+    if [[ -e $dir/loophole || -L $dir/loophole ]]; then
+        die "$dir/loophole is there: a bare daemon beside the app is the old layout's, and the daemon is the app's" \
+            "executable now; the installed copy stays as it was"
+    fi
+    bad=$("$FIND" "$app/Contents/MacOS" -mindepth 1 -maxdepth 1 ! -name loophole -print -quit)
+    [[ -z $bad ]] || die "$bad is there: the app's only executable is loophole (the old layout's setup app had" \
+        "loophole-setup); the installed copy stays as it was"
     if [[ $(<"$uid_file") != "$MY_UID" || $("$STAT" -f %z "$uid_file") != $((${#MY_UID} + 1)) ]]; then
         die "$uid_file doesn't hold your uid ($MY_UID) and a newline: loophole serve would serve no one;" \
             "the installed copy stays as it was"
@@ -465,13 +516,14 @@ step_agent() {
 
 step_firewall() {
     CURRENT_STEP="the firewall (6)"
-    section "6. The application firewall: the new binary allowed, so its first listen raises no prompt; then sudo -k"
+    section "6. The application firewall: the app allowed, so the daemon's first listen raises no prompt; then sudo -k"
     if ((HAD_INSTALL)); then
-        # The entry remembers the old build's signature: it goes before the new one is added.
-        try "$SUDO" "$SOCKETFILTERFW" --remove "$LOOPHOLE"
+        # The entry remembers the old build's signature: it goes before the new one is added. An old layout's entry,
+        # its bare loophole's, went at the swap (step 4).
+        try "$SUDO" "$SOCKETFILTERFW" --remove "$APP"
     fi
-    run "$SUDO" "$SOCKETFILTERFW" --add "$LOOPHOLE"
-    run "$SUDO" "$SOCKETFILTERFW" --unblockapp "$LOOPHOLE"
+    run "$SUDO" "$SOCKETFILTERFW" --add "$APP"
+    run "$SUDO" "$SOCKETFILTERFW" --unblockapp "$APP"
     forget_sudo
 }
 
@@ -480,8 +532,14 @@ step_keys() {
     local rc=0
     section "7. Your log folder, and the keys read once, as you"
     run "$MKDIR" -p -m 700 "$LOG_DIR"
-    info "A new build has a new signature, so the keychain asks for your login password once per key (the device"
-    info "signer's, each CA's): enter it and choose Always Allow. A first install has no keys yet, so nothing to ask."
+    if ((HAD_OLD_LAYOUT)); then
+        info "After this upgrade from the old layout, as after any rebuild, the daemon's signature is new, so the"
+        info "keychain asks for your login password once per key (the device signer's, each CA's): enter it and choose"
+        info "Always Allow."
+    else
+        info "A new build has a new signature, so the keychain asks for your login password once per key (the device"
+        info "signer's, each CA's): enter it and choose Always Allow. A first install has no keys yet, so nothing to ask."
+    fi
     show "$LOOPHOLE" keys
     if ((DRY_RUN == 0)); then
         "$LOOPHOLE" keys || rc=$?
@@ -504,8 +562,8 @@ bootstrap() {
         if ((i < 5)); then "$SLEEP" 1; fi
     done
     die "launchctl bootstrap failed (exit $rc)." \
-        "If System Settings › General › Login Items & Extensions shows loophole turned off, turn it on, then run" \
-        "install.sh again. launchctl print gui/$MY_UID/$AGENT_LABEL says more."
+        "If System Settings › General › Login Items & Extensions shows Secure Localhost Loophole (or loophole)" \
+        "turned off, turn it on, then run install.sh again. launchctl print gui/$MY_UID/$AGENT_LABEL says more."
 }
 
 wait_for_status() {
@@ -533,6 +591,163 @@ step_start() {
     wait_for_status
 }
 
+# The Wi-Fi's name and Location (docs/DESIGN.md 4). Some macOS releases hide the SSID, from ipconfig and every other
+# tool, unless the app may use Location, and a rule can't trust a Wi-Fi without its name. Only the app launched through
+# LaunchServices gets macOS's prompt, and then the name: not a command in a terminal, nor the same executable started by
+# another process (launchd's agent among them). Each install signs the app anew, ad hoc, and a grant given to the old
+# signature doesn't carry over to the new one. So the install asks, at its end, whenever the name is hidden.
+
+wifi_names() { # sets WIFI_SHOWN, WIFI_HIDDEN and WIFI_UNREAD: the connected Wi-Fi interfaces (InterfaceType WiFi and
+    # LinkStatusActive TRUE at ipconfig getsummary's top level, two spaces in) whose name ipconfig shows, those whose
+    # name it hides (<redacted>, or no SSID line), and the interfaces it couldn't summarize. The name itself is never
+    # kept. Read-only, so a dry run asks it too. Fails if ipconfig getiflist does, REPLY saying how
+    local out list=() i line type link named
+    WIFI_SHOWN=() WIFI_HIDDEN=() WIFI_UNREAD=()
+    REPLY=""
+    if ! out=$("$IPCONFIG" getiflist 2>&1); then
+        REPLY="ipconfig getiflist failed${out:+: ${out%%$'\n'*}}"
+        return 1
+    fi
+    read -r -a list <<<"${out//$'\n'/ }"
+    if ((${#list[@]} == 0)); then return 0; fi
+    for i in "${list[@]}"; do
+        if ! out=$("$IPCONFIG" getsummary "$i" 2>/dev/null); then
+            WIFI_UNREAD+=("$i")
+            continue
+        fi
+        type="" link="" named=0
+        while IFS= read -r line; do
+            case $line in
+            "  InterfaceType : "*) type=${line#"  InterfaceType : "} ;;
+            "  LinkStatusActive : "*) link=${line#"  LinkStatusActive : "} ;;
+            "  SSID : "*) if [[ -n ${line#"  SSID : "} && ${line#"  SSID : "} != "<redacted>" ]]; then named=1; fi ;;
+            esac
+        done <<<"$out"
+        if [[ $type != WiFi || $link != TRUE ]]; then continue; fi
+        if ((named)); then WIFI_SHOWN+=("$i"); else WIFI_HIDDEN+=("$i"); fi
+    done
+}
+
+step_location() {
+    CURRENT_STEP="Location (9)"
+    section "9. Location, only if macOS hides the Wi-Fi's name, as you"
+    if ! wifi_names; then
+        warn "$REPLY: can't tell whether macOS hides the Wi-Fi's name, so Location isn't asked for. If the admin page" \
+            "says it does, its Ask for Location asks."
+        LOCATION_SUMMARY="not asked: ipconfig couldn't say whether macOS hides the Wi-Fi's name (above)"
+    elif ((${#WIFI_HIDDEN[@]})); then
+        ask_location
+    elif ((${#WIFI_UNREAD[@]})); then
+        warn "ipconfig getsummary failed for ${WIFI_UNREAD[*]}: can't tell whether macOS hides the Wi-Fi's name" \
+            "there, so Location isn't asked for. If the admin page says it does, its Ask for Location asks."
+        LOCATION_SUMMARY="not asked: ipconfig couldn't say whether macOS hides the Wi-Fi's name (above)"
+    elif ((${#WIFI_SHOWN[@]})); then
+        info "macOS shows the Wi-Fi's name (${WIFI_SHOWN[*]}), so Location isn't needed: nothing to ask"
+        LOCATION_SUMMARY="not needed: macOS shows the Wi-Fi's name"
+    else
+        info "no Wi-Fi connected, so no name to read now: nothing to ask. If macOS hides one later, the admin page"
+        info "offers Ask for Location."
+        LOCATION_SUMMARY="not asked: no Wi-Fi is connected"
+    fi
+}
+
+ask_location() { # macOS's prompt, from the app: open -W -n waits until loophole location-request exits, then the
+    # answer it wrote is read. The file is a temporary one of yours, never in the checkout: under ~/Documents or
+    # ~/Desktop, the app writing there would raise a folder-access prompt of its own. Removed once read, and at exit
+    local dir=${TMPDIR:-/tmp} report rc=0
+    dir=${dir%/}
+    if [[ $dir != /* || ! -d $dir ]]; then dir=/tmp; fi
+    case $dir/ in "${PKG:-/nonexistent}"/*) dir=/tmp ;; esac
+    info "macOS hides the Wi-Fi's name (${WIFI_HIDDEN[*]}) from every app that may not use Location, and SLL needs it"
+    info "to tell a trusted Wi-Fi from another. So macOS asks now, on this screen, whether Secure Localhost Loophole"
+    info "may use Location: choose Allow. SLL reads only the Wi-Fi's name and security, never where the Mac is. This"
+    info "waits up to 2 minutes for your answer. Every install gives the app a new signature, so on a Mac that hides"
+    info "the name, macOS asks again after each one."
+    if ((DRY_RUN)); then
+        report=$dir/sll-location.XXXXXX
+    elif ! report=$("$MKTEMP" "$dir/sll-location.XXXXXX"); then
+        warn "mktemp failed in $dir, so Location wasn't asked for: the admin page's Ask for Location asks"
+        FAILED=1
+        LOCATION_SUMMARY="not asked: no temporary file for the answer (above)"
+        return 0
+    else
+        LOCATION_REPORT=$report
+    fi
+    show_note "waits until it exits, up to 2 minutes; the answer comes back in that temporary file, removed after" \
+        "$OPEN" -W -n "$APP" --args location-request --out "$report"
+    if ((DRY_RUN)); then
+        LOCATION_SUMMARY="a real run asks (step 9), since macOS hides the Wi-Fi's name"
+        return 0
+    fi
+    "$OPEN" -W -n "$APP" --args location-request --out "$report" || rc=$?
+    if ((rc == 0)); then
+        location_outcome "$report"
+    else
+        warn "open failed (exit $rc, above), so macOS didn't ask: the admin page's Ask for Location asks, on the" \
+            "Wi-Fi's row in Networks"
+        FAILED=1
+        LOCATION_SUMMARY="not asked: open failed (above)"
+    fi
+    forget_report
+}
+
+location_outcome() { # REPORT: what location-request wrote, one line of JSON (format sll/location-request/1): status
+    # and ssid_readable, never the name. Says what macOS answered, and sets LOCATION_SUMMARY. plutil reads JSON
+    local format="" status="" readable="" why="its answer was unreadable"
+    if [[ ! -s $1 ]]; then
+        why="location-request wrote no answer"
+    else
+        format=$("$PLUTIL" -extract format raw -o - "$1" 2>/dev/null) || format=""
+        if [[ $format == sll/location-request/1 ]]; then
+            status=$("$PLUTIL" -extract status raw -o - "$1" 2>/dev/null) || status=""
+            readable=$("$PLUTIL" -extract ssid_readable raw -o - "$1" 2>/dev/null) || readable=""
+        fi
+    fi
+    case $status in
+    authorized)
+        if [[ $readable == true ]]; then
+            info "Location: allowed, and the daemon reads the Wi-Fi's name."
+            LOCATION_SUMMARY="allowed, and the daemon reads the Wi-Fi's name"
+        else
+            info "Location: allowed, but the Wi-Fi's name still isn't readable here: the admin page says more."
+            LOCATION_SUMMARY="allowed, but the Wi-Fi's name still isn't readable (the admin page says more)"
+        fi
+        ;;
+    denied)
+        info "Location: denied, and macOS won't ask again. To allow it, turn it on in System Settings › Privacy &"
+        info "Security › Location Services (Secure Localhost Loophole). Until then, no rule trusts a Wi-Fi whose name"
+        info "macOS hides."
+        LOCATION_SUMMARY="denied: turn it on in System Settings › Privacy & Security › Location Services"
+        ;;
+    off)
+        info "Location Services are off for the whole Mac. Turn them on in System Settings › Privacy & Security ›"
+        info "Location Services, then run install.sh again, or use Ask for Location on the admin page."
+        LOCATION_SUMMARY="Location Services are off for the whole Mac (above)"
+        ;;
+    restricted)
+        info "Location: restricted by a configuration profile or parental controls, so it can't be allowed here."
+        LOCATION_SUMMARY="restricted by a configuration profile or parental controls"
+        ;;
+    not_determined)
+        info "Location: no answer within 2 minutes. Ask for Location on the admin page asks again."
+        LOCATION_SUMMARY="no answer: Ask for Location on the admin page asks again"
+        ;;
+    *) # unknown, or no report, or one this install can't read
+        if [[ $status == unknown ]]; then why="Core Location gave location-request no answer"; fi
+        warn "macOS didn't say whether Secure Localhost Loophole may use Location ($why). If the admin page says" \
+            "macOS hides the Wi-Fi's name, its Ask for Location asks again; or run install.sh again."
+        FAILED=1
+        LOCATION_SUMMARY="macOS didn't say (above)"
+        ;;
+    esac
+}
+
+forget_report() { # the file location-request answered in, if any: removed once read, and at exit
+    if [[ -z ${LOCATION_REPORT:-} ]]; then return 0; fi
+    "$RM" -f "$LOCATION_REPORT" || warn "couldn't remove $LOCATION_REPORT: remove it yourself"
+    LOCATION_REPORT=""
+}
+
 step_done() {
     CURRENT_STEP=""
     section "Done"
@@ -542,6 +757,8 @@ step_done() {
     else
         say "loophole is running from $LIB, as a LaunchAgent in your session."
     fi
+    say "Location: the install asks for it at its end, only when macOS hides the Wi-Fi's name. This time:"
+    say "  ${LOCATION_SUMMARY:-not asked}."
     say "Next:"
     say "  1. Open http://localhost:$ADMIN_PORT/ on this Mac."
     say "  2. Trust networks: connect everything you'll use there first (Wi-Fi and Ethernet, say). Nothing opens"
@@ -549,12 +766,17 @@ step_done() {
     say "  3. Add a device: Touch ID, then scan the QR code with the iPad's or iPhone's camera (README.md, Enrolling"
     say "     a device)."
     say "  4. Expose the services you want; each is simply on or off."
-    say "Check on it with $LOOPHOLE status."
+    quote_word "$LOOPHOLE"
+    say "Check on it with loophole status. loophole is the app's executable, a path with spaces, so type it quoted:"
+    say "  $REPLY status"
+    say "or add this line to your shell's startup file (~/.zshrc, say), and type just loophole:"
+    say "  alias loophole='\"$LOOPHOLE\"'"
 }
 
 main() {
-    DRY_RUN=0 YES=0 FAILED=0 SUDO_ASKED=0 HAD_INSTALL=0 PURGE=0 CURRENT_STEP="" REPLY=""
-    SMGW_NOTE=() STATE_MISSING=() NEEDED=()
+    DRY_RUN=0 YES=0 FAILED=0 SUDO_ASKED=0 HAD_INSTALL=0 HAD_OLD_LAYOUT=0 PURGE=0 CURRENT_STEP="" REPLY=""
+    LOCATION_REPORT="" LOCATION_SUMMARY=""
+    SMGW_NOTE=() STATE_MISSING=() NEEDED=() WIFI_SHOWN=() WIFI_HIDDEN=() WIFI_UNREAD=()
     parse_args "$@"
     choose_root
     trap on_exit EXIT
@@ -567,11 +789,13 @@ main() {
     step_firewall
     step_keys
     step_start
+    step_location
     step_done
 }
 
 on_exit() {
     local rc=$?
+    forget_report
     if ((SUDO_ASKED)); then forget_sudo; fi
     if ((rc != 0 && rc != 2)) && [[ -n $CURRENT_STEP ]]; then
         printf '\ninstall.sh: stopped in %s; nothing after it ran. Fix the cause, then run install.sh again.\n' \

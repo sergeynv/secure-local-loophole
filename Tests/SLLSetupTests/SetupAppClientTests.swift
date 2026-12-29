@@ -29,11 +29,11 @@ final class SetupAppClientTests: XCTestCase {
         return (session, events, ends)
     }
 
-    func testTheAppGetsTheRequestAsOneLineOnStdinAndOnlyEnrollInArgv() throws {
+    func testTheAppGetsTheRequestAsOneLineOnStdinAndOnlySetupWindowInArgv() throws {
         let copy = temporaryFile()
         // The command arrives as $1, alone; the environment is only the launcher's.
         let script = """
-            [ "$1" = enroll ] && [ $# -eq 1 ] && [ -z "$HOME" ] && [ "$PATH" = /usr/bin:/bin ] || exit 9
+            [ "$1" = setup-window ] && [ $# -eq 1 ] && [ -z "$HOME" ] && [ "$PATH" = /usr/bin:/bin ] || exit 9
             IFS= read -r l; printf '%s\\n' "$l" > '\(copy.path)'; printf '%s' '\(startedLine)'; cat > /dev/null
             """
         let (session, _, ends) = try run(script)
@@ -257,7 +257,7 @@ final class SetupAppClientTests: XCTestCase {
     func testAnAppThatCantStartThrowsAndCallsNothing() {
         let ends = Recorder<SetupAppError?>()
         XCTAssertSetupError(
-            try SetupAppLauncher(executable: "/nonexistent/loophole-setup").start(
+            try SetupAppLauncher(executable: "/nonexistent/loophole").start(
                 F.request(), onEvent: { _ in }, onEnd: { ends.add($0) }), .notInstalled)
         let marker = temporaryFile()
         XCTAssertSetupError(
@@ -266,7 +266,9 @@ final class SetupAppClientTests: XCTestCase {
         usleep(200_000)
         XCTAssertEqual(ends.all.count, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "a bad request spawns nothing")
-        XCTAssertEqual(SetupAppLauncher().executable, InstallPaths.appExecutable)
+        // The daemon spawns its own installed executable, the app bundle's: the window is the same app.
+        XCTAssertEqual(SetupAppLauncher().executable, InstallPaths.daemonExecutable)
+        XCTAssertEqual(SetupAppLauncher().leadingArguments, [])
         XCTAssertEqual(SetupAppLauncher().environment, ["PATH": "/usr/bin:/bin"])
     }
 
@@ -316,7 +318,7 @@ final class SetupAppClientTests: XCTestCase {
             let (c, _, _) = try run("exec sleep 30")
             _ = c.waitForStart(timeout: 0.2)
             XCTAssertTrue(eventually { a.hasEnded && b.hasEnded && c.hasEnded })
-            _ = try? SetupAppLauncher(executable: "/nonexistent/loophole-setup").start(F.request(), onEvent: { _ in }, onEnd: { _ in })
+            _ = try? SetupAppLauncher(executable: "/nonexistent/loophole").start(F.request(), onEvent: { _ in }, onEnd: { _ in })
         }
         XCTAssertTrue(eventually { Self.openPipes() <= before }, "\(Self.openPipes()) pipe ends open, \(before) before")
     }

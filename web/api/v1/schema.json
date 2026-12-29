@@ -898,6 +898,10 @@
         "unusable": {
           "type": "string",
           "description": "Trusted, but nothing can open on it, and why."
+        },
+        "ssid_hidden": {
+          "const": true,
+          "description": "A Wi-Fi interface whose network's name macOS hides from the daemon (ipconfig prints none, or <redacted>, and Location doesn't allow reading it): State.location says what would show it. Absent otherwise."
         }
       },
       "additionalProperties": false,
@@ -960,6 +964,69 @@
         "service",
         "status"
       ]
+    },
+    "Location": {
+      "type": "object",
+      "properties": {
+        "needed": {
+          "type": "boolean",
+          "description": "A Wi-Fi interface that's up has its network's name hidden now: Location would show it."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "unknown",
+            "not_determined",
+            "authorized",
+            "denied",
+            "restricted",
+            "off"
+          ],
+          "description": "What macOS says about Location for Secure Localhost Loophole, from Core Location's delegate: unknown until it first answered (not consulted before a name was hidden, or no answer yet; never read as not granted), not_determined (asking shows macOS's prompt), authorized, denied (only System Settings changes it), restricted (a profile or parental controls), off (Location Services are off for the whole Mac)."
+        },
+        "asked": {
+          "type": "boolean",
+          "description": "The page's Ask for Location launched loophole location-request during this run."
+        },
+        "asking": {
+          "type": "boolean",
+          "description": "loophole location-request runs now: macOS's prompt may be on the Mac's screen."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "asked",
+        "asking",
+        "needed",
+        "status"
+      ],
+      "description": "Location for the app, which shows a Wi-Fi network's name macOS hides otherwise (docs/DESIGN.md 4)."
+    },
+    "LocationAnswer": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "unknown",
+            "not_determined",
+            "authorized",
+            "denied",
+            "restricted",
+            "off"
+          ],
+          "description": "As known when answered: macOS's answer to its prompt shows in the state later."
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "message",
+        "status"
+      ],
+      "description": "POST /api/v1/location/request: what asking did."
     },
     "Log": {
       "type": "object",
@@ -1724,6 +1791,9 @@
         },
         "device_signer": {
           "$ref": "#/$defs/Signer"
+        },
+        "location": {
+          "$ref": "#/$defs/Location"
         }
       },
       "additionalProperties": false,
@@ -1735,6 +1805,7 @@
         "home",
         "interfaces",
         "listeners",
+        "location",
         "notices",
         "rules",
         "services",

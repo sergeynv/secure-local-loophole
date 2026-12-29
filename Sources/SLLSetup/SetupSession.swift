@@ -423,7 +423,7 @@ public enum DisplayText {
 
 // MARK: The session's loop
 
-/// Drives a session: the daemon's lines in, the user's actions and the end out. loophole-setup feeds it stdin, a 1 s
+/// Drives a session: the daemon's lines in, the user's actions and the end out. The setup window feeds it stdin, a 1 s
 /// timer and the window's buttons; the tests feed it directly.
 ///
 /// `emit` is called under the runner's lock, in order: `closed` exactly once and last, whatever closes the session

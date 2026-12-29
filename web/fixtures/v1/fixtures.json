@@ -5,6 +5,7 @@
     "certificates/": "Certificate",
     "devices/": "Device",
     "errors/": "Error",
+    "location/": "LocationAnswer",
     "log.json": "Log",
     "proposal/": "Proposal",
     "requests/add-service": "AddServiceRequest",

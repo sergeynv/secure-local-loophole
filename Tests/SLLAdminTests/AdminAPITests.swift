@@ -82,6 +82,10 @@ final class FakeGateway: AdminGateway, @unchecked Sendable {
         return result(SetupStarted(address: address ?? Samples.ip("10.20.30.15"), expires: Samples.now.addingTimeInterval(600)))
     }
     func cancelSetup() async -> AdminResult<SetupCancelled> { note("cancel"); return result(SetupCancelled()) }
+    func requestLocation() async -> AdminResult<LocationRequested> {
+        note("location")
+        return result(LocationRequested(status: .notDetermined, message: "macOS asks on this Mac's screen"))
+    }
     func sockets() async -> AdminResult<SocketTable> { note("sockets"); return result(Samples.socketTable) }
     func logTail(_ n: Int) async -> [String] { note("log \(n)"); return ["a", "b"] }
     func certificate(_ id: CertificateID) async -> HeldCertificate? {
@@ -398,6 +402,7 @@ final class AdminAPITests: XCTestCase {
             "POST /api/v1/setup/cancel": (post("/api/v1/setup/cancel"), "SetupAnswer"),
             "POST /api/v1/devices/{device}/remove": (post("/api/v1/devices/\(device)/remove"), "Device"),
             "POST /api/v1/devices/{device}/name": (post("/api/v1/devices/\(device)/name", #"{"name":"Kitchen iPad"}"#), "Device"),
+            "POST /api/v1/location/request": (post("/api/v1/location/request"), "LocationAnswer"),
         ]
         for route in routes {
             let key = "\(route["method"] as? String ?? "") \(route["path"] as? String ?? "")"
@@ -465,6 +470,7 @@ final class AdminAPITests: XCTestCase {
             ("/api/v1/networks/office-wifi/rename", #"{"name":"floor-3-wifi"}"#),
             ("/api/v1/networks/Office_WiFi/rename", #"{"id":"floor-3-wifi"}"#),
             ("/api/v1/setup/cancel", "not json"),
+            ("/api/v1/location/request", #"{"ask":true}"#),
         ]
         for (path, body) in bad {
             let r = await u.handle(post(path, body))
@@ -529,6 +535,7 @@ final class AdminAPITests: XCTestCase {
         _ = await u.handle(post("/api/v1/setup/cancel"))
         _ = await u.handle(post("/api/v1/devices/\(device)/remove"))
         _ = await u.handle(post("/api/v1/devices/\(device)/name", #"{"name":"Kitchen iPad"}"#))
+        _ = await u.handle(post("/api/v1/location/request", ""))
         _ = await u.handle(request(.GET, "/api/v1/networks/proposal"))
         _ = await u.handle(request(.GET, "/api/v1/networks/proposal?interfaces=en8"))
         _ = await u.handle(request(.GET, "/api/v1/log?n=5000"))
@@ -536,7 +543,7 @@ final class AdminAPITests: XCTestCase {
             "trust en0,en8 10.20.30.0/23,10.20.40.0/23", "remove rule office-wifi", "rename rule office-wifi floor-3-wifi",
             "rename rule office-wifi Floor 3", "replace 10.20.30.0/23", "remove ca 12",
             "change notes - true -", "remove service notes", "setup 10.20.40.15", "setup -", "cancel", "remove device \(device)",
-            "rename \(device) Kitchen iPad", "proposal all", "proposal en8", "log 1000",
+            "rename \(device) Kitchen iPad", "location", "proposal all", "proposal en8", "log 1000",
         ])
         let bad = await u.handle(request(.GET, "/api/v1/networks/proposal?interfaces=en0,;rm"))
         XCTAssertEqual(bad.code, 400)

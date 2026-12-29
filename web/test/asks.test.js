@@ -192,14 +192,15 @@ test("rules, devices: remove and rename, each one request", { skip: SKIP }, asyn
   await p.close();
 });
 
-test("Add a device: Confirm on the Mac while the setup app asks for Touch ID; then where the setup is open; Cancel", { skip: SKIP }, async () => {
+test("Add a device: Confirm on the Mac while its setup window asks for Touch ID; then where the setup is open; Cancel", { skip: SKIP }, async () => {
   /** @type {((a: any) => void) | null} */
   let release = null;
   let s = fixture("state/desk.json");
   const p = await openPage({ state: () => s, answer: (req) => (req.url === "/api/v1/setup" ? new Promise((done) => { release = done; }) : undefined) });
   click(p.window, p.$("setup"));
   await settle();
-  assert.equal(message(p).text, "Confirm on the Mac: the setup app asks for Touch ID, then shows the QR code in its window there.");
+  assert.equal(message(p).text,
+    "Confirm on the Mac: Secure Localhost Loophole asks for Touch ID, then shows the QR code in its window there.");
   assert.ok(p.$("setup").disabled);
   assert.deepEqual(p.posts(), [{ path: "/api/v1/setup", body: {} }]);
   assert.deepEqual(p.posts()[0].body, fixture("requests/setup-default.json"));

@@ -256,6 +256,19 @@
         404,
         422
       ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/location/request",
+      "request": "EmptyRequest",
+      "answer": "LocationAnswer",
+      "statuses": [
+        200,
+        400,
+        409,
+        503
+      ],
+      "note": "Launches loophole location-request through LaunchServices (open -W -n <the app> --args location-request), which asks macOS for Location (its prompt, on the Mac's screen), while a Wi-Fi network's name is hidden and Location is unknown or not answered; one at a time. 409 location-not-needed when no name is hidden; location-denied, location-restricted or location-off when only System Settings can change it."
     }
   ]
 }

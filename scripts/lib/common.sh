@@ -184,12 +184,22 @@ set_paths() { # [ROOT]: every system path; ROOT is only ever set by the tests' d
     SLEEP=$R/bin/sleep
     LAUNCHCTL=$R/bin/launchctl
     SOCKETFILTERFW=$R/usr/libexec/ApplicationFirewall/socketfilterfw
+    # Location (install.sh's step 9): ipconfig to tell whether macOS hides the Wi-Fi's name, open to launch the app
+    # through LaunchServices, mktemp for the file its answer comes back in.
+    IPCONFIG=$R/usr/sbin/ipconfig
+    OPEN=$R/usr/bin/open
+    MKTEMP=$R/usr/bin/mktemp
     CONSOLE=$R/dev/console
     # Installed, root-owned (SLLSetup's InstallPaths).
     LIBEXEC_PARENT=$R/usr/local/libexec
     LIB=$LIBEXEC_PARENT/secure-local-loophole
-    LOOPHOLE=$LIB/loophole
     APP=$LIB/$APP_NAME
+    # The daemon, the CLI and the setup window, one binary: the app's main executable, so what it's granted (Location)
+    # is the app's. Its path has spaces.
+    LOOPHOLE=$APP/Contents/MacOS/loophole
+    # The old layout's daemon, a bare binary beside the setup app (whose executable was loophole-setup): only to tell
+    # an install of that layout, and to remove its firewall entry.
+    OLD_LOOPHOLE=$LIB/loophole
     # Your uid, the only account whose loophole serve serves (docs/DESIGN.md 11).
     INSTALLER_UID=$LIB/installer-uid
     AGENTS_DIR=$R/Library/LaunchAgents

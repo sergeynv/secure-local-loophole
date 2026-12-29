@@ -221,6 +221,7 @@ export type Interface = {
   trusted: boolean;
   reason: string;
   unusable?: string;
+  ssid_hidden?: true;
 };
 
 export type Listener = {
@@ -232,6 +233,18 @@ export type Listener = {
   ca: number;
   status: "open" | "held" | "failed";
   reason?: string;
+};
+
+export type Location = {
+  needed: boolean;
+  status: "unknown" | "not_determined" | "authorized" | "denied" | "restricted" | "off";
+  asked: boolean;
+  asking: boolean;
+};
+
+export type LocationAnswer = {
+  status: "unknown" | "not_determined" | "authorized" | "denied" | "restricted" | "off";
+  message: string;
 };
 
 export type Log = {
@@ -419,6 +432,7 @@ export type State = {
   devices: Array<Device>;
   setup?: Setup;
   device_signer?: Signer;
+  location: Location;
 };
 
 export type Subnet = string;

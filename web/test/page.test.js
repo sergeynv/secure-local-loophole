@@ -19,8 +19,8 @@ process.env.TZ = "UTC";
 const banners = (p) => [...p.$("banners").children].map((b) => b.className + ": " + b.textContent);
 
 test("the page renders every state fixture", { skip: SKIP }, async () => {
-  assert.deepEqual(STATES, ["away", "desk", "first-install", "new-router", "refused", "replaced", "setup-open", "setup-redeemed",
-    "starting", "troubles"]);
+  assert.deepEqual(STATES, ["away", "desk", "first-install", "hidden-name", "location-denied", "new-router", "refused",
+    "replaced", "setup-open", "setup-redeemed", "starting", "troubles"]);
   for (const name of STATES) {
     const p = await openPage({ state: fixture("state/" + name + ".json") });
     assert.equal(p.$("offline").hidden, true, name + ": " + p.text("offline"));

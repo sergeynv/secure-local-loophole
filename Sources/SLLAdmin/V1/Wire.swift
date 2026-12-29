@@ -77,6 +77,21 @@ public struct StateWire: Encodable, Sendable {
         let reason: String
         /// Trusted, but nothing can open on it, and why.
         let unusable: String?
+        /// A Wi-Fi interface whose network's name macOS hides from the daemon: `location` says what would show it.
+        let ssidHidden: Bool?
+    }
+
+    /// Location for the app (docs/DESIGN.md 4).
+    public struct Location: Encodable, Sendable {
+        /// A Wi-Fi network's name is hidden now: Location would show it.
+        let needed: Bool
+        /// `unknown` (Core Location hasn't answered: not consulted, no name hidden yet, or no answer yet),
+        /// `not_determined`, `authorized`, `denied`, `restricted`, `off`.
+        let status: String
+        /// The page's Ask for Location launched the request during this run.
+        let asked: Bool
+        /// The request runs now: macOS's prompt may be on the Mac's screen.
+        let asking: Bool
     }
 
     /// A service's or home's state: `off`; `live` at these addresses; `waiting`, and why.
@@ -204,6 +219,7 @@ public struct StateWire: Encodable, Sendable {
     let devices: [Device]
     let setup: Setup?
     let deviceSigner: Signer?
+    let location: Location
 
     public init(_ s: GatewayState, version: String) {
         generation = s.generation
@@ -227,6 +243,9 @@ public struct StateWire: Encodable, Sendable {
         devices = s.devices.map(Device.init)
         setup = s.setup.map(Setup.init)
         deviceSigner = s.deviceSigner.map { Signer(sha256: $0.hex, certificate: CertificateID(kind: .signer, sha256: $0).description) }
+        location = Location(
+            needed: s.location.needed, status: s.location.status.rawValue, asked: s.location.asked,
+            asking: s.location.asking)
     }
 }
 
@@ -238,7 +257,7 @@ extension StateWire.Interface {
             bsd: o.bsdName, kind: o.kind.rawValue, label: o.label, name: facts.name, address: o.ipv4?.description,
             subnet: o.subnet?.description, ssid: o.ssid, security: o.security, router: o.router?.description,
             routerMAC: o.routerMAC?.description, network: i.trust.networkID, trusted: i.trust.isTrusted, reason: i.trust.reason,
-            unusable: i.unusable)
+            unusable: i.unusable, ssidHidden: o.ssidHidden ? true : nil)
     }
 }
 
@@ -473,6 +492,19 @@ public struct SetupWire: Encodable, Sendable {
         cancelled = true
         address = nil
         expires = nil
+    }
+}
+
+// MARK: Location
+
+/// `POST /api/v1/location/request`: what asking did.
+public struct LocationWire: Encodable, Sendable {
+    let status: String
+    let message: String
+
+    public init(_ r: LocationRequested) {
+        status = r.status.rawValue
+        message = r.message
     }
 }
 

@@ -47,7 +47,9 @@ SLL is the successor of smgw (secure-mac-gateway), a working prototype. SLL is a
    │ http(s)://<addr>:9171/setup/   only during an enrollment       client certificate OPTIONAL
    ▼ trusted networks only, each listener pinned to its interface (IP_BOUND_IF)
 ┌──────────────────────────────────────── this Mac ────────────────────────────────────────┐
-│ loophole serve   LaunchAgent in the user's Aqua session; root-owned binary                │
+│ Secure Localhost Loophole.app/Contents/MacOS/loophole: one root-owned binary, three uses   │
+│                                                                                            │
+│ loophole serve   LaunchAgent in the user's Aqua session; the app's main executable         │
 │   netwatch      SCDynamicStore events (60 s poll as a safety net) ─► trust per interface  │
 │   CAs           server CA keys in the Secure Enclave, no presence; one server cert per CA  │
 │   device signer Secure Enclave key, no presence; signs device certificates only           │
@@ -55,19 +57,41 @@ SLL is the successor of smgw (secure-mac-gateway), a working prototype. SLL is a
 │   engine        swift-nio-ssl ─► device list on every request ─► HTTP/1.1, SSE, WebSocket  │
 │                   └─► 127.0.0.1:<port>  (the service, unchanged)                           │
 │   admin         127.0.0.1:9171, [::1]:9171: the page and its API, this user's processes only│
+│   Location      checked in as an app at start; Core Location read when ipconfig hides a    │
+│                 Wi-Fi's name, never asked; CoreWLAN read on the main thread                │
 │                                                                                            │
-│ Secure Localhost Loophole.app (loophole-setup)   spawned for one enrollment, then gone:    │
-│   Touch ID ─► the QR window (sharingType = .none) ─► Approve or Reject; holds no keys      │
+│ loophole setup-window   the same binary, spawned by the daemon for one enrollment, then    │
+│   gone: Touch ID ─► the QR window (sharingType = .none) ─► Approve or Reject; no keys      │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 | Process | Runs as | Holds | Talks to |
 |---|---|---|---|
-| `loophole serve` | the user, LaunchAgent (`LimitLoadToSessionType: Aqua`); only the account that installed it, any other exits 0 at once (section 11) | the SE key blobs (through the keychain), server keys on disk, the device list in memory | the network, 9171, the setup app over pipes |
-| `loophole-setup` in `Secure Localhost Loophole.app` | the user, spawned by the daemon | the enrollment code, while its window is open | the daemon, JSON lines on stdin and stdout |
+| `loophole serve` | the user, LaunchAgent (`LimitLoadToSessionType: Aqua`); only the account that installed it, any other exits 0 at once (section 11) | the SE key blobs (through the keychain), server keys on disk, the device list in memory | the network, 9171, the setup window over pipes |
+| `loophole setup-window` | the user, spawned by the daemon from its own installed path | the enrollment code, while its window is open | the daemon, JSON lines on stdin and stdout |
+| `loophole location-request` | the user, launched through LaunchServices (`open -W -n <the app> --args …`) by install.sh or, for the page, the daemon | nothing: macOS's prompt, a report of the answer | Core Location; a report file |
 | `loophole` CLI | the user, in a terminal | nothing | the daemon through 9171 (`status`), or nothing (`keys`, `selftest`, `version`) |
 
-The Touch ID sheet names the app by its `CFBundleName`, hence the app bundle. The daemon never shows a window.
+All of them are one binary, `loophole`, the main executable of `Secure Localhost Loophole.app`. The Touch ID sheet and the Location prompt name the app by its `CFBundleName`, and macOS charges what the daemon is granted (Location, [4](#4-trusted-networks-and-cas)) to that app. The daemon never shows a window.
+
+**One app bundle** (decided 2026-12-27, for Location). macOS grants Location to an app, identified by its bundle's main executable: a grant to a separate setup app wouldn't cover a daemon outside its bundle that it didn't start. So the daemon is the bundle's executable, and the LaunchAgent runs it:
+
+```text
+ /usr/local/libexec/secure-local-loophole/                 root:wheel, 755, no symlink anywhere
+   Secure Localhost Loophole.app/Contents/Info.plist       local.secure-local-loophole; CFBundleExecutable loophole;
+                                                           LSUIElement; the Location prompt's words
+   Secure Localhost Loophole.app/Contents/MacOS/loophole   the daemon, the CLI and the setup window
+   Secure Localhost Loophole.app/Contents/_CodeSignature/  ad hoc, hardened runtime, the Location entitlement
+   web/  local.secure-local-loophole.plist  installer-uid  as before
+```
+
+**The setup window is the same binary** (`loophole setup-window`), not a helper app nested in the bundle:
+- one code identity for everything: the keychain items' ACL, the firewall entry and the Location grant all name one app, and there's no nested code to sign first or second Info.plist to keep in step;
+- the Touch ID sheet names the bundle of the process that asks: the window runs as the app's own executable, so the sheet still says "Secure Localhost Loophole";
+- a helper would gain nothing: a child the daemon spawns is charged to the daemon's app anyway, and a second executable would be one more file to keep root-owned and check;
+- the cost: the daemon's binary links AppKit and LocalAuthentication, which only the window touches. `loophole`'s main hands `setup-window` to `SLLSetupWindow` first, on the main thread, before anything async, and the daemon's own paths never reach AppKit.
+
+The window keeps every property it had as a separate app: it runs only as the installed copy (`TrustedPath`) and only with that one argument; Touch ID first; the code drawn only in the window, `sharingType = .none`, never readable from 9171; Approve and Reject after redemption; the strict JSON-lines protocol both ways. The daemon spawns it with `posix_spawn`: pipe ends moved to fd 16 and up with close-on-exec, nothing else inherited, a reader thread to EOF, bounded writes, SIGTERM then SIGKILL, always reaped.
 
 **Targets** (SwiftPM, the package at the repo's root):
 
@@ -75,12 +99,14 @@ The Touch ID sheet names the app by its `CFBundleName`, hence the app bundle. Th
 |---|---|
 | `SLLCore` | IPv4, fingerprints, ids, names; the config (rules, services, CAs, devices) and its files; trust rules; the exposure plan; interface labels |
 | `SLLCerts` | Templates, the CA set and its planning, server certificates, the device signer and identities, PKCS#12, profiles, certificate details |
-| `SLLNet` | Interfaces, `ipconfig`, classification, the watcher, listener plan, set and factory, the socket scan |
+| `SLLNet` | Interfaces, `ipconfig`, classification, the watcher, listener plan, set and factory, the socket scan; a hidden Wi-Fi name: Core Location and CoreWLAN |
 | `SLLProxy` | The engine: TLS, the gate, the proxy, the WebSocket relay, limits |
 | `SLLWeb` | The home and setup responders, the web folder |
 | `SLLAdmin` | `AdminGateway`, the protocol the API calls the daemon through, with typed answers; the 9171 server, router, guards, peer lookup; the API's JSON and the sockets view |
 | `SLLDaemon` | The `Gateway` actor, the CLI |
-| `loophole`, `loophole-setup` | Executables |
+| `SLLSetup` | The setup window's protocol, the daemon's client for it, the session, the Touch ID gate, the QR code |
+| `SLLSetupWindow` | The setup window: AppKit, run as `loophole setup-window` |
+| `loophole` | The one executable: the daemon, the CLI, or the setup window |
 
 ## 3. Keys and certificates
 
@@ -143,9 +169,51 @@ Devices never notice: the CA they trust is the same.
 
 | Kind | A rule holds | Read from |
 |---|---|---|
-| Wi-Fi | SSID; security class (`PSK\|SAE` for WPA2 or WPA3 Personal, `8021X`); the subnet | `ipconfig getsummary`: it shows the SSID without Location permission |
+| Wi-Fi | SSID; security class (`PSK\|SAE` for WPA2 or WPA3 Personal, `8021X`); the subnet | `ipconfig getsummary`: on macOS 26 it shows the SSID without Location. Where it hides it, CoreWLAN, once the app may use Location (below) |
 | Ethernet | The router's /32 and its hardware address; the subnet; the DHCP domain, when DHCP gave one | `ipconfig getsummary`; the hardware address from macOS's network signature for the interface, else the routing table's ARP entry |
 | Never | Open or WEP Wi-Fi; link-local; iPhone and iPad links; Thunderbolt Bridge; tunnels and VPNs | |
+
+**The Wi-Fi's name and Location** (decided 2026-12-27, with the app bundle, [2](#2-components-and-processes); changed 2026-12-29 after a spike). Some macOS releases show the SSID to `ipconfig getsummary` without Location (26.6 here); others redact it everywhere unless the app may use Location: ipconfig, `scutil`, `system_profiler` and `networksetup` all print `<redacted>` (26.0.1). A rule can't trust a network without its name. Per Wi-Fi interface that's up with an address, its link up as ipconfig reports it (a link that's down has no name to hide, though its address may linger a moment):
+
+| ipconfig | Location for the app | The daemon |
+|---|---|---|
+| Shows the SSID | Never consulted | Uses it, as always. Core Location isn't started |
+| Hides it (`<redacted>`, or no `SSID` line) | Unknown, or not answered | Nothing: it never asks from the agent. The install asked (below); the page offers **Ask for Location**, which launches the request through LaunchServices |
+| Hides it | Allowed | Reads the SSID in process through CoreWLAN, on the main thread, and the security where ipconfig printed none, in ipconfig's words (`WPA2_PSK`, `WPA3_SAE`, `WPA2_8021X`, `NONE`, …), into the same fields: the classifier and the rules see what they always saw |
+| Hides it | Denied, restricted, or Location Services off | Nothing: the name stays hidden, so no rule trusts it (fail closed). The page says why, and where to turn it on |
+
+**What the spike found** (an ad hoc signed, hardened-runtime app with the Location entitlement, on the 26.0.1 Mac):
+
+| Case | The SSID |
+|---|---|
+| Location Services off for the whole Mac | Nobody gets it |
+| C1: the executable as a command in Terminal | No, and it can't even ask |
+| C2: the app opened through LaunchServices (`open -W -n <app> --args …`), asking from a thread with its own run loop, waiting up to 120 s for the delegate's answer, then reading CoreWLAN | **Yes**: the prompt appears, the user allows. No check-in needed |
+| C3: the same executable spawned by another process | No: it's judged as its parent |
+| C4: the same executable as a LaunchAgent | No, though Core Location answers authorized there (C4b, once a grant exists) |
+| **C4c: the LaunchAgent, once it checks in as an app** on the main thread (`NSApplication.shared`, `.accessory`, `finishLaunching()`, the main run loop for a second), then reads CoreWLAN on the main thread | **Yes**, under the app's grant |
+| C4d: an SMAppService agent without the check-in | No |
+| C5: the app re-signed (a new ad hoc cdhash) | The grant is lost until it's given again |
+| C6: a second executable in the bundle, its own identifier | No: the grant covers only `CFBundleExecutable` |
+| C7: reads from another thread, minutes later, the main thread in `serve`'s run loop | **Not tested yet** |
+
+So:
+- **`loophole serve` checks in as an app at start** (`AppCheckIn.swift`): after the gate and before anything reads the Wi-Fi, on the main thread, C4c's steps. The main thread then runs its run loop (`CFRunLoopRun`), never `NSApplication.run()`.
+- **Every CoreWLAN read runs on the main thread** (`MainThreadWiFiReader`): the watcher's queue queues the read on the main queue, which the main run loop serves, and waits at most 2 s; a read that doesn't come back in time is no reading (the name stays hidden). That's C4c's way, the only one proven until C7.
+- **The prompt comes only from `loophole location-request [--out FILE]`, launched through LaunchServices** (C2), never from the agent, whose fresh prompt is unproven:
+  - it refuses unless it's the installed bundle's executable;
+  - it asks Core Location from a thread with its own run loop, and waits up to 120 s for the delegate's answer;
+  - it reads CoreWLAN once, on the main thread;
+  - it writes a one-line JSON report (`format`, `status`, `asked`, `ssid_readable`, `wifi_interfaces`; never the name itself) to FILE, or stdout, and exits.
+- **The install raises the prompt** (section 11's step 9), as the user, only where it's needed: when `ipconfig getsummary` hides the name of a connected Wi-Fi interface, it runs `open -W -n <the app> --args location-request --out <a temporary file>`, then says what came of it (granted, denied, Location Services off, restricted, no answer). Where ipconfig shows the name, it skips this with a line. Every install signs the app anew, so macOS forgets the grant (C5) and asks again, on every install that needs it.
+- **The page's Ask for Location** makes the daemon run `/usr/bin/open -W -n <the app> --args location-request`, one at a time, on a thread of its own (`-W`: the daemon learns when it's over, and asks Core Location again then, with a fresh manager, since the grant went to another process of the app). The state's `location.asking` says it runs; the page says macOS is asking on the Mac's screen.
+- **The status** is what Core Location's delegate said on a running run loop, its first `locationManagerDidChangeAuthorization`: the manager's own property, read just after making it, says "not determined" before locationd has answered, even in runs that read the name. Until the first answer, the status is `unknown`, never read as "not granted". The page tells not determined, denied, restricted, Location Services off and unknown apart.
+- **When it's consulted:** in the daemon, only once a name is hidden; never on a Mac whose ipconfig shows the name. The state reads only what's already known, and the page's request is refused (409) when no name is hidden.
+- **The signature:** under the hardened runtime, Core Location refuses a process whose signature doesn't name `com.apple.security.personal-information.location`, so the app is signed with that entitlement (`Support/loophole.entitlements`). It isn't a restricted entitlement: ad hoc signing carries it with no provisioning profile. Checked on this Mac: `codesign` signs and verifies the bundle, `codesign -d --entitlements` shows it, and the signed binary launches.
+- **What it takes from CoreWLAN:** an SSID of 1 to 32 bytes of UTF-8 with no control, format or invisible character (it would break a log line, or read like another network on the page), never `<redacted>`; anything else stays hidden.
+- **The page:** Networks says, on a hidden Wi-Fi's row, "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location", with Ask for Location while unknown or unanswered, that macOS is asking while the request runs, or where to turn it on (System Settings › Privacy & Security › Location Services) once denied or off. The state's JSON has `location` {`needed`, `status`, `asked`, `asking`} and the interface's `ssid_hidden`.
+- **Uninstalling can't revoke a grant:** it stays in System Settings, which is the only place to turn it off.
+- **Open** (step 11): C7, whether the daemon's reads keep working for minutes, across Wi-Fi off and on; and whether an app that checked in but never runs AppKit's event loop is ever treated as not responding, at logout above all.
 
 **What an Ethernet rule pins** (decided after an office's second DHCP server renewed a lease, 2026-12-27): the subnet, the router's /32 (`router_in`), the router's hardware address (`router_mac`), and the DHCP domain when DHCP gave one. **Not the DHCP server.** Offices run redundant pairs that take turns: a rule that pinned the server seen at trust time stopped matching when the other one renewed the lease, and every port on that Ethernet closed, the subnet, router and domain unchanged.
 
@@ -274,14 +342,14 @@ Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `L
 - **One setup at a time:** `POST /api/v1/setup` answers 409 `setup-open` while one is open. Each app's callbacks carry a serial, and only the app whose window shows the open setup is heard: an older window closing late, or a refused app's late event, changes nothing.
 - **The CAs changing** (a new CA, Replace, Remove) closes an open setup: its pages and window would name the old ones.
 
-**The setup app's protocol** (`loophole-setup enroll`, JSON lines both ways, at most 64 KiB, strict: an unknown key, a wrong `type` or a line out of turn ends the session):
+**The setup window's protocol** (`loophole setup-window`, JSON lines both ways, at most 64 KiB, strict: an unknown key, a wrong `type` or a line out of turn ends the session):
 
 | From | Lines |
 |---|---|
 | The daemon, on stdin | `enroll` first: the host label, the QR's address, `expires_in`, and every trusted address with its label and the CA covering it (number, name, ranges, SHA-256). Then events: `ca-downloaded`, `ca-trusted`, `redeemed` (name, model, from, and `ca_from`: the addresses that downloaded the CA profile, at most 8), `profile-fetched`, `enrolled` (port), `address` (where the setup listens now), `closed` (why). EOF ends it too |
 | The app, on stdout | After Touch ID, `started` with `code_sha256` and the address, or `error` (`denied`, `cancelled`, `timed-out`, `unavailable`, `bad-request`, `not-installed`, `internal`) and exit. Then the window's events: `cancel`, `address` (the user's pick), `approve` or `reject` (once, and only after `redeemed`: the daemon's client ends the session on one out of turn), and last, once, `closed` |
 
-The daemon spawns the app only from the root-owned install (`TrustedPath`), with the pipes of 37d8c24's approver client, and waits for `started` on a thread of its own: 90 s, the app's own 60 s for Touch ID and some, within a 120 s deadline for the whole start (the admin POST's 150 s covers it).
+The daemon spawns its own executable only from the root-owned install (`TrustedPath`), with the pipes of 37d8c24's approver client, and waits for `started` on a thread of its own: 90 s, the app's own 60 s for Touch ID and some, within a 120 s deadline for the whole start (the admin POST's 150 s covers it).
 
 | Setup ends | When |
 |---|---|
@@ -331,6 +399,7 @@ The daemon spawns the app only from the root-owned install (`TrustedPath`), with
 | `POST /api/v1/devices/<id>/remove`, `/devices/<id>/name` | Revoke; rename (display only) |
 | `GET /api/v1/certificates/<id>`, `…/pem` | One certificate taken apart, for the certificate dialog. The id is its kind and SHA-256, `ca-`, `server-`, `signer-` or `device-` and 64 hex digits, as the state gives each; the daemon finds it among what it holds, never by a path from the request. No list route: the state names every certificate |
 | `GET /api/v1/log?n=200` | The log's tail, which holds no secrets |
+| `POST /api/v1/location/request` | Launches `loophole location-request` through LaunchServices, which asks macOS for Location (its prompt, on the Mac's screen), while a Wi-Fi name is hidden and Location is unknown or unanswered; one at a time; 409 when none is hidden, or when only System Settings can change the answer ([4](#4-trusted-networks-and-cas)) |
 
 **The page asks for a socket scan only when it needs one**, since the daemon runs no regular scan ([5](#5-exposure)). The Services table's Process column shows the app listening on each service's port on this Mac, as `pid:<pid> • <command>`, or `-` when nothing listens (the tooltip says so, and when it was read): another process's TCP socket listening at that port on `127.0.0.1`, else on every address, else on `::1`. For it, the page asks for a scan once when it loads, again after any service change that went through (added, removed, switched on or off, renamed), and when the user clicks **Scan again** in the column's head, whose tooltip says when it was read. It never asks on the state's 3 s poll. The sockets pop-up asks every 3 s while it's open, and not once it's closed.
 
@@ -394,29 +463,40 @@ Limits, also kept: 64 KiB of headers, 100 fields; 512 connections, 128 per devic
                anything else of it is installed; refused while anything but SLL's own daemon listens on 9171
              your state: the keychain items its files need (attributes only, no dialog); if any is missing, says which
                and why, and offers a fresh start (default no; --yes says no); then asks to go ahead
-             swift build -c release (Package.resolved pinned); assembles the install in the checkout's .build/install/:
-               loophole, Secure Localhost Loophole.app, web/ (web/device and web/ui); codesign -s - --options runtime;
-               the LaunchAgent with your log folder filled in; installer-uid, your uid
+             what's installed: nothing, this layout, or the old one (a bare loophole beside a setup app), with a note
+             swift build -c release --product loophole (Package.resolved pinned); assembles the install in the
+               checkout's .build/install/: Secure Localhost Loophole.app (Contents/MacOS/loophole, Contents/Info.plist),
+               web/ (web/device and web/ui); codesign -s - --options runtime --entitlements loophole.entitlements on
+               the bundle; the LaunchAgent with your log folder filled in; installer-uid, your uid
    sudo -v
    as you    launchctl bootout the old agent (an agent in your GUI domain needs no sudo); the fresh start, if chosen:
                the state folder and the logs, then the keychain items
    sudo      cp -R the assembled tree to /usr/local/libexec/secure-local-loophole.new; chown root:wheel;
                chmod u=rwX,go=rX (755 folders and executables, 644 the rest); check it (root's alone, no symlink,
-               every file there, installer-uid yours); rm the old folder; mv the new one in
+               every file there and none of the old layout's, installer-uid yours); the old layout's firewall entry
+               (its bare loophole's); rm the old folder, whichever layout; mv the new one in
              /Library/LaunchAgents/local.secure-local-loophole.plist, root:wheel 644, from the installed copy
-             socketfilterfw: remove the old entry, add and unblock the new binary
+             socketfilterfw: the app's old entry out, the app added and unblocked
              sudo -k
    as you    the log folder; the installed loophole keys (the keychain's one-time dialogs after a rebuild, here)
              launchctl enable and bootstrap gui/$UID …; wait (90 s) until loophole status answers
+   as you    Location, only if a connected Wi-Fi's name is hidden (ipconfig getiflist, getsummary: <redacted> or no
+               SSID line): open -W -n <the app> --args location-request --out <a mktemp file under TMPDIR>; then
+               what came of it (allowed, denied, Location Services off, restricted, no answer); else a line, skipped
  scripts/uninstall.sh [--purge] [--dry-run]
-   boots it out (as you); sudo removes the firewall entry, the plist and the folder; sudo -k
+   boots it out (as you); sudo removes the firewall entry (the app's, or an old layout's bare loophole's), the plist
+     and the folder; sudo -k
    without --purge: keeps the state, the logs and the keychain items, together
    --purge: deletes the state folder and the logs, then the keychain items (as you); says to remove the profiles on
      each device
+   either way: says that a Location grant stays, and where to turn it off
 ```
 
-- **The installed files are root-owned.** It costs nothing once `sudo` copies them. The daemon checks, when it starts, that its binary, the app and the web folder are root-owned (smgw's `TrustedPath`) and refuses otherwise. `install.sh` checks the same on the new copy before the swap, so a failure leaves the old install as it was, and refuses before the build if a folder above the install isn't root's.
-- **The binaries stay signed** (ad hoc, hardened runtime; identifiers `local.secure-local-loophole` and `local.secure-local-loophole.setup`): the keychain items' ACL and the firewall entry depend on it.
+- **The installed files are root-owned.** It costs nothing once `sudo` copies them. The daemon checks, when it starts, that it runs as the app's executable and that the whole app bundle and the web folder are root's alone (smgw's `TrustedPath`), and refuses otherwise; the setup window checks that it runs as that executable before it asks for Touch ID. `install.sh` checks the same on the new copy before the swap, so a failure leaves the old install as it was, and refuses before the build if a folder above the install isn't root's.
+- **The app stays signed** (ad hoc, hardened runtime, the Location entitlement; identifier `local.secure-local-loophole`, the bundle's id): the keychain items' ACL, the firewall entry and the Location grant depend on it. There's no nested code, so one signature, the bundle's.
+- **The command** is the app's executable: `"/usr/local/libexec/secure-local-loophole/Secure Localhost Loophole.app/Contents/MacOS/loophole" status`, quoted for its spaces. No symlink anywhere: the README suggests a shell alias.
+- **Location at the install's end** ([4](#4-trusted-networks-and-cas)): every install signs the app anew, and macOS forgets a grant given to the old signature, so on a Mac that hides the Wi-Fi's name every install asks again, from the app launched through LaunchServices, the one process that gets the prompt. Its answer comes back in a temporary file of the user's, never in the checkout (a checkout under ~/Documents would add a folder-access prompt), removed once read. A failure there is a warning: the install is done.
+- **Upgrading from the old layout** (a bare `loophole` beside the setup app): the whole folder is swapped as always, so the old binary and the old setup app go with it; the old binary's firewall entry goes just before, while its file is there to name it; the new LaunchAgent runs the app's executable. The state, the keychain items and the devices' profiles stay: the Secure Enclave keys belong to the Mac, not the binary, and only the keychain's ACL notices the new signature, so `loophole keys` raises one "Always Allow" dialog per key, as after any rebuild. No fresh start is needed.
 - **One tree, assembled as you, copied by `sudo`.** The build, the app bundle, the signatures, the web files, the rendered plist and the uid file all happen as you in `.build/install/`. Root's part is a copy into `secure-local-loophole.new`, owned by root from the start (`cp` without `-p`), a check, then the swap: the old folder goes only once the new one is whole and checked. `cp -R` copies a symlink as a symlink, and the check refuses it, so root never reads through one. The LaunchAgent goes into `/Library/LaunchAgents` from the installed, root-owned copy, a plain file, never from a file you own.
 - **One account serves.** `/Library/LaunchAgents` loads the agent in every account's Aqua session, and each `loophole serve` would race for 9171. The install writes the installing account's uid into `installer-uid` in the installed folder (`InstallPaths.installerUID`: decimal digits, then a newline). `loophole serve` decides first, before the state, the log or any socket, and reads the file only once it and every folder above it are root's alone (`TrustedPath`):
   - its own uid: it serves;
@@ -495,12 +575,12 @@ K: copied nearly verbatim. A: copied and changed. N: new.
 | | `LocalUI` → `AdminAPI` (new routes; the peer rule on every request), `V1/Requests` (one action per request) | A |
 | `SLLDaemon` | `GatewayLog` | K |
 | | `Gateway` (no signed state; no CA is normal; per-CA certificates; retries), `GatewayView` (smaller state) → `Gateway+State` and SLLAdmin's `Wire`, `PortsView` → SLLAdmin's `SocketsView` for `/sockets`, `CertificatesView` → `Gateway.certificate` and SLLAdmin, `CAKey` (one item per key), `Paths`, `StateFiles`, `CLI`, `Status`, `Serve` (no socket loop), `Selftest` (`IP_BOUND_IF` read back, the issuer named), `SetupHandoff` | A |
-| `loophole-setup` | `QRCode` | K |
-| | `SetupWindow` (no revoke, no changes panel), `Commands.setup`, `ApproverClient` and `Protocol` (an `enroll` session only), `SecureEnclaveSigner` → an `LAContext` gate, `TrustedPath`, `LoginKeychain` (into the daemon) | A |
+| `SLLSetup`, `SLLSetupWindow` | `QRCode` | K |
+| | `SetupWindow` (no revoke, no changes panel), `Commands.setup` (now `loophole setup-window`), `ApproverClient` and `Protocol` (an `enroll` session only), `SecureEnclaveSigner` → an `LAContext` gate, `TrustedPath`, `LoginKeychain` (into the daemon) | A |
 | `web/` | `ui/` lib, `iface.js`, `sockets-tree.js`, `cert-dialog.js`, `log.js`, `ui.css`; `device/` pages; `tools/shot` | K |
 | | `app.js`, `api.js`, `store.js`, `index.html`; `expose-dialog`, `options` → networks and CAs, `devices`, `sockets-tree` view in a pop-up; `api/v1/` schema and routes, much smaller | A |
 | `scripts/` | `install.sh`, `uninstall.sh`, `lib/common.sh` (a few parts of `lib/install-common.sh`: output, the commands as shown and run, ownership checks, sudo), `test-install-scripts.sh` | A |
-| `Support/` | The LaunchAgent plist, the app's `Info.plist` | A |
+| `Support/` | The LaunchAgent plist, the app's `Info.plist`; its entitlements (new) | A |
 | `spikes/` | `sll-spike` | N |
 
 Tests are ported with their code. smgw's `TrustEvaluationTests` flips from accepting `.local` to refusing it. `CANameListTests` gains the crux: the device signer named while the server certificate is from a server CA.

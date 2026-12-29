@@ -156,7 +156,7 @@ test("ui.css: square, a text button's height, a small gap; Rename white or the d
   assert.equal(CSS.match(/button\.icon[^{]*:hover(?!:not\(:disabled\))/g), null, "no hover rule that a disabled one would take");
 });
 
-test("every other button keeps its words: the devices' Rename and Remove, a CA's Remove, the sections' and the dialogs'", { skip: SKIP }, async () => {
+test("every other button keeps its words: the devices' Rename and Remove, a CA's Remove, the sections' and the dialogs', Ask for Location", { skip: SKIP }, async () => {
   const p = await openPage();
   assert.deepEqual([...p.$("devices").querySelectorAll("td.actions")].map((td) => [...td.querySelectorAll("button")].map((b) => b.textContent + "|" + b.className)),
     [["Rename|", "Remove|danger"], ["Rename|", "Remove|danger"]]);
@@ -165,4 +165,11 @@ test("every other button keeps its words: the devices' Rename and Remove, a CA's
   assert.ok(words.every((b) => !b.querySelector("svg")));
   assert.deepEqual([...p.document.querySelectorAll("button.icon")].map((b) => b.closest("table")?.id), [...Array(8).fill("services"), ...Array(4).fill("rules")]);
   await p.close();
+
+  // Where macOS hides a Wi-Fi's name: Ask for Location, in the interfaces' table, is words too; the icons are where they were.
+  const h = await openPage({ state: fixture("state/hidden-name.json") });
+  const asks = [...h.$("interfaces").querySelectorAll("button")];
+  assert.deepEqual(asks.map((b) => [b.textContent, b.className, !!b.querySelector("svg")]), [["Ask for Location", "", false]]);
+  assert.deepEqual([...h.document.querySelectorAll("button.icon")].map((b) => b.closest("table")?.id), [...Array(8).fill("services"), ...Array(4).fill("rules")]);
+  await h.close();
 });

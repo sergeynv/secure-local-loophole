@@ -123,6 +123,7 @@ async function daemon(options, stateOf, req) {
   if ((m = /^\/api\/v1\/services\/([^/]+)$/.exec(path))) return { status: 200, body: { ...record(service(m[1])), ...json } };
   if (path === "/api/v1/setup") return { status: 200, body: fixture("setup/started.json") };
   if (path === "/api/v1/setup/cancel") return { status: 200, body: fixture("setup/cancelled.json") };
+  if (path === "/api/v1/location/request") return { status: 200, body: fixture("location/asked.json") };
   if ((m = /^\/api\/v1\/devices\/([^/]+)\/(remove|name)$/.exec(path))) {
     const d = s.devices.find((/** @type {any} */ x) => x.id === m[1]);
     return { status: 200, body: m[2] === "name" ? { ...d, name: json.name } : d };

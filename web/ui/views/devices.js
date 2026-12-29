@@ -106,13 +106,13 @@ export function renderSetup(page) {
   if (issues) box.append(issues);
 }
 
-/** Add a device: the daemon starts the setup app, which asks for Touch ID on the Mac; the answer can take two minutes.
+/** Add a device: the daemon starts its setup window, which asks for Touch ID on the Mac; the answer can take two minutes.
  * @param {Page} page */
 export function mountDevices(page) {
   const b = $("setup");
   b.addEventListener("click", () => ask(page, {
     key: "setup", control: b,
-    waiting: "Confirm on the Mac: the setup app asks for Touch ID, then shows the QR code in its window there.",
+    waiting: "Confirm on the Mac: Secure Localhost Loophole asks for Touch ID, then shows the QR code in its window there.",
     call: () => page.api.setup(),
     done: (r) => {
       const on = addressLabel(r.body.address, page.store.state);

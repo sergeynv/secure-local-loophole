@@ -1,15 +1,20 @@
 // `loophole`, the command (docs/DESIGN.md 2, 11): the daemon as the LaunchAgent runs it, and a few commands for the
-// terminal. Adapted from smgw's SMGDaemon/CLI.swift: no init-ca, no policy commands, no developer mode.
+// terminal. Installed as the main executable of the app bundle, `/usr/local/libexec/secure-local-loophole/Secure
+// Localhost Loophole.app/Contents/MacOS/loophole` (InstallPaths.daemonExecutable). Adapted from smgw's
+// SMGDaemon/CLI.swift: no init-ca, no policy commands, no developer mode.
 //
 //   loophole serve [-v]       the daemon (the LaunchAgent runs it, in the user's Aqua session)
 //   loophole status [--json]  asks the daemon through 127.0.0.1:9171
 //   loophole keys             reads each keychain item once, so the keychain's dialogs after a rebuild come up here
 //   loophole selftest --sockets   the checks that need real sockets: options, pinning, TLS against the engine
+//   loophole location-request [--out FILE]   macOS's Location prompt and a report; launched through LaunchServices
 //   loophole version
+//   loophole setup-window     not the CLI's: the window the daemon spawns (main hands it to SLLSetupWindow)
 
 import Darwin
 import Foundation
 import SLLCore
+import SLLSetup
 
 public enum ExitCode: Int32, Sendable {
     case ok = 0
@@ -41,6 +46,7 @@ public enum CLICommand: Equatable, Sendable {
     case status(json: Bool)
     case keys
     case selftest
+    case locationRequest(out: String?)
     case version
     case help
 }
@@ -59,9 +65,18 @@ public enum CLI {
           keys              read each keychain item once, so its dialog comes up here rather than later
           selftest --sockets  the checks that need real sockets: socket options, listeners pinned to the trusted
                             interfaces, TLS against the engine with openssl s_client; opens test listeners for a moment
+          location-request [--out FILE]
+                            asks for Location (macOS's prompt) and writes what it found; it works only when launched
+                            through LaunchServices: open -W -n <the app> --args location-request
           version           the version
 
+        Installed as \(InstallPaths.daemonExecutable)
+
         """
+
+    /// Whether this process is the setup window, `loophole setup-window`, which the daemon spawns for an enrollment:
+    /// main hands it to SLLSetupWindow before anything else, so the CLI never parses it.
+    public static func isSetupWindow(_ arguments: [String]) -> Bool { arguments.first == SetupWire.command }
 
     public static func parse(_ arguments: [String]) -> Result<CLICommand, UsageError> {
         guard let command = arguments.first else { return .failure(UsageError("no command")) }
@@ -81,6 +96,7 @@ public enum CLI {
             // The flag says what it does: it opens sockets, which the rest of the commands never do.
             guard rest == ["--sockets"] else { return .failure(UsageError("selftest takes --sockets: it opens test listeners")) }
             return .success(.selftest)
+        case LocationRequestCommand.name: return LocationRequestCommand.parse(rest).map { .locationRequest(out: $0) }
         case "version", "--version": return flags([]).map { _ in .version }
         case "help", "-h", "--help": return .success(.help)
         default: return .failure(UsageError("unknown command \(command)"))
@@ -115,6 +131,8 @@ public enum CLI {
             return await KeysCommand.run(io: io)
         case .selftest:
             return await Selftest.run(io: io)
+        case .locationRequest(let out):
+            return await LocationRequestCommand.run(out: out, io: io)
         }
     }
 

@@ -152,6 +152,12 @@
       "status" : "open"
     }
   ],
+  "location" : {
+    "asked" : false,
+    "asking" : false,
+    "needed" : false,
+    "status" : "unknown"
+  },
   "notices" : [
     "devices.json can't be written (the disk is full): a removed device is refused now, but would be back after a restart; the write is tried again every 30 s.",
     "CA 2 can't be used: its key isn't in the keychain (account ca-2)"

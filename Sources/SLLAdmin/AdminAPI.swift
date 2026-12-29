@@ -216,6 +216,7 @@ public final class AdminAPI: AdminRouter {
         (.POST, "/api/v1/setup/cancel"),
         (.POST, "/api/v1/devices/{device}/remove"),
         (.POST, "/api/v1/devices/{device}/name"),
+        (.POST, "/api/v1/location/request"),
     ]
 
     /// The route `path` matches, with its parameters; `/ui/{file}` takes the rest of the path.
@@ -478,6 +479,9 @@ public final class AdminAPI: AdminRouter {
         case "/api/v1/devices/{device}/name":
             let name = try NameBody.parse(body)
             return answer(await gateway.renameDevice(id: try Self.deviceID(params), to: name), StateWire.Device.init)
+        case "/api/v1/location/request":
+            try EmptyBody.parse(body)
+            return answer(await gateway.requestLocation(), LocationWire.init)
         default:
             return Self.notFound
         }

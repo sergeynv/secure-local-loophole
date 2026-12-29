@@ -33,9 +33,9 @@ test("every fixture is valid against its definition", () => {
   }
   // Each state fixture the page's tests render is there.
   const states = all.filter((f) => f.definition === "State").map((f) => f.path).sort();
-  assert.deepEqual(states, ["state/away.json", "state/desk.json", "state/first-install.json", "state/new-router.json",
-    "state/refused.json", "state/replaced.json", "state/setup-open.json", "state/setup-redeemed.json", "state/starting.json",
-    "state/troubles.json"]);
+  assert.deepEqual(states, ["state/away.json", "state/desk.json", "state/first-install.json", "state/hidden-name.json",
+    "state/location-denied.json", "state/new-router.json", "state/refused.json", "state/replaced.json",
+    "state/setup-open.json", "state/setup-redeemed.json", "state/starting.json", "state/troubles.json"]);
 });
 
 test("every schema property is seen in a fixture, or listed as uncovered with a reason", () => {
@@ -76,7 +76,8 @@ test("the page speaks the API routes.json serves: every call of its client is a 
   await api.replaceCAs(["10.20.30.0/23"]);
   await api.removeCA(2); await api.addService({ name: "Dashboard", port: 5173 }); await api.changeService("notes", { enabled: false });
   await api.removeService("notes"); await api.setup(); await api.cancelSetup(); await api.removeDevice(id); await api.renameDevice(id, "Kitchen iPad");
-  assert.equal(sent.length, 19);
+  await api.requestLocation();
+  assert.equal(sent.length, 20);
   for (const r of sent) assert.deepEqual(contractProblems(r), [], r.method + " " + r.url);
   assert.ok(routeOf("GET", pemURL(cert)), "the PEM download is a route");
   assert.equal(certificateURL(cert), "/api/v1/certificates/" + cert);

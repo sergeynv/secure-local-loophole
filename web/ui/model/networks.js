@@ -27,6 +27,35 @@ export function ruleIDProblem(id, current, state) {
   return "";
 }
 
+/** Where Location is turned on for an app, in macOS's words. */
+export const LOCATION_SETTINGS = "System Settings › Privacy & Security › Location Services";
+
+/** Why a Wi-Fi interface's network has no name the page can show, in plain words, and what can be done, by the state's
+ * `location` (docs/DESIGN.md 4): `ask` when asking can show macOS's prompt (Location never answered, or macOS hasn't
+ * said yet) and no request runs, else nothing to click, and the words say where it's changed. Only for an interface
+ * whose `ssid_hidden` is set. "Unknown" is never read as "not allowed": it's that macOS hasn't answered.
+ * @param {any} location @returns {{text: string, ask: boolean}} */
+export function hiddenName(location) {
+  const status = (location && location.status) || "unknown";
+  const why = "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location.";
+  const asking = !!(location && location.asking) && (status === "unknown" || status === "not_determined");
+  if (asking) return { text: why + " macOS is asking on this Mac's screen: choose Allow there.", ask: false };
+  switch (status) {
+    case "authorized":
+      return { text: "macOS hides this Wi-Fi's name, even though Secure Localhost Loophole may use Location.", ask: false };
+    case "denied":
+      return { text: why + " It's turned off: turn it on in " + LOCATION_SETTINGS + ".", ask: false };
+    case "restricted":
+      return { text: why + " It's restricted on this Mac, by a configuration profile or parental controls.", ask: false };
+    case "off":
+      return { text: why + " Location Services are off: turn them on in " + LOCATION_SETTINGS + ".", ask: false };
+    case "not_determined":
+      return { text: why + " It hasn't been allowed or refused yet.", ask: true };
+    default:
+      return { text: why + " macOS hasn't said yet whether it may.", ask: true };
+  }
+}
+
 /** "10.20.40.1" for a /32, the block as it is otherwise. @param {string | undefined} cidr */
 const host = (cidr) => (cidr || "").replace(/\/32$/, "");
 

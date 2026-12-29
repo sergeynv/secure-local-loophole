@@ -2,15 +2,16 @@
 // How the page words what the daemon sends (ui/lib/format.js, ui/model/devices.js): fingerprints in fours, a clause as
 // a sentence without capitalising a name, dates DD/MM/YYYY and times 24-hour in this browser's time zone whatever its
 // locale, how long a device's certificate has left and when it was last seen by this browser's clock, a refusal and
-// its issues, a request with no answer, a setup's steps and why it closed. The model tier, no DOM. Each date test sets
-// the time zone it reads in (process.env.TZ, which Node applies at once), so none depends on this machine's. New in
-// SLL.
+// its issues, a request with no answer, a setup's steps and why it closed, why a Wi-Fi's name is hidden. The model
+// tier, no DOM. Each date test sets the time zone it reads in (process.env.TZ, which Node applies at once), so none
+// depends on this machine's. New in SLL.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clock, day, daysBetween, expiry, explain, grouped, list, local, noAnswer, pairs, seen, sentence, untilText, when }
   from "../ui/lib/format.js";
 import { closedText, setupOpen, setupSteps } from "../ui/model/devices.js";
+import { hiddenName, LOCATION_SETTINGS } from "../ui/model/networks.js";
 import { fixture } from "./fixtures.js";
 
 test("fingerprints, lists, sentences", () => {
@@ -137,4 +138,22 @@ test("a setup's steps, and why it closed", () => {
   assert.equal(closedText("not_approved"), "nobody approved the device in the setup window within 5 minutes");
   assert.equal(closedText("too_many_wrong_codes"), "5 wrong codes were tried");
   assert.equal(closedText("some_new_reason"), "some new reason", "a reason this page doesn't know, as it came");
+});
+
+test("a hidden Wi-Fi name, by what macOS says of Location: a button only while asking can show its prompt", () => {
+  const words = (/** @type {string} */ status, asking = false) => hiddenName({ needed: true, status, asked: asking, asking });
+  const why = "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location.";
+  const asking = { text: why + " macOS is asking on this Mac's screen: choose Allow there.", ask: false };
+  assert.deepEqual(words("not_determined"), { text: why + " It hasn't been allowed or refused yet.", ask: true });
+  assert.deepEqual(words("not_determined", true), asking, "no second request while one runs");
+  assert.deepEqual(words("unknown"), { text: why + " macOS hasn't said yet whether it may.", ask: true }, "unknown isn't refused");
+  assert.deepEqual(words("unknown", true), asking);
+  assert.deepEqual(hiddenName(undefined), words("unknown"));
+  assert.deepEqual(words("denied"), { text: why + " It's turned off: turn it on in " + LOCATION_SETTINGS + ".", ask: false });
+  assert.deepEqual(words("restricted"),
+    { text: why + " It's restricted on this Mac, by a configuration profile or parental controls.", ask: false });
+  assert.deepEqual(words("off"), { text: why + " Location Services are off: turn them on in " + LOCATION_SETTINGS + ".", ask: false });
+  assert.deepEqual(words("authorized"),
+    { text: "macOS hides this Wi-Fi's name, even though Secure Localhost Loophole may use Location.", ask: false });
+  assert.equal(LOCATION_SETTINGS, "System Settings › Privacy & Security › Location Services");
 });

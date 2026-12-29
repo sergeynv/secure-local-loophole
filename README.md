@@ -4,7 +4,7 @@ Open the pages running on your Mac's `localhost` from your own iPad and iPhone, 
 
 Secure Localhost Loophole (SLL) is a small macOS daemon. It puts HTTPS and per-device certificates in front of plain HTTP services on `127.0.0.1`. And yes, the abbreviation is deliberate: it brings TLS to places that never had it.
 
-> **Status: built, not yet checked on the devices.** This README describes the finished app. The design ([docs/DESIGN.md](docs/DESIGN.md)), the plan ([docs/PLAN.md](docs/PLAN.md)) and the device spikes that checked the platform first ([spikes/README.md](spikes/README.md)) are here, and so are the plan's steps 1 to 10: the daemon, enrollment with its setup app, the admin page on `localhost:9171`, the home page on 8443, and the installer. What's left is step 11: the first real install, and the checks on the iPad and iPhone.
+> **Status: built, not yet checked on the devices.** This README describes the finished app. The design ([docs/DESIGN.md](docs/DESIGN.md)), the plan ([docs/PLAN.md](docs/PLAN.md)) and the device spikes that checked the platform first ([spikes/README.md](spikes/README.md)) are here, and so are the plan's steps 1 to 10: the daemon, enrollment with its setup window, the admin page on `localhost:9171`, the home page on 8443, and the installer; and step 10b, which makes the daemon the app's own program, so it can use Location where macOS hides the Wi-Fi's name. What's left is step 11: the first real install, and the checks on the iPad and iPhone.
 
 ## Why
 
@@ -59,6 +59,8 @@ A fresh install trusts no network and has no CA. You trust networks from the pag
 1. Connect everything you'll use there: Wi-Fi and Ethernet, say.
 2. Choose **Trust networks**. The page lists each connection with what the Mac reads from it (the Wi-Fi's name and security; the Ethernet's router and the router's hardware address; the subnet) and shows the subnets the new CA will name.
 3. Confirm. One CA now names all those subnets, so each device installs a single CA profile.
+
+**The Wi-Fi's name.** On some macOS releases the Mac reads it without asking. Where macOS hides it from SLL, SLL needs Location, which the install asks for (see [Location](#location)), and until it's allowed that Wi-Fi can't be trusted: the Networks table says why.
 
 Each network you trust becomes a rule with an id, such as `office-wifi`, made from its Wi-Fi's name or its interface. The page, the log and `loophole status` name the rule by it. Rename a rule from the page to give it an id that says more, `floor-3-wifi` say: nothing else changes, and nothing closes.
 
@@ -122,24 +124,80 @@ scripts/install.sh             # build, sign, install, start
 
 It builds as you, with the normal toolchain, and uses `sudo` only to put the files in place. It prints every command before it runs it; those that start with `/usr/bin/sudo` run as root. It asks once (twice when it offers a fresh start, below), then:
 
-1. builds `loophole` and its setup app, and signs both;
-2. asks for your password, installs them root-owned into `/usr/local/libexec/secure-local-loophole/` with the web pages and a LaunchAgent, and lets `loophole` through the firewall. The new copy is checked before it replaces the old one, so a failed install leaves the old one as it was;
+1. builds `loophole`, and puts it in an app, `Secure Localhost Loophole.app`, as the app's own executable; signs the app;
+2. asks for your password, installs it root-owned into `/usr/local/libexec/secure-local-loophole/` with the web pages and a LaunchAgent, and lets the app through the firewall. The new copy is checked before it replaces the old one, so a failed install leaves the old one as it was;
 3. reads the keys once. After a rebuild, the keychain asks for your login password once per key: choose **Always Allow**;
-4. starts the daemon, and waits until `loophole status` answers.
+4. starts the daemon, and waits until `loophole status` answers;
+5. only if macOS hides the Wi-Fi's name: opens the app, and macOS asks whether Secure Localhost Loophole may use your location (see [Location](#location)).
 
 Then open `http://localhost:9171/`. Run it again after every change: it replaces the whole install and restarts the daemon. Uncommitted files get a warning, not a refusal.
+
+**What's installed:**
+
+```text
+/usr/local/libexec/secure-local-loophole/
+  Secure Localhost Loophole.app/Contents/MacOS/loophole   the daemon, its commands, and its setup window: one program
+  Secure Localhost Loophole.app/Contents/Info.plist       the app's name, and why it may ask for Location
+  web/                                                    the admin page and the device pages
+  local.secure-local-loophole.plist                       the LaunchAgent, also in /Library/LaunchAgents
+  installer-uid                                           the account that installed it
+```
+
+The daemon is the app's own program, so macOS names the app in the Touch ID sheet and in the Location prompt, and what you allow is the app's.
+
+**The command** is that program. Its path has spaces, so quote it:
+
+```sh
+"/usr/local/libexec/secure-local-loophole/Secure Localhost Loophole.app/Contents/MacOS/loophole" status
+```
+
+or add an alias to your shell's startup file (`~/.zshrc`, say), and type `loophole status`, `loophole keys`, `loophole selftest --sockets`:
+
+```sh
+alias loophole='"/usr/local/libexec/secure-local-loophole/Secure Localhost Loophole.app/Contents/MacOS/loophole"'
+```
 
 **One account.** The LaunchAgent loads for every account on this Mac, but only the account that installed it runs the daemon: in any other, `loophole serve` exits at once, and launchd leaves it stopped.
 
 **Your state and its keys stay together.** The CAs and the device signer live in your state folder and in their keychain items, and the keys can't be made again. If `install.sh` finds the state without a key it needs (after a reset keychain, say), it says which and why, and offers a fresh start: it deletes the state, the logs and any key left, as `uninstall.sh --purge` does. The answer defaults to no.
 
-To remove it:
+### Upgrading from an install before the app
+
+Installs before the app had the daemon as a bare `loophole` beside a separate setup app. Run the same commands, from the checkout:
+
+```sh
+scripts/install.sh --dry-run   # says "upgrading an install of the old layout", and what it replaces and keeps
+scripts/install.sh
+```
+
+What you'll see:
+
+1. the checks, with a note: the old `loophole` and the old setup app go, the LaunchAgent is replaced by one that runs the app's program, and your state, keys and devices stay;
+2. your password, once, for `sudo`;
+3. one keychain dialog per key, as after any rebuild, since the program's signature is new: the device signer's, then each CA's. Enter your login password and choose **Always Allow**;
+4. `loophole status` answering.
+
+Your CAs, rules, services and devices are kept, and the devices' profiles go on working: no fresh start, and nothing to do on the devices. If macOS hides the Wi-Fi's name from SLL, the install ends by asking for Location (below).
+
+### Location
+
+Some macOS releases show SLL the Wi-Fi's name without asking. Others hide it everywhere unless the app may use Location, and SLL needs the name to tell a trusted Wi-Fi from another. So, and only when macOS hides it:
+
+- **At the end of every install**, `install.sh` checks whether macOS hides the name of the Wi-Fi you're connected to. If it does, it says so, opens the app, and macOS asks whether Secure Localhost Loophole may use your location, with SLL's reason. Choose **Allow**. The install waits up to 2 minutes, then says what came of it: allowed, refused, or Location Services off. Where macOS shows the name, it skips this, and says so.
+- **Every install asks again** on such a Mac: each build has a new signature, and macOS forgets what it allowed the old one.
+- SLL reads only the Wi-Fi's name and security, never where the Mac is.
+- Until it's allowed, the Networks table says on that Wi-Fi's row that macOS hides its name, with **Ask for Location**, which opens the app the same way and asks again.
+- Once you've chosen **Don't Allow**, macOS won't ask again: turn it on in System Settings › Privacy & Security › Location Services, under Secure Localhost Loophole. The same goes for Location Services, if they're off for the whole Mac.
+
+To take Location back, turn the app off in System Settings › Privacy & Security › Location Services. Uninstalling can't do it for you: macOS keeps the switch, and the entry may stay listed after the app is gone, where it does nothing.
+
+### Removing it
 
 ```sh
 scripts/uninstall.sh           # the daemon, its files and its firewall entry; keeps your state, logs and keys
 scripts/uninstall.sh --purge   # and deletes the state, the logs and the keys
 ```
 
-Without `--purge`, a later install picks up where this one left off: the same CAs and devices, and the devices' profiles go on working. After `--purge`, on each device, remove its profiles in Settings › General › VPN & Device Management: one per CA, and the device's own.
+Without `--purge`, a later install picks up where this one left off: the same CAs and devices, and the devices' profiles go on working. After `--purge`, on each device, remove its profiles in Settings › General › VPN & Device Management: one per CA, and the device's own. Either way, a Location grant stays until you turn it off in System Settings (above).
 
 **If you used its predecessor, secure-mac-gateway:** before the first install, run `/usr/local/bin/smgw-uninstall --purge`, which stops it, frees port 9171, and removes its LaunchAgent, keychain items and firewall entry. On each device, remove both of its profiles in Settings › General › VPN & Device Management. Its CA can vouch for every private address range, so it shouldn't stay trusted. `install.sh` reminds you when it finds smgw, and won't go ahead while smgw runs or its LaunchAgent is still installed: that would start smgw again at the next login, on port 9171.

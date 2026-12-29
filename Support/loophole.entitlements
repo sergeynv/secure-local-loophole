@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The entitlements Secure Localhost Loophole.app is signed with (docs/DESIGN.md 11): scripts/install.sh passes this
+     file to codesign with the hardened runtime, ad hoc. Under the hardened runtime, Location is a resource the
+     signature must name, or Core Location refuses the process without asking. Nothing else: no exception to the
+     hardened runtime, no sandbox. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
+</dict>
+</plist>

@@ -75,6 +75,12 @@ public struct GatewayEnvironment: Sendable {
     public var installProblem: String?
     /// Where redemption's blocking work runs (openssl, devices.json): a thread of its own; inline in the tests.
     public var enrollmentOffload: @Sendable (@escaping @Sendable () -> Void) -> Void
+    /// Core Location, shared with the network source, which consults it only when ipconfig hides a Wi-Fi network's
+    /// name (docs/DESIGN.md 4); the state shows what it knows. Nil in the tests that don't need it.
+    public var location: (any LocationAccess)?
+    /// How the page's Ask for Location reaches macOS's prompt: `loophole location-request`, launched through
+    /// LaunchServices, never a request from the agent. Nil in the tests that don't need it.
+    public var locationRequest: (any LocationRequestLaunching)?
     public var options: GatewayOptions
 
     public init(
@@ -88,6 +94,7 @@ public struct GatewayEnvironment: Sendable {
         home: (any LocalResponder)? = nil, setupApp: any SetupAppService = LaunchedSetupApp(),
         deviceAssets: WebAssets? = nil, installProblem: String? = nil,
         enrollmentOffload: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void = { DedicatedThread.start("enrollment", $0) },
+        location: (any LocationAccess)? = nil, locationRequest: (any LocationRequestLaunching)? = nil,
         options: GatewayOptions = GatewayOptions()
     ) {
         self.files = files
@@ -105,6 +112,8 @@ public struct GatewayEnvironment: Sendable {
         self.deviceAssets = deviceAssets
         self.installProblem = installProblem
         self.enrollmentOffload = enrollmentOffload
+        self.location = location
+        self.locationRequest = locationRequest
         self.options = options
     }
 }
@@ -186,6 +195,9 @@ public actor Gateway {
     /// Active CAs that can't be used now, and why.
     var caProblems: [Int: String] = [:]
     public internal(set) var observations: [InterfaceObservation] = []
+    /// The page's Ask for Location launched `loophole location-request` during this run; one runs now.
+    var locationAsked = false
+    var locationAsking = false
     public internal(set) var plan: ExposurePlan?
     public internal(set) var listenerStatus = ListenerStatus()
     /// Bindings the plan wants that stay shut, and why.

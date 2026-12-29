@@ -55,6 +55,12 @@
   "listeners" : [
 
   ],
+  "location" : {
+    "asked" : false,
+    "asking" : false,
+    "needed" : false,
+    "status" : "unknown"
+  },
   "notices" : [
     "Trust a network to start: no network is trusted yet."
   ],

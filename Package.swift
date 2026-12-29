@@ -28,7 +28,6 @@ let package = Package(
     platforms: [.macOS(.v26)],
     products: [
         .executable(name: "loophole", targets: ["loophole"]),
-        .executable(name: "loophole-setup", targets: ["loophole-setup"]),
         .executable(name: "sll-spike", targets: ["sll-spike"]),
     ],
     dependencies: [
@@ -96,15 +95,17 @@ let package = Package(
                 + [.product(name: "NIOEmbedded", package: "swift-nio")]
         ),
 
-        // The setup app's side and its protocol (docs/PLAN.md step 7): JSON lines between the daemon and
-        // loophole-setup, the daemon's client for the child process, the app's session, the Touch ID gate, the QR code.
+        // The setup window's side and its protocol (docs/PLAN.md step 7): JSON lines between the daemon and
+        // `loophole setup-window`, the daemon's client for the child process, the window's session, the Touch ID gate,
+        // the QR code.
         .target(
             name: "SLLSetup",
             dependencies: ["SLLCore"]
         ),
-        // Secure Localhost Loophole.app's executable: Touch ID, then the QR window. Holds no keys.
-        .executableTarget(
-            name: "loophole-setup",
+        // The setup window, AppKit: Touch ID, then the QR window. Holds no keys. Run as `loophole setup-window`, the app
+        // bundle's own executable, which the daemon spawns for one enrollment (docs/DESIGN.md 2).
+        .target(
+            name: "SLLSetupWindow",
             dependencies: ["SLLSetup", "SLLCore"]
         ),
         .testTarget(
@@ -135,9 +136,10 @@ let package = Package(
             dependencies: ["SLLCore", "SLLCerts", "SLLNet", "SLLProxy", "SLLWeb", "SLLSetup", "SLLAdmin"] + nio
                 + certificates
         ),
+        // Secure Localhost Loophole.app's executable: the daemon, the CLI, and the setup window.
         .executableTarget(
             name: "loophole",
-            dependencies: ["SLLDaemon"]
+            dependencies: ["SLLDaemon", "SLLSetupWindow", "SLLSetup"]
         ),
         .testTarget(
             name: "SLLDaemonTests",

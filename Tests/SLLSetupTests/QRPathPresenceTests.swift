@@ -60,30 +60,36 @@ final class QRCodeTests: XCTestCase {
     }
 }
 
-/// What the app and the daemon trust on disk.
+/// What the setup window and the daemon trust on disk.
 final class TrustedPathTests: XCTestCase {
     func facts(_ overrides: [String: FileFacts] = [:]) -> (String) -> FileFacts? {
         { path in
             if let f = overrides[path] { return f }
-            let file = path.hasSuffix("/loophole-setup") || path.hasSuffix(".plist") || path.hasSuffix("/loophole")
+            let file = path.hasSuffix(".plist") || path.hasSuffix("/loophole")
             return FileFacts(kind: file ? .regular : .directory, owner: 0, mode: 0o755)
         }
     }
 
+    /// One bundle: the daemon is the app's main executable, and the setup window is the same binary.
     func testThePaths() {
         XCTAssertEqual(InstallPaths.root, "/usr/local/libexec/secure-local-loophole")
-        XCTAssertEqual(InstallPaths.daemonExecutable, "/usr/local/libexec/secure-local-loophole/loophole")
+        XCTAssertEqual(InstallPaths.appBundle, "/usr/local/libexec/secure-local-loophole/Secure Localhost Loophole.app")
         XCTAssertEqual(
-            InstallPaths.appExecutable,
-            "/usr/local/libexec/secure-local-loophole/Secure Localhost Loophole.app/Contents/MacOS/loophole-setup")
+            InstallPaths.daemonExecutable,
+            "/usr/local/libexec/secure-local-loophole/Secure Localhost Loophole.app/Contents/MacOS/loophole")
+        XCTAssertEqual(
+            InstallPaths.appInfoPlist, "/usr/local/libexec/secure-local-loophole/Secure Localhost Loophole.app/Contents/Info.plist")
         XCTAssertEqual(InstallPaths.webRoot, "/usr/local/libexec/secure-local-loophole/web")
+        XCTAssertEqual(InstallPaths.installerUID, "/usr/local/libexec/secure-local-loophole/installer-uid")
+        XCTAssertTrue(InstallPaths.daemonExecutable.hasPrefix(InstallPaths.appBundle + "/Contents/MacOS/"))
+        XCTAssertEqual(SetupWire.command, "setup-window")
     }
 
     func testARootOwnedChainIsTrusted() throws {
-        XCTAssertNoThrow(try TrustedPath.check(InstallPaths.appExecutable, facts: facts()))
         XCTAssertNoThrow(try TrustedPath.check(InstallPaths.daemonExecutable, facts: facts()))
+        XCTAssertNoThrow(try TrustedPath.check(InstallPaths.appInfoPlist, facts: facts()))
         XCTAssertNoThrow(try TrustedPath.check(InstallPaths.webRoot, directory: true, facts: facts()))
-        XCTAssertNoThrow(try TrustedPath.checkRunningInstalled(executable: InstallPaths.appExecutable, facts: facts()))
+        XCTAssertNoThrow(try TrustedPath.checkRunningInstalled(executable: InstallPaths.daemonExecutable, facts: facts()))
     }
 
     func testAnythingALocalProcessCouldHaveWrittenIsRefused() {
@@ -93,16 +99,18 @@ final class TrustedPathTests: XCTestCase {
         let link = FileFacts(kind: .symlink, owner: 0, mode: 0o755)
         let cases: [(String, FileFacts)] = [
             ("/usr/local", user), ("/usr/local/libexec", groupWritable), (InstallPaths.root, link),
-            (InstallPaths.appBundle, user), (InstallPaths.appExecutable, worldWritable),
-            (InstallPaths.appExecutable, FileFacts(kind: .regular, owner: 501, mode: 0o755)),
-            (InstallPaths.appExecutable, FileFacts(kind: .directory, owner: 0, mode: 0o755)),
-            (InstallPaths.appExecutable, FileFacts(kind: .regular, owner: 0, mode: 0o4757)),
+            (InstallPaths.appBundle, user), (InstallPaths.appBundle + "/Contents/MacOS", groupWritable),
+            (InstallPaths.daemonExecutable, worldWritable),
+            (InstallPaths.daemonExecutable, FileFacts(kind: .regular, owner: 501, mode: 0o755)),
+            (InstallPaths.daemonExecutable, FileFacts(kind: .directory, owner: 0, mode: 0o755)),
+            (InstallPaths.daemonExecutable, FileFacts(kind: .regular, owner: 0, mode: 0o4757)),
         ]
         for (path, f) in cases {
-            XCTAssertSetupError(try TrustedPath.check(InstallPaths.appExecutable, facts: facts([path: f])), .notInstalled, path)
+            XCTAssertSetupError(try TrustedPath.check(InstallPaths.daemonExecutable, facts: facts([path: f])), .notInstalled, path)
         }
         XCTAssertSetupError(
-            try TrustedPath.check(InstallPaths.appExecutable, facts: { $0 == InstallPaths.appExecutable ? nil : self.facts()($0) }),
+            try TrustedPath.check(
+                InstallPaths.daemonExecutable, facts: { $0 == InstallPaths.daemonExecutable ? nil : self.facts()($0) }),
             .notInstalled, "doesn't exist")
         XCTAssertSetupError(try TrustedPath.check(InstallPaths.webRoot, facts: facts()), .notInstalled, "plain file")
         XCTAssertSetupError(try TrustedPath.check("usr/local/x", facts: facts()), .notInstalled)
@@ -110,16 +118,20 @@ final class TrustedPathTests: XCTestCase {
         XCTAssertSetupError(try TrustedPath.check("/usr/local/./libexec", directory: true, facts: facts()), .notInstalled)
     }
 
+    /// The setup window is the installed bundle's executable, nothing else: not a build in the checkout, not a copy
+    /// in a bundle of another name, and not the layout before the bundle (a bare daemon beside a setup app).
     func testOnlyTheInstalledCopyRuns() {
         for path in [
-            "/Users/example/src/secure-local-loophole/.build/debug/loophole-setup",
-            "/Users/example/Other.app/Contents/MacOS/loophole-setup", InstallPaths.appExecutable + "2", nil,
+            "/Users/example/src/secure-local-loophole/.build/debug/loophole",
+            "/Users/example/Other.app/Contents/MacOS/loophole", InstallPaths.daemonExecutable + "2",
+            InstallPaths.root + "/loophole",
+            InstallPaths.appBundle + "/Contents/MacOS/loophole-setup", nil,
         ] {
-            XCTAssertSetupError(try TrustedPath.checkRunningInstalled(executable: path, facts: facts()), .notInstalled)
+            XCTAssertSetupError(try TrustedPath.checkRunningInstalled(executable: path, facts: facts()), .notInstalled, "runs only as")
         }
         XCTAssertSetupError(
             try TrustedPath.checkRunningInstalled(
-                executable: InstallPaths.appExecutable,
+                executable: InstallPaths.daemonExecutable,
                 facts: facts([InstallPaths.appInfoPlist: FileFacts(kind: .regular, owner: 501, mode: 0o644)])),
             .notInstalled, "Info.plist")
     }

@@ -1,8 +1,9 @@
 // @ts-check
 // Networks (docs/DESIGN.md 4): the interfaces, a table with each one's label (the badge of what it is), its address and
-// prefix, and the label of the rule that trusts it, its row green when one does, its verdict and why its tooltip, and
-// why nothing opens on it when it's trusted but unusable; the rules, each by its label (the seal when an interface
-// passes it now, a dim outline when none does), its network as YAML would write it, its subnet first, and the
+// prefix, and the label of the rule that trusts it, its row green when one does, its verdict and why its tooltip, why
+// nothing opens on it when it's trusted but unusable, and, for a Wi-Fi whose name macOS hides, why in plain words with a
+// way to ask for Location (or where to turn it on); the rules, each by its label (the seal when an interface passes it
+// now, a dim outline when none does), its network as YAML would write it, its subnet first, and the
 // interfaces that pass it now, each renamable (its id, and nothing else) and removable (its CAs stay), by the two square
 // icon buttons the services have, a pencil and a bin; Live at and the CAs' section link the CAs; Trust networks, the
 // one step that trusts everything the Mac is on now, which opens the trust dialog. A fresh install has no rule: the
@@ -11,7 +12,7 @@
 
 import { $, el, iconButton, labelNode, ruleLabel } from "../lib/dom.js";
 import { interfaceLabel, kindLabel, verdictTip } from "../model/iface.js";
-import { interfacesOn, passWords, passWordsOf, ruleFields, ruleIDProblem } from "../model/networks.js";
+import { hiddenName, interfacesOn, passWords, passWordsOf, ruleFields, ruleIDProblem } from "../model/networks.js";
 import { withPrefix } from "../model/sockets-tree.js";
 import { ask, control } from "./ask.js";
 
@@ -33,7 +34,7 @@ export function renderNetworks(page) {
   ifaces.replaceChildren();
   if (s.interfaces.length) {
     ifaces.append(el("thead", {}, el("tr", {}, ...["Interface", "Addresses", "Trusted"].map((h) => el("th", {}, h)))),
-      el("tbody", {}, ...s.interfaces.map((/** @type {any} */ i) => interfaceRow(i, s))));
+      el("tbody", {}, ...s.interfaces.map((/** @type {any} */ i) => interfaceRow(page, i, s, ready))));
   } else {
     ifaces.append(el("tbody", {}, el("tr", {},
       el("td", { class: "dim" }, ready ? "No interface reported." : "Nothing to show until it's ready."))));
@@ -60,16 +61,31 @@ export function renderNetworks(page) {
 }
 
 /** An interface's row: its label with the badge of what it is, its address and prefix or nothing, the label of the
- * rule that trusts it or nothing (and why nothing opens on it, when that's so). Its verdict and why is the row's tooltip
- * and the Trusted cell's accessible name, so a blank cell still says why. @param {any} i @param {any} s */
-function interfaceRow(i, s) {
+ * rule that trusts it or nothing (and why nothing opens on it, when that's so; why its Wi-Fi has no name, by the
+ * state's `location`, when macOS hides it). Its verdict and why is the row's tooltip and the Trusted cell's accessible
+ * name, so a blank cell still says why. @param {Page} page @param {any} i @param {any} s @param {boolean} ready */
+function interfaceRow(page, i, s, ready) {
   const verdict = verdictTip(i);
+  const hidden = i.ssid_hidden ? hiddenName(s.location) : null;
   return el("tr", { class: "iface-row" + (i.trusted ? " trusted" : ""), "data-interface": i.bsd, title: verdict },
     el("td", {}, labelNode(kindLabel(i))),
     el("td", { class: "nowrap value" }, i.address ? withPrefix(i.address, i.subnet) : ""),
-    el("td", { "aria-label": verdict + (i.unusable ? ". Nothing opens here: " + i.unusable : "") },
+    el("td", { "aria-label": verdict + (i.unusable ? ". Nothing opens here: " + i.unusable : "") + (hidden ? ". " + hidden.text : "") },
       i.trusted ? (i.network ? ruleLabel(i.network, passWordsOf(i.network, s)) : "a rule") : "",
-      i.unusable ? el("div", { class: "warn unusable" }, "Nothing opens here: " + i.unusable) : null));
+      i.unusable ? el("div", { class: "warn unusable" }, "Nothing opens here: " + i.unusable) : null,
+      hidden ? el("div", { class: "warn hidden-name" }, hidden.text, hidden.ask ? " " : null,
+        hidden.ask ? askLocation(page, ready) : null) : null));
+}
+
+/** Asks macOS for Location, which shows its prompt on the Mac's screen; the answer shows at the next poll. A button
+ * with its words, as every button but Rename and Remove keeps; one per hidden interface, one action.
+ * @param {Page} page @param {boolean} ready */
+function askLocation(page, ready) {
+  const b = el("button", { type: "button" }, "Ask for Location");
+  control(page, "location", b, !ready);
+  b.addEventListener("click", () => ask(page, { key: "location", control: b, waiting: "Asking macOS for Location…",
+    call: () => page.api.requestLocation(), done: (x) => x.body.message }));
+  return b;
 }
 
 /** Fields as YAML writes them (model/networks.js's ruleFields), in nested definition lists: a field a line, its key and

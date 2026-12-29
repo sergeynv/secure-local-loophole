@@ -218,6 +218,8 @@ final class TestDaemon {
     var options = GatewayOptions()
     var setupApp: (any SetupAppService)?
     var deviceAssets: WebAssets?
+    var location: (any LocationAccess)?
+    var locationRequest: (any LocationRequestLaunching)?
     var interfaceOrder: @Sendable () -> [String] = { [] }
     private let owns: Bool
     private var made: Gateway?
@@ -255,7 +257,7 @@ final class TestDaemon {
             interfaceOrder: interfaceOrder, listenerFactory: { _ in factory }, log: log, now: { clock.now },
             scanSockets: { try scanner.scan() },
             setupApp: setupApp ?? LaunchedSetupApp(), deviceAssets: deviceAssets, enrollmentOffload: { $0() },
-            options: options))
+            location: location, locationRequest: locationRequest, options: options))
         made = g
         return g
     }

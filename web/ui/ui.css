@@ -156,6 +156,8 @@ tr.flash > td { animation: flash 1.6s ease-out; }
 table.ifaces { margin: 4px 0 12px; }
 table.ifaces th:not(:last-child), table.ifaces td:not(:last-child) { width: 1%; white-space: nowrap; padding-right: 28px; }
 tr.iface-row.trusted > td { background: var(--trusted-bg); }
+td > .hidden-name { max-width: 46em; }
+td > .hidden-name button { margin-top: 4px; }
 /* The rules: a rule's label, on one line, wherever it is: the seal when an interface passes it now, else the seal's
    outline, dim, in the seal's 14px box, then its id, bold; the Network as YAML would write it, its subnet first, nested
    definition lists with a field a line (one too long for the column goes on indented) and a group's fields indented

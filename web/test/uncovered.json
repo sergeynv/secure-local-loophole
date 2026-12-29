@@ -17,6 +17,7 @@
     "CertificateDetails.extensions[].value.reason": "SLL's certificates have no malformed extension",
     "CertificateDetails.extensions[].value.serial": "SLL's certificates name their issuer's key only: no authority key identifier with an issuer name and serial (the certificate fixtures are the daemon's own)",
     "ChangeServiceRequest.port": "the page never changes a service's port, which is the app's own; no request fixture sends one",
+    "Exposure.targets[].interface.ssid_hidden": "an Expose target is a trusted address something can open on, and a Wi-Fi whose name macOS hides is never trusted: SocketsView leaves it out",
     "Exposure.targets[].interface.unusable": "an Expose target is a trusted address something can open on: SocketsView leaves out the unusable ones",
     "Exposure.wildcard_ports[].service": "a port held on every address is another app's: SocketsView never names a service for it",
     "Extension.value.hex": "SLL's certificates have no extension of a kind CertificateDetails doesn't know, nor a malformed one",
@@ -33,10 +34,14 @@
     "ExtensionValue.serial": "SLL's certificates name their issuer's key only: no authority key identifier with an issuer name and serial (the certificate fixtures are the daemon's own)",
     "Proposal.candidates[].rule.ca": "a candidate's rule doesn't exist yet: ProposalWire writes it with ca nil",
     "Proposal.candidates[].rule.server_in": "trusting no longer pins the DHCP server (redundant servers take turns): only an older rule has server_in, state/troubles.json's annex-ethernet; a candidate's rule is one trusting makes now",
+    "SocketGroup.interface.ssid_hidden": "sockets/desk.json's Wi-Fi shows its name; a hidden one is state/hidden-name.json's, which has no sockets fixture",
     "SocketGroup.interface.unusable": "sockets/desk.json's interfaces are all usable; the unusable Ethernet of state/troubles.json has no sockets fixture",
+    "Sockets.exposure.targets[].interface.ssid_hidden": "an Expose target is a trusted address something can open on, and a Wi-Fi whose name macOS hides is never trusted: SocketsView leaves it out",
     "Sockets.exposure.targets[].interface.unusable": "an Expose target is a trusted address something can open on: SocketsView leaves out the unusable ones",
     "Sockets.exposure.wildcard_ports[].service": "a port held on every address is another app's: SocketsView never names a service for it",
+    "Sockets.groups[].interface.ssid_hidden": "sockets/desk.json's Wi-Fi shows its name; a hidden one is state/hidden-name.json's, which has no sockets fixture",
     "Sockets.groups[].interface.unusable": "sockets/desk.json's interfaces are all usable; the unusable Ethernet of state/troubles.json has no sockets fixture",
+    "Target.interface.ssid_hidden": "an Expose target is a trusted address something can open on, and a Wi-Fi whose name macOS hides is never trusted: SocketsView leaves it out",
     "Target.interface.unusable": "an Expose target is a trusted address something can open on: SocketsView leaves out the unusable ones"
   }
 }

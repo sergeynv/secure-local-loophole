@@ -1,11 +1,39 @@
-// The `enroll` command: check it runs as the root-owned installed copy, read the request, confirm presence off the
-// main thread, make the code, write `started`, then show the window until the session closes. Adapted from smgw's
-// smgw-approve/Commands.swift (37d8c24): `setup()`, `SetupController`, `Output` and `StdinLines`.
+// `loophole setup-window` (docs/DESIGN.md 2, 6): the app bundle's own executable, spawned by the daemon for one
+// enrollment. It checks it runs as the root-owned installed copy, reads the request, confirms presence off the main
+// thread, makes the code, writes `started`, then shows the window until the session closes. It holds no keys and signs
+// nothing. Adapted from smgw's smgw-approve/main.swift and Commands.swift (37d8c24): `setup()`, `SetupController`,
+// `Output` and `StdinLines`.
 
 import AppKit
 import Foundation
 import SLLCore
 import SLLSetup
+
+/// The setup window's entry point, which `loophole`'s main calls before anything else when its first argument is
+/// `setup-window`: the window process never runs the daemon's code, and AppKit has the main thread from here on.
+public enum SetupWindowCommand {
+    public static let usage = """
+        usage: loophole \(SetupWire.command)
+
+        Run by loophole serve only, as \(InstallPaths.daemonExecutable): reads an enroll request on stdin, asks for
+        Touch ID, shows the QR window; JSON lines both ways
+
+        """
+
+    /// Runs the window for one enrollment and exits; `arguments` are the process's, without its name.
+    @MainActor
+    public static func main(_ arguments: [String]) -> Never {
+        // Nothing from whoever spawned us is trusted. A dead daemon means EPIPE, not a signal; and the zone for times
+        // in the window comes from the system, not from TZ.
+        signal(SIGPIPE, SIG_IGN)
+        unsetenv("TZ")
+        guard arguments == [SetupWire.command] else {
+            FileHandle.standardError.write(Data(usage.utf8))
+            exit(2)
+        }
+        Commands.enroll()
+    }
+}
 
 /// JSON lines on stdout, in order, written by a thread of their own: a daemon slow to read never holds the window.
 enum Output {
@@ -24,7 +52,7 @@ enum Output {
     static func fail(_ error: SetupAppError) -> Never {
         write(.failure(error))
         flush()
-        FileHandle.standardError.write(Data("loophole-setup: \(error)\n".utf8))
+        FileHandle.standardError.write(Data("loophole setup-window: \(error)\n".utf8))
         exit(1)
     }
 }

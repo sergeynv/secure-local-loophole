@@ -50,6 +50,10 @@ final class FixtureTests: XCTestCase {
         out.append(("setup/started.json", Wire.encode(SetupWire(SetupStarted(
             address: Samples.ip("10.20.30.15"), expires: Samples.now.addingTimeInterval(600))))))
         out.append(("setup/cancelled.json", Wire.encode(SetupWire(SetupCancelled()))))
+        out.append(("location/asked.json", Wire.encode(LocationWire(LocationRequested(
+            status: .notDetermined,
+            message: "macOS asks on this Mac's screen: choose Allow, so Secure Localhost Loophole can read the Wi-Fi "
+                + "network's name")))))
         out.append(("log.json", Wire.encode(LogWire(lines: [
             "2026-12-24T08:00:00.012Z loophole 0.1.0 starting, pid 812",
             "2026-12-24T08:00:00.140Z loading the state (start)",
@@ -82,6 +86,10 @@ final class FixtureTests: XCTestCase {
             "the daemon didn't answer within 150 s: something on this Mac is holding it up. Its log says more; reload the "
                 + "page to see what's in force")),
         ("no-sockets", AdminRefusal(503, "no-sockets", "the listening sockets can't be read: the socket scan didn't finish within 10 s")),
+        ("location-denied", AdminRefusal(
+            409, "location-denied",
+            "Location is off for Secure Localhost Loophole, and macOS won't ask again: turn it on in System Settings › "
+                + "Privacy & Security › Location Services")),
     ]
 
     nonisolated(unsafe) static let requests: [(String, Any)] = [

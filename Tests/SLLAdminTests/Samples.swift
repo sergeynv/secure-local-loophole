@@ -250,10 +250,30 @@ enum Samples {
         return s
     }
 
+    /// At the desk on a macOS that hides the Wi-Fi's name from ipconfig: Ethernet goes on, the Wi-Fi can't be told
+    /// apart until Location is allowed, which macOS hasn't been told yet (the install's prompt went unanswered).
+    static var hiddenName: GatewayState {
+        var wifi = officeWiFi
+        wifi.ssid = nil
+        wifi.ssidHidden = true
+        var s = state(config: officeConfig, interfaces: [wifi, officeEthernet], cas: [ca1State], devices: [iPad, iPhone], generation: 60)
+        s.location = LocationState(needed: true, status: .notDetermined)
+        return s
+    }
+
+    /// The same, with Location turned off for the app: only System Settings can show the name now.
+    static var locationDenied: GatewayState {
+        var s = hiddenName
+        s.location = LocationState(needed: true, status: .denied, asked: false)
+        s.generation = 61
+        return s
+    }
+
     static let states: [(String, GatewayState)] = [
         ("starting", starting), ("refused", refused), ("first-install", firstInstall), ("desk", desk),
         ("setup-open", setupOpen), ("setup-redeemed", setupRedeemed), ("away", away), ("troubles", troubles),
-        ("new-router", newRouter), ("replaced", replaced),
+        ("new-router", newRouter), ("replaced", replaced), ("hidden-name", hiddenName),
+        ("location-denied", locationDenied),
     ]
 
     // MARK: Proposals

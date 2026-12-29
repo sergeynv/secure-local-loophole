@@ -3,9 +3,16 @@
 // pinned presence key.
 //
 // Any process running as the user can write every user file, `/usr/local` wherever Unix permissions let it, and can
-// copy or hard-link the app's executable into a bundle of its own, with its own name in the Touch ID sheet. So the app
-// checks at start that it runs as the root-owned installed copy, and the daemon checks the app's path before it
-// spawns it.
+// copy or hard-link the app's executable into a bundle of its own, with its own name in the Touch ID sheet. So the
+// daemon checks at start that it runs as the root-owned installed copy, in its root-owned bundle; it spawns its setup
+// window only from that path, and the window checks the same before it asks for Touch ID.
+//
+//   /usr/local/libexec/secure-local-loophole/              root:wheel, 755, no symlink anywhere
+//     Secure Localhost Loophole.app/Contents/Info.plist    CFBundleExecutable loophole, the Location prompt's words
+//     Secure Localhost Loophole.app/Contents/MacOS/loophole the daemon, the CLI and the setup window, in one binary
+//     web/                                                 web/device and web/ui
+//     local.secure-local-loophole.plist                    the LaunchAgent, as installed in /Library/LaunchAgents
+//     installer-uid                                        the only account whose loophole serve serves
 
 import Darwin
 import Foundation
@@ -13,11 +20,12 @@ import Foundation
 /// The install's paths. Compiled in: no setting, variable or user file can point SLL elsewhere.
 public enum InstallPaths {
     public static let root = "/usr/local/libexec/secure-local-loophole"
-    /// The daemon, `loophole`.
-    public static let daemonExecutable = root + "/loophole"
-    /// The setup app. Its `CFBundleName` is what the Touch ID sheet names.
+    /// The app. Its `CFBundleName` is what the Touch ID sheet and the Location prompt name, and macOS charges what its
+    /// main executable is granted (Location) to it.
     public static let appBundle = root + "/Secure Localhost Loophole.app"
-    public static let appExecutable = appBundle + "/Contents/MacOS/loophole-setup"
+    /// `loophole`, the bundle's main executable: the daemon the LaunchAgent runs, the CLI, and the setup window, which
+    /// the daemon spawns from this path (`loophole setup-window`).
+    public static let daemonExecutable = appBundle + "/Contents/MacOS/loophole"
     public static let appInfoPlist = appBundle + "/Contents/Info.plist"
     /// The web files, replaced by each install and read when the daemon starts.
     public static let webRoot = root + "/web"
@@ -91,16 +99,18 @@ public enum TrustedPath {
         return String(cString: real)
     }
 
-    /// The setup app runs only as the installed, root-owned copy, in its root-owned bundle. A copy, or a hard link in
-    /// a bundle of another process's (its own Info.plist, so its own name in the sheet), is refused, and so is a build
-    /// in the checkout.
+    /// The setup window, and `loophole location-request`, run only as the installed, root-owned copy, in its
+    /// root-owned bundle. A copy, or a hard link in a bundle of another process's (its own Info.plist, so its own name
+    /// in the sheet or the prompt), is refused, and so is a build in the checkout.
     public static func checkRunningInstalled(
-        executable: String? = ownExecutable(), facts: (String) -> FileFacts? = lstatFacts
+        executable: String? = ownExecutable(), facts: (String) -> FileFacts? = lstatFacts,
+        command: String = SetupWire.command
     ) throws(SetupAppError) {
-        guard let executable, executable == InstallPaths.appExecutable else {
+        guard let executable, executable == InstallPaths.daemonExecutable else {
             throw SetupAppError(
                 .notInstalled,
-                "loophole-setup runs only as \(InstallPaths.appExecutable) (this is \(executable ?? "unknown"))")
+                "loophole \(command) runs only as \(InstallPaths.daemonExecutable) (this is "
+                    + "\(executable ?? "unknown"))")
         }
         try check(executable, facts: facts)
         try check(InstallPaths.appInfoPlist, facts: facts)

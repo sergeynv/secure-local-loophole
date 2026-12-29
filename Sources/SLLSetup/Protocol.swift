@@ -1,8 +1,10 @@
 // The protocol between the daemon and the setup app (docs/DESIGN.md 2, 6). Adapted from smgw's
 // SMGApprove/Protocol.swift (37d8c24): one session kind, `enroll`, and nothing signed.
 //
-// The daemon runs `/usr/local/libexec/secure-local-loophole/Secure Localhost Loophole.app/Contents/MacOS/loophole-setup
-// enroll` directly (never through `open`), with stdin and stdout as pipes and nothing else in argv. Both directions are
+// The daemon runs its own installed executable, `/usr/local/libexec/secure-local-loophole/Secure Localhost
+// Loophole.app/Contents/MacOS/loophole setup-window`, directly (never through `open`), with stdin and stdout as pipes
+// and nothing else in argv: the setup window is the app bundle's main executable too, so the Touch ID sheet names the
+// app. Both directions are
 // JSON lines: one object per line, UTF-8, at most 64 KiB, every object with a `type`, keys sorted. Lines are read
 // strictly both ways: an unknown key, a wrong `type`, a missing field, a field the event doesn't take, or a second
 // object on a line is refused, never ignored.
@@ -28,8 +30,8 @@ import SLLCore
 public enum SetupWire {
     /// The longest line either side accepts, without its `\n`.
     public static let maxLineBytes = 64 * 1024
-    /// The only command.
-    public static let command = "enroll"
+    /// The setup window's command: `loophole setup-window`, its only argument.
+    public static let command = "setup-window"
 
     /// One line: compact JSON with sorted keys and `/` unescaped, then `\n`.
     public static func encodeLine(_ value: some Encodable) throws -> Data {

@@ -140,7 +140,7 @@ public struct SocketsView {
     static let loopback = StateWire.Interface(
         bsd: loopbackBSD, kind: "loopback", label: "Loopback", name: "Loopback", address: "127.0.0.1",
         subnet: "127.0.0.0/8", ssid: nil, security: nil, router: nil, routerMAC: nil, network: nil, trusted: false,
-        reason: "only this Mac reaches it", unusable: nil)
+        reason: "only this Mac reaches it", unusable: nil, ssidHidden: nil)
 
     enum Place: Hashable {
         case wildcard(ListeningSocket.Family)
@@ -404,7 +404,8 @@ public struct SocketsView {
         return .init(
             bsd: bsd, kind: "other", label: "", name: name, address: nil, subnet: nil, ssid: nil, security: nil, router: nil,
             routerMAC: nil, network: nil, trusted: false,
-            reason: "the network watcher doesn't list it, so nothing is exposed on it\(what)", unusable: nil)
+            reason: "the network watcher doesn't list it, so nothing is exposed on it\(what)", unusable: nil,
+            ssidHidden: nil)
     }
 
     /// `en21` < `utun4` < `utun10`: by the letters, then the number.

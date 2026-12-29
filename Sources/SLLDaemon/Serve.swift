@@ -3,10 +3,13 @@
 // the page asks), no developer mode, no signed state to reload.
 //
 //   whose install it is, first: any account but the one that installed it exits 0 before it touches anything ─►
+//   checked in as an app, on the main thread (AppCheckIn.swift: a LaunchAgent reads the Wi-Fi's name under the app's
+//   Location grant only then) ─►
 //   the admin page on 127.0.0.1:9171 and [::1]:9171 (first, so a refusal shows on the page; a port another app holds
 //   is tried again every 30 s) ─► the state (Gateway.start) ─► netwatch (SCDynamicStore, 200 ms coalescing, a 60 s
-//   poll; can't subscribe: nothing opens) ─► every 5 s: retries, the setup's deadlines, last-seen times, the home page's
-//   responder ─► SIGHUP reloads; SIGTERM and SIGINT stop cleanly, every listener and connection closed.
+//   poll; can't subscribe: nothing opens; Core Location only if ipconfig hides a Wi-Fi network's name, and a change
+//   of its answer reads the network again) ─► every 5 s: retries, the setup's deadlines, last-seen times, the home
+//   page's responder ─► SIGHUP reloads; SIGTERM and SIGINT stop cleanly, every listener and connection closed.
 
 import Foundation
 import NIOConcurrencyHelpers
@@ -35,7 +38,14 @@ enum Serve {
         let log = GatewayLog(file: paths.log, echo: verbose)
         log.event("loophole \(DaemonIdentity.version) starting, pid \(getpid())")
 
-        // The install (docs/DESIGN.md 11): this binary, the app and the web folder root-owned, where they belong.
+        // Checked in as an app, on the main thread, before anything reads the Wi-Fi: under the app's Location grant,
+        // a LaunchAgent gets the Wi-Fi's name only once it has (AppCheckIn.swift). The main thread then runs its run
+        // loop, where CoreWLAN is read.
+        await AppCheckIn.onMainThread(AppKitCheckIn())
+        log.event("checked in as an app (accessory: no Dock icon)")
+
+        // The install (docs/DESIGN.md 11): this binary, its app bundle and the web folder root-owned, where they
+        // belong.
         let installProblem = Self.installProblem()
         let assets: WebAssets?
         do {
@@ -45,6 +55,16 @@ enum Serve {
             assets = nil
         }
 
+        // Core Location, on a thread of its own, started only when ipconfig hides a Wi-Fi network's name (SLLNet's
+        // WiFiName.swift); it's only read here, never asked. When its answer changes, the network is read again, so a
+        // name just allowed shows at once. CoreWLAN is read on the main thread (the source's default reader).
+        let watcherBox = NIOLockedValueBox<NetworkWatcher?>(nil)
+        let location = CoreLocationAccess { status in
+            let words = status.rawValue.replacingOccurrences(of: "_", with: " ")
+            log.event("Location for Secure Localhost Loophole: \(words)")
+            watcherBox.withLockedValue { $0 }?.refresh()
+        }
+
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
         let env = GatewayEnvironment(
             files: files, keys: KeychainKeyStore(),
@@ -52,7 +72,8 @@ enum Serve {
             localHostName: { SCDynamicStoreCopyLocalHostName(nil) as String? },
             interfaceOrder: { (try? NetworkInterfaceOrder.system())?.map(\.bsdName) ?? [] },
             listenerFactory: { NIOListenerFactory(group: group, childInitializer: $0) }, log: log,
-            deviceAssets: assets, installProblem: installProblem)
+            deviceAssets: assets, installProblem: installProblem, location: location,
+            locationRequest: LaunchServicesLocationRequest())
         let gateway = Gateway(env: env)
 
         // The admin page, before the state loads, so a refusal shows on the page. Its files are read once: an install
@@ -85,10 +106,11 @@ enum Serve {
         // Each delivery is carried by a task of its own, and tasks may run in any order: each reads the latest
         // delivery inside the gateway, so an older reading never lands after a newer one.
         let latest = NIOLockedValueBox<[InterfaceObservation]?>(nil)
-        let watcher = NetworkWatcher { observations in
+        let watcher = NetworkWatcher(source: SystemNetworkSource(location: location)) { observations in
             latest.withLockedValue { $0 = observations }
             Task { await gateway.networkChanged(latest: { latest.withLockedValue { $0 } }) }
         }
+        watcherBox.withLockedValue { $0 = watcher }
         do {
             try watcher.start()
         } catch {
@@ -127,37 +149,48 @@ enum Serve {
         return .ok
     }
 
-    /// Why the install can't be trusted, or nil: the daemon serves only as the installed, root-owned binary, beside
-    /// the root-owned app and web folder. Any process running as the user can write every user file.
-    static func installProblem(executable: String? = TrustedPath.ownExecutable()) -> String? {
+    /// Why the install can't be trusted, or nil: the daemon serves only as the installed, root-owned main executable
+    /// of its root-owned app bundle, beside the root-owned web folder. Any process running as the user can write every
+    /// user file. The bundle's Info.plist names the app in the Touch ID sheet and the Location prompt, and says why
+    /// Location is asked for; the setup window is this same binary.
+    static func installProblem(
+        executable: String? = TrustedPath.ownExecutable(), facts: (String) -> FileFacts? = TrustedPath.lstatFacts,
+        list: (String) -> [String]? = listFolder
+    ) -> String? {
         guard let executable, executable == InstallPaths.daemonExecutable else {
-            return "loophole serves only as \(InstallPaths.daemonExecutable) (this is \(executable ?? "unknown")): run scripts/install.sh"
+            return "loophole serves only as \(InstallPaths.daemonExecutable) (this is \(executable ?? "unknown")): run "
+                + "scripts/install.sh"
         }
         do {
-            try TrustedPath.check(InstallPaths.daemonExecutable)
-            try TrustedPath.check(InstallPaths.appExecutable)
-            try TrustedPath.check(InstallPaths.appInfoPlist)
-            try TrustedPath.check(InstallPaths.webRoot, directory: true)
+            try TrustedPath.check(InstallPaths.daemonExecutable, facts: facts)
+            try TrustedPath.check(InstallPaths.appInfoPlist, facts: facts)
+            try TrustedPath.check(InstallPaths.webRoot, directory: true, facts: facts)
         } catch {
             return error.message
         }
-        return rootOnlyTree(InstallPaths.webRoot)
+        return rootOnlyTree(InstallPaths.appBundle, facts: facts, list: list)
+            ?? rootOnlyTree(InstallPaths.webRoot, facts: facts, list: list)
     }
 
     /// Why a folder's tree isn't root's alone, or nil: everything in it a plain file or folder (no symlink), owned by
-    /// root, writable by nobody else. The web files are read from it; any process running as the user could change
-    /// them otherwise.
-    static func rootOnlyTree(_ root: String, facts: (String) -> FileFacts? = TrustedPath.lstatFacts) -> String? {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root) else { return "\(root) can't be read" }
+    /// root, writable by nobody else. The app bundle and the web files are read from such trees; any process running as
+    /// the user could change them otherwise.
+    static func rootOnlyTree(
+        _ root: String, facts: (String) -> FileFacts? = TrustedPath.lstatFacts, list: (String) -> [String]? = listFolder
+    ) -> String? {
+        guard let names = list(root) else { return "\(root) can't be read" }
         for name in names.sorted() {
             let path = root + "/" + name
             guard let f = facts(path) else { return "\(path) can't be read" }
             guard f.kind == .regular || f.kind == .directory else { return "\(path) isn't a plain file or folder" }
             guard f.isRootOnly else { return "\(path) isn't root-owned and closed to others: run scripts/install.sh" }
-            if f.kind == .directory, let why = rootOnlyTree(path, facts: facts) { return why }
+            if f.kind == .directory, let why = rootOnlyTree(path, facts: facts, list: list) { return why }
         }
         return nil
     }
+
+    /// A folder's names, or nil if it can't be read.
+    static func listFolder(_ path: String) -> [String]? { try? FileManager.default.contentsOfDirectory(atPath: path) }
 
     // MARK: Whose install it is
 

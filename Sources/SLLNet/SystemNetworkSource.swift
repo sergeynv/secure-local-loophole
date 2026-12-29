@@ -1,7 +1,8 @@
 // The live readings behind a `NetworkSnapshot`: getifaddrs, SystemConfiguration and the routing table in process,
-// `ipconfig getsummary` as a subprocess (docs/DESIGN.md 4: it shows the SSID without Location permission, even
-// sandboxed). Thin on purpose: the decisions are in NetworkClassifier.swift and SLLCore, tested over fixtures. Copied
-// from smgw's SMGNet/SystemNetworkSource.swift, without the VPN services' state (SCNetworkConnection).
+// `ipconfig getsummary` as a subprocess (docs/DESIGN.md 4: on some releases, 26.6 among them, it shows the SSID without
+// Location permission, even sandboxed; others redact it), and CoreWLAN in process, on the main thread, for a Wi-Fi name
+// ipconfig hides, once Location allows it (WiFiName.swift). Thin on purpose: the decisions are in
+// NetworkClassifier.swift, WiFiName.swift and SLLCore, tested over fixtures. Copied from smgw's SMGNet/SystemNetworkSource.swift, without the VPN services' state (SCNetworkConnection).
 
 import Darwin
 import Foundation
@@ -20,10 +21,19 @@ public struct SystemNetworkSource: NetworkSource {
     public var runner: any CommandRunning
     /// Per `ipconfig getsummary`; it answers in a few milliseconds.
     public var ipconfigTimeout: TimeInterval
+    /// Core Location, consulted only when ipconfig hides a Wi-Fi network's name; nil: a hidden name stays hidden.
+    public var location: (any LocationAccess)?
+    /// Where a hidden name is read once Location allows it.
+    public var wifi: any WiFiReader
 
-    public init(runner: any CommandRunning = SystemCommandRunner(), ipconfigTimeout: TimeInterval = 5) {
+    public init(
+        runner: any CommandRunning = SystemCommandRunner(), ipconfigTimeout: TimeInterval = 5,
+        location: (any LocationAccess)? = nil, wifi: any WiFiReader = MainThreadWiFiReader(CoreWLANReader())
+    ) {
         self.runner = runner
         self.ipconfigTimeout = ipconfigTimeout
+        self.location = location
+        self.wifi = wifi
     }
 
     public func snapshot() -> NetworkSnapshot {
@@ -33,6 +43,8 @@ public struct SystemNetworkSource: NetworkSource {
         for i in interfaces where NetworkClassifier.needsSummary(i, hardwarePorts: ports) {
             summaries[i.bsdName] = summary(of: i.bsdName)
         }
+        // A Wi-Fi network's name ipconfig hides: read in process where Location allows, Location asked for if needed.
+        summaries = WiFiNames.resolve(summaries, interfaces: interfaces, location: location, wifi: wifi)
         // The routers' hardware addresses, only when there's a network to read them for: one store read, one sysctl.
         let any = !summaries.isEmpty
         return NetworkSnapshot(

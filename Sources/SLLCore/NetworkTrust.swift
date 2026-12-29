@@ -33,6 +33,9 @@ public struct InterfaceObservation: Equatable, Sendable {
     public var dhcpServer: IPv4Address?
     public var ssid: String?
     public var security: String?
+    /// A Wi-Fi interface that's up with an address, whose network's name macOS hides: ipconfig printed none, or
+    /// `<redacted>`, and Core Location didn't allow reading it in process (SLLNet's WiFiName.swift). `ssid` is nil.
+    public var ssidHidden: Bool
     /// Set by SLLNet for an interface it can't vouch for, with the reason as a clause about it ("it isn't one of this
     /// Mac's hardware ports", "it is down"): then it's untrusted, and that's why.
     public var excludedReason: String?
@@ -41,7 +44,7 @@ public struct InterfaceObservation: Equatable, Sendable {
         bsdName: String, index: UInt32?, kind: InterfaceKind, label: String = "", ipv4: IPv4Address?,
         subnet: IPv4CIDR? = nil, viaDHCP: Bool = false, dhcpDomain: String? = nil, router: IPv4Address? = nil,
         routerMAC: HardwareAddress? = nil, dhcpServer: IPv4Address? = nil, ssid: String? = nil, security: String? = nil,
-        excludedReason: String? = nil
+        ssidHidden: Bool = false, excludedReason: String? = nil
     ) {
         self.bsdName = bsdName
         self.index = index
@@ -56,6 +59,7 @@ public struct InterfaceObservation: Equatable, Sendable {
         self.dhcpServer = dhcpServer
         self.ssid = ssid
         self.security = security
+        self.ssidHidden = ssidHidden
         self.excludedReason = excludedReason
     }
 }
@@ -124,7 +128,8 @@ extension NetworkRule {
         switch kind {
         case .wifi:
             guard let want = ssid, o.ssid == want else {
-                return o.ssid.map { "SSID \"\($0)\" isn't trusted" } ?? "no SSID is reported"
+                return o.ssid.map { "SSID \"\($0)\" isn't trusted" }
+                    ?? (o.ssidHidden ? "macOS hides its network's name (SSID)" : "no SSID is reported")
             }
             guard let have = o.security, securityMatches(have) else {
                 let need = securityAlternatives.filter { !$0.isEmpty }.joined(separator: " or ")

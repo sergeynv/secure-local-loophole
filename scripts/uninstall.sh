@@ -7,15 +7,17 @@
 #
 # Run it in your own terminal, as yourself. It:
 #   1. boots the LaunchAgent out of your GUI session, as you;
-#   2. sudo: removes loophole's application-firewall entry, /Library/LaunchAgents/local.secure-local-loophole.plist and
-#      /usr/local/libexec/secure-local-loophole/; then sudo -k;
+#   2. sudo: removes loophole's application-firewall entry (the app's; an install of the old layout's, its bare
+#      loophole's), /Library/LaunchAgents/local.secure-local-loophole.plist and
+#      /usr/local/libexec/secure-local-loophole/, whichever layout is in it; then sudo -k;
 #   3. --purge: deletes the state folder and the logs, as you;
 #   4. --purge: deletes every generic-password item of service local.secure-local-loophole in your login keychain, as
 #      you: the Secure Enclave keys' blobs, accounts device-signing and ca-<n>. They're found by the service alone, so
 #      items no config.json names any more go too. Without them the CAs and the device signer are gone for good.
 # Without --purge, the state, the logs and the keychain items all stay: the state needs those keys, which can't be made
 # again, so they're kept or deleted together, the state first (docs/DESIGN.md 11). A later install picks up where this
-# one left off. Then it says what's left: on each device, its profiles.
+# one left off. Then it says what's left: on each device, its profiles; on this Mac, the app's Location permission, if
+# it was ever given, which only System Settings can take back.
 #
 #   --purge     also the state folder, the logs and the keychain items: ~/Library/Application Support/
 #               secure-local-loophole/, ~/Library/Logs/secure-local-loophole/, service local.secure-local-loophole
@@ -79,11 +81,12 @@ remove_root_files() {
         FAILED=1
         return 0
     fi
-    # Before the binary goes: socketfilterfw names the entry by its path.
-    if [[ -e $LOOPHOLE ]]; then
-        try "$SUDO" "$SOCKETFILTERFW" --remove "$LOOPHOLE"
-    else
-        info "no $LOOPHOLE, so no firewall entry by that path"
+    # Before the files go: socketfilterfw names an entry by its path, the file there. This layout's entry is the app's;
+    # an install of the old layout had one for its bare loophole, and none for its setup app.
+    if [[ -e $LOOPHOLE ]]; then try "$SUDO" "$SOCKETFILTERFW" --remove "$APP"; fi
+    if [[ -e $OLD_LOOPHOLE ]]; then try "$SUDO" "$SOCKETFILTERFW" --remove "$OLD_LOOPHOLE"; fi
+    if [[ ! -e $LOOPHOLE && ! -e $OLD_LOOPHOLE ]]; then
+        info "no $LOOPHOLE, nor the old layout's $OLD_LOOPHOLE, so no firewall entry by their paths"
     fi
     guard "$PLIST"
     try "$SUDO" "$RM" -f "$PLIST"
@@ -113,6 +116,9 @@ remains() {
         say "To remove it for good: uninstall.sh --purge deletes all three; then, on each iPad and iPhone you enrolled,"
         say "remove its profiles in Settings › General › VPN & Device Management: one per CA and the device's own."
     fi
+    say "macOS keeps the app's Location permission, if it was ever given, and no script can remove it: turn it off"
+    say "in System Settings › Privacy & Security › Location Services (Secure Localhost Loophole). The entry may stay"
+    say "listed after the app is gone, and does nothing then."
     if ((DRY_RUN)); then say "That was the plan; nothing ran."; fi
 }
 

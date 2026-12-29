@@ -55,6 +55,7 @@ extension Gateway: AdminGateway {
         s.setup = setupStatus()
         s.notices = notices()
         s.deviceSigner = signer?.fingerprint
+        s.location = locationState()
         // The generation moves only when something changed. A last-seen time isn't a change: while a device is in use,
         // every poll would fetch the whole state again. Nor is a backend's newer connect with the same outcome, unless
         // the page has had a socket scan since the time the state gives: the page lets the newer of the two decide

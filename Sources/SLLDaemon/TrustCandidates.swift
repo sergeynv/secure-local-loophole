@@ -7,12 +7,14 @@
 //   Ethernet  the router's /32 and hardware address, the subnet; the DHCP domain, when DHCP gave one. Not the DHCP
 //             server: an office's redundant servers take turns, and a renewal from the other one would close every
 //             port (docs/DESIGN.md 4)
-//   never     open or WEP Wi-Fi, no SSID, no router, a router whose hardware address isn't known yet, a subnet wider
-//             than /16, an interface SLLNet can't vouch for
+//   never     open or WEP Wi-Fi, no SSID (macOS hides it until the app may use Location, on releases before 26),
+//             no router, a router whose hardware address isn't known yet, a subnet wider than /16, an interface
+//             SLLNet can't vouch for
 
 import Foundation
 import SLLAdmin
 import SLLCore
+import SLLNet
 
 public enum TrustCandidates {
     /// What an Ethernet rule can't tell apart, and what stops it matching, said beside it.
@@ -33,8 +35,27 @@ public enum TrustCandidates {
         return (s, nil)
     }
 
-    /// Every interface Trust networks lists, by BSD name, each with its rule or why it can't have one.
-    public static func candidates(_ observations: [InterfaceObservation], config: Config) -> [TrustCandidate] {
+    /// Why a Wi-Fi interface has no name to trust when macOS hides it, by what Location says (docs/DESIGN.md 4).
+    public static func hiddenName(_ location: LocationAuthorization) -> String {
+        let settings = "System Settings › Privacy & Security › Location Services"
+        switch location {
+        case .unknown, .notDetermined:
+            return "macOS hides this Wi-Fi's name (SSID) until Secure Localhost Loophole may use Location: allow it "
+                + "when macOS asks, or from Networks"
+        case .authorized: return "macOS hides this Wi-Fi's name (SSID), even with Location allowed"
+        case .denied:
+            return "macOS hides this Wi-Fi's name (SSID): Location is off for Secure Localhost Loophole; turn it on "
+                + "in \(settings)"
+        case .restricted: return "macOS hides this Wi-Fi's name (SSID), and Location is restricted on this Mac"
+        case .off: return "macOS hides this Wi-Fi's name (SSID): Location Services are off; turn them on in \(settings)"
+        }
+    }
+
+    /// Every interface Trust networks lists, by BSD name, each with its rule or why it can't have one. `location`
+    /// words why a hidden Wi-Fi name can't be read.
+    public static func candidates(
+        _ observations: [InterfaceObservation], config: Config, location: LocationAuthorization = .unknown
+    ) -> [TrustCandidate] {
         var taken = Set(config.rules.map(\.id))
         var out: [TrustCandidate] = []
         for o in observations.sorted(by: { $0.bsdName < $1.bsdName }) {
@@ -66,7 +87,7 @@ public enum TrustCandidates {
                             rule = NetworkRule(id: id, kind: .wifi, subnet: subnet, ssid: ssid, security: s.security)
                         }
                     } else {
-                        problem = "macOS doesn't report this Wi-Fi's name (SSID)"
+                        problem = o.ssidHidden ? hiddenName(location) : "macOS doesn't report this Wi-Fi's name (SSID)"
                     }
                 case .ethernet:
                     if let router = o.router, let routerIn = try? IPv4CIDR(network: router, prefixLength: 32) {

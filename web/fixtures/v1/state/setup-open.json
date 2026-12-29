@@ -161,6 +161,12 @@
       "status" : "open"
     }
   ],
+  "location" : {
+    "asked" : false,
+    "asking" : false,
+    "needed" : false,
+    "status" : "unknown"
+  },
   "notices" : [
 
   ],

@@ -127,6 +127,8 @@ export function createAPI({ csrf, transport, after }) {
     removeDevice: (id) => post("/devices/" + seg(id) + "/remove", {}),
     /** @param {string} id @param {string} name */
     renameDevice: (id, name) => post("/devices/" + seg(id) + "/name", { name }),
+    /** Asks macOS for Location (its prompt, on the Mac's screen), while a Wi-Fi network's name is hidden. */
+    requestLocation: () => post("/location/request", {}),
   };
 }
 

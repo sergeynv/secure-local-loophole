@@ -144,6 +144,9 @@ public enum NetworkClassifier {
             o.kind = .wifi
             o.ssid = summary.ssid
             o.security = summary.security
+            // ipconfig printed no name, or `<redacted>`, on a link that's up, and Location didn't allow reading it
+            // (WiFiName.swift).
+            o.ssidHidden = WiFiNames.isHidden(summary)
         case "Ethernet":
             guard port.type == nil || port.type == "Ethernet" else {
                 return exclude("ipconfig calls it Ethernet, but SystemConfiguration calls it \(port.type ?? "")")

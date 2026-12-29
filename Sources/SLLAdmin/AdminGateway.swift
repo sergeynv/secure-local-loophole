@@ -74,6 +74,10 @@ public protocol AdminGateway: Sendable {
     /// `GET /api/v1/certificates/<id>`: a certificate the daemon holds now, found by its kind and SHA-256, never by a
     /// path from the request; nil if it holds none such. Certificates only: no key is ever read for this.
     func certificate(_ id: CertificateID) async -> HeldCertificate?
+    /// `POST /api/v1/location/request`: launches `loophole location-request` through LaunchServices, which asks macOS
+    /// for Location (its prompt, on the Mac's screen), while a Wi-Fi network's name is hidden and Location hasn't been
+    /// answered. 409 when it isn't needed, or when only System Settings can change the answer.
+    func requestLocation() async -> AdminResult<LocationRequested>
 }
 
 // MARK: Certificates
@@ -253,12 +257,15 @@ public struct GatewayState: Equatable, Sendable {
     public var setup: SetupStatus?
     /// The device-signing issuer's SHA-256, once it's loaded: for the certificate dialog.
     public var deviceSigner: SHA256Fingerprint?
+    /// Location for the app, which shows a Wi-Fi network's name macOS hides otherwise.
+    public var location: LocationState
 
     public init(
         generation: UInt64 = 0, health: GatewayHealth = .starting, notices: [String] = [], hostLabel: String? = nil,
         homePort: Int = Ports.home, home: ServiceState = .off, interfaces: [InterfaceState] = [],
         rules: [NetworkRule] = [], cas: [CAState] = [], services: [ServiceView] = [], listeners: [ListenerState] = [],
-        devices: [DeviceEntry] = [], setup: SetupStatus? = nil, deviceSigner: SHA256Fingerprint? = nil
+        devices: [DeviceEntry] = [], setup: SetupStatus? = nil, deviceSigner: SHA256Fingerprint? = nil,
+        location: LocationState = LocationState()
     ) {
         self.generation = generation
         self.health = health
@@ -274,6 +281,41 @@ public struct GatewayState: Equatable, Sendable {
         self.devices = devices
         self.setup = setup
         self.deviceSigner = deviceSigner
+        self.location = location
+    }
+}
+
+/// Location, as the page shows it (docs/DESIGN.md 4): whether a Wi-Fi network's name is hidden, so that Location
+/// would show it, and what macOS says about Location for the app.
+public struct LocationState: Equatable, Sendable {
+    /// A Wi-Fi interface that's up has its network's name hidden from the daemon.
+    public var needed: Bool
+    /// `unknown` until a name was first hidden: Core Location isn't consulted before.
+    public var status: LocationAuthorization
+    /// The page's Ask for Location launched the request during this run.
+    public var asked: Bool
+    /// The request runs now: macOS's prompt may be on the Mac's screen.
+    public var asking: Bool
+
+    public init(
+        needed: Bool = false, status: LocationAuthorization = .unknown, asked: Bool = false, asking: Bool = false
+    ) {
+        self.needed = needed
+        self.status = status
+        self.asked = asked
+        self.asking = asking
+    }
+}
+
+/// What asking for Location did.
+public struct LocationRequested: Equatable, Sendable {
+    /// The authorization as known when the answer was made: the prompt's answer shows in the state later.
+    public let status: LocationAuthorization
+    public let message: String
+
+    public init(status: LocationAuthorization, message: String) {
+        self.status = status
+        self.message = message
     }
 }
 

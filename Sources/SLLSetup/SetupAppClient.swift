@@ -1,5 +1,6 @@
-// The daemon's side of the setup app (docs/DESIGN.md 2, 6): spawn `loophole-setup enroll` directly, with stdin and
-// stdout as pipes, send the enroll request, read `started` or an error, then the window's events until the app exits.
+// The daemon's side of the setup window (docs/DESIGN.md 2, 6): spawn its own installed executable as `loophole
+// setup-window`, directly, with stdin and stdout as pipes, send the enroll request, read `started` or an error, then
+// the window's events until it exits.
 // Ported from smgw's SMGApprove/ApproverClient.swift (37d8c24): `ApproverLauncher.startSetup`, `ApproverSession` and
 // `ApproverChild`, for the one `enroll` session.
 //
@@ -11,7 +12,7 @@ import Foundation
 import SLLCore
 import Synchronization
 
-/// How the daemon starts the setup app.
+/// How the daemon starts the setup window: its own installed executable, the app bundle's, with one argument.
 public struct SetupAppLauncher: Sendable {
     /// For the app to read its request: it reads it first thing, so a child that doesn't is stuck.
     public static let requestTimeout: TimeInterval = 10
@@ -27,7 +28,7 @@ public struct SetupAppLauncher: Sendable {
     public var environment: [String: String]
 
     public init(
-        executable: String = InstallPaths.appExecutable, leadingArguments: [String] = [],
+        executable: String = InstallPaths.daemonExecutable, leadingArguments: [String] = [],
         environment: [String: String] = ["PATH": "/usr/bin:/bin"]
     ) {
         self.executable = executable
@@ -35,8 +36,8 @@ public struct SetupAppLauncher: Sendable {
         self.environment = environment
     }
 
-    /// Spawns `<executable> [leading…] enroll`, writes `request` (waiting at most `requestTimeout` for the app to read
-    /// it), and returns the session.
+    /// Spawns `<executable> [leading…] setup-window`, writes `request` (waiting at most `requestTimeout` for the app to
+    /// read it), and returns the session.
     ///
     /// - `onEvent` gets each of the app's events after `started`, in order, on the session's reader thread.
     /// - `onEnd` is called exactly once, on that thread, after the last `onEvent`, once the app's output has ended:

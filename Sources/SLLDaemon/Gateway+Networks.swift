@@ -16,6 +16,7 @@ import Foundation
 import SLLAdmin
 import SLLCerts
 import SLLCore
+import SLLNet
 
 extension Gateway {
     // MARK: The proposal
@@ -26,12 +27,17 @@ extension Gateway {
                 candidates: [], chosen: [], subnets: [], covers: [], newCA: nil, reused: [],
                 refusal: notReady().message, replaceOffered: false, services: [], notes: [])
         }
-        return Self.proposal(observations: observations, config: config, interfaces: interfaces)
+        return Self.proposal(
+            observations: observations, config: config, interfaces: interfaces,
+            location: env.location?.known ?? .unknown)
     }
 
     /// What trusting `interfaces` (nil: every one that can be) would do to `config`, worded for the dialog.
-    static func proposal(observations: [InterfaceObservation], config: Config, interfaces: [String]?) -> TrustProposal {
-        let candidates = TrustCandidates.candidates(observations, config: config)
+    static func proposal(
+        observations: [InterfaceObservation], config: Config, interfaces: [String]?,
+        location: LocationAuthorization = .unknown
+    ) -> TrustProposal {
+        let candidates = TrustCandidates.candidates(observations, config: config, location: location)
         let eligible = candidates.filter { $0.rule != nil }
         let chosen = interfaces.map { names in eligible.filter { names.contains($0.interface) } } ?? eligible
         let subnets = Array(Set(chosen.map(\.subnet))).sorted { ($0.network, $0.prefixLength) < ($1.network, $1.prefixLength) }

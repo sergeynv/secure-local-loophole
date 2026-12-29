@@ -193,6 +193,22 @@ Built on 2026-12-25: `scripts/install.sh`, `uninstall.sh` and `lib/common.sh`, t
   - uninstall --purge removes the state, then the keychain items under the service; without it, both stay.
 - **Done when** the dry runs pass, and the user's first real install answers `loophole status`.
 
+## Step 10b. One app bundle, and Location: built
+
+Built on 2026-12-27, on the branch `bundle-daemon`. Some macOS releases show the Wi-Fi's name only to a process that may use Location, and macOS grants Location to an app by its bundle's main executable. Decided ([DESIGN.md](DESIGN.md) sections 2, 4, 11):
+
+- **The layout:** the daemon is the main executable of `Secure Localhost Loophole.app` (bundle id `local.secure-local-loophole`); the LaunchAgent runs it with `serve`; the CLI is the same program, at a documented path, with no symlink.
+- **The setup window** is the same binary, `loophole setup-window`, spawned by the daemon from its own installed path; the `loophole-setup` target is gone, its window code is `SLLSetupWindow`. One code identity, no nested code to sign.
+- **Location** is consulted only when ipconfig hides a Wi-Fi's name, and once allowed the name is read through CoreWLAN into ipconfig's fields; the page says why a name is hidden, with Ask for Location or where to turn it on. The app is signed with the Location entitlement.
+- **After the spike** (2026-12-29, a Mac whose macOS redacts the name everywhere; DESIGN.md section 4): `serve` checks in as an accessory app on the main thread at start; every CoreWLAN read runs on the main thread, bounded; the prompt comes only from `loophole location-request`, launched through LaunchServices by install.sh (when the name is hidden, on every install, since each loses the grant) and by the page's Ask for Location through the daemon, never from the agent; the status is Core Location's delegate's first answer, `unknown` until then.
+- **The upgrade** from the old layout swaps the whole folder as always, removes the old binary's firewall entry first, and keeps the state and the keys: one keychain dialog per key, as after any rebuild.
+
+- **Tests:**
+  - Swift: the install's paths and the bundle's checks (`TrustedPath`, `Serve.installProblem` over a fake tree, the old layout refused); `Support/`'s Info.plist keys, entitlements and LaunchAgent; the setup window spawned as `loophole setup-window` from the bundle's executable, and routed before the CLI; Location consulted only for a hidden name, asked once, CoreWLAN's name and security through a stand-in, matching as on ipconfig's word; the state's `location` and `ssid_hidden`, the request's answers and refusals, the trust dialog's words;
+  - web: the hidden name's reason and Ask for Location, the refusal's pointer to System Settings, the new fixtures against the schema;
+  - installer: the new tree, signing with the entitlement, the firewall entry the app's, and the upgrade from the old layout in the fake root.
+- **Done when** they pass, and step 11's new rows hold on the user's Mac.
+
 ## Step 11. On the devices: the notes' "done when"
 
 The user checks each item on the real iPad and iPhone:
@@ -219,6 +235,14 @@ The user checks each item on the real iPad and iPhone:
 | Nothing listens on 9173; no code supports the old CA or records | `lsof`; `git grep` |
 | The build runs as the user; `sudo` only puts files in place and adds the firewall entry | The install's output |
 | Every Swift, web and installer test passes | `swift test`, `npm test`, the dry runs |
+| The upgrade from the old layout keeps the CAs, rules and devices; the keychain asks once per key, and only once | `scripts/install.sh` over the old install; the page; a device's bookmark |
+| The Touch ID sheet still names Secure Localhost Loophole; the setup window runs as `loophole setup-window` | Add a device |
+| Where macOS hides the Wi-Fi's name: the Location prompt names the app; allowed, the name shows and its rule trusts; denied, the page points to System Settings | A Mac whose ipconfig prints `<redacted>`; the log's "Location for Secure Localhost Loophole" line |
+| CoreWLAN reads the name and security under the LaunchAgent; the firewall entry for the app lets the daemon listen without a prompt | The page's Networks table; `socketfilterfw --listapps` |
+| C7: the daemon's main-thread reads keep giving the name for minutes: a read every 10 s for 10 minutes, with Wi-Fi turned off and on again in between, the name back each time it reconnects | The log's trust lines; the page's Networks table; `loophole status` |
+| `install.sh` on a Mac that hides the name: the prompt comes, Allow is reported as granted and the Wi-Fi then trusts; Don't Allow and Location Services off are reported as such; on a Mac that shows the name, the step is skipped with its line | The install's output; the page |
+| Ask for Location on the page: the prompt comes from the app launched through LaunchServices, `asking` shows meanwhile, and the answer reaches the daemon once it's over | The page; the log's "Location asked for" and "Location for Secure Localhost Loophole" lines |
+| The daemon checked in as an app but never running AppKit's event loop: never "not responding" in Activity Monitor, and logging out or restarting isn't held up by it | Activity Monitor; log out and back in with the daemon running |
 
 **Done when** every item is ticked.
 

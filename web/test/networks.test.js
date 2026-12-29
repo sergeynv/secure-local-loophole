@@ -2,8 +2,9 @@
 // Networks in the DOM tier (docs/DESIGN.md 4, 8): two tables in the page's table style and its text font. The
 // interfaces: Interface (the label, with the badge of what the interface is, never the trusted seal), Addresses (the
 // address and its prefix, or blank), Trusted (the label of the rule that trusts it, or blank), a trusted one's row
-// green, its verdict and why the row's tooltip and the Trusted cell's accessible name, and why nothing opens on a
-// trusted one that's unusable. The rules: Rule (its label: the trusted seal when an interface passes it now, else the
+// green, its verdict and why the row's tooltip and the Trusted cell's accessible name, why nothing opens on a trusted
+// one that's unusable, and why a Wi-Fi's name is hidden, by what macOS says of Location, with Ask for Location while
+// macOS can still ask. The rules: Rule (its label: the trusted seal when an interface passes it now, else the
 // seal's dim outline, each saying which, then its id, bold), Network (as YAML would write it, its subnet the first key:
 // nested definition lists, the title bold, the keys regular, the values italic), Passes (each label with its kind's
 // badge, never the seal; "none"), Rename and Remove, icon buttons named for a screen reader; no Subnet column, and no
@@ -14,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { SKIP } from "./lib/dom-env.js";
+import { click, SKIP } from "./lib/dom-env.js";
 import { openPage } from "./lib/page.js";
 import { fixture, WEB } from "./fixtures.js";
 import { SCHEMA } from "./lib/page.js";
@@ -386,4 +387,86 @@ test("every table cell on the page is centred vertically: th and td, no rule put
   // A cell of several lines, a rule's Network, is one block of definition lists: centred as one, still to the left.
   assert.match(declared("th"), /text-align: left/);
   assert.doesNotMatch(declared("dl.rule-net") + declared("dl.rule-map") + declared(".rule-field") + declared(".rule-group > dd"), /text-align|vertical-align/);
+});
+
+test("a Wi-Fi whose name macOS hides: why, in plain words, and Ask for Location, which asks once per click", { skip: SKIP }, async () => {
+  const p = await openPage({ state: fixture("state/hidden-name.json") });
+  assert.deepEqual(table(p, "interfaces").rows[0], [
+    "Wi-Fi (en0)", "10.20.30.15/23",
+    "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location. It hasn't been allowed or refused yet. "
+      + "Ask for Location",
+  ]);
+  const en0 = p.$("interfaces").querySelector("[data-interface='en0']");
+  assert.ok(!en0.classList.contains("trusted"), "no name, no rule: not green");
+  assert.equal(en0.getAttribute("title"), "Not trusted: macOS hides its network's name (SSID)");
+  const cell = en0.children[2];
+  assert.equal(cell.getAttribute("aria-label"), "Not trusted: macOS hides its network's name (SSID). macOS hides this Wi-Fi's "
+    + "name until Secure Localhost Loophole may use Location. It hasn't been allowed or refused yet.");
+  assert.deepEqual([...cell.querySelectorAll(".warn.hidden-name")].length, 1);
+  assert.equal(p.$("interfaces").querySelector("[data-interface='en8'] .hidden-name"), null, "the Ethernet has no such note");
+
+  const button = cell.querySelector(".hidden-name button");
+  assert.equal(button.textContent, "Ask for Location");
+  assert.equal(button.disabled, false);
+  const before = p.requests.length;
+  click(p.window, button);
+  await p.quiet();
+  const posts = p.requests.slice(before).filter((r) => r.method === "POST");
+  assert.deepEqual(posts.map((r) => [r.url, r.body]), [["/api/v1/location/request", "{}"]], "one request, the empty body");
+  assert.equal(p.text("message"), fixture("location/asked.json").message);
+  await p.close();
+});
+
+test("while the request runs, and while macOS hasn't said: the words, and a button only when no request runs", { skip: SKIP }, async () => {
+  const s = fixture("state/hidden-name.json");
+  const note = async (/** @type {any} */ location) => {
+    const p = await openPage({ state: { ...s, location: { ...s.location, ...location } } });
+    const n = p.$("interfaces").querySelector("[data-interface='en0'] .hidden-name");
+    const out = [n.firstChild.textContent, !!n.querySelector("button")];
+    await p.close();
+    return out;
+  };
+  const why = "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location.";
+  assert.deepEqual(await note({ asked: true, asking: true }), [why + " macOS is asking on this Mac's screen: choose Allow there.", false]);
+  assert.deepEqual(await note({ status: "unknown" }), [why + " macOS hasn't said yet whether it may.", true]);
+  assert.deepEqual(await note({ status: "restricted" }),
+    [why + " It's restricted on this Mac, by a configuration profile or parental controls.", false]);
+  assert.deepEqual(await note({ status: "off" }),
+    [why + " Location Services are off: turn them on in System Settings › Privacy & Security › Location Services.", false]);
+});
+
+test("Location turned off, or nothing hidden: where to turn it on, no button; no note on a name ipconfig shows", { skip: SKIP }, async () => {
+  const p = await openPage({ state: fixture("state/location-denied.json") });
+  const note = p.$("interfaces").querySelector("[data-interface='en0'] .hidden-name");
+  assert.equal(note.textContent, "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location. It's turned "
+    + "off: turn it on in System Settings › Privacy & Security › Location Services.");
+  assert.equal(note.querySelector("button"), null, "macOS won't ask again: nothing to click");
+  await p.close();
+  for (const name of ["desk", "away", "first-install"]) {
+    const q = await openPage({ state: fixture("state/" + name + ".json") });
+    assert.equal(q.$("interfaces").querySelector(".hidden-name"), null, name);
+    await q.close();
+  }
+});
+
+test("a hidden Wi-Fi name beside the reworked rules: its rule passes none, dim; the Ethernet's label; Rename is one request", { skip: SKIP }, async () => {
+  const p = await openPage({ state: fixture("state/hidden-name.json") });
+  assert.deepEqual(rules(p).rows.map((r) => [r.rule, r.passes, r.actions]), [
+    ["office-wifi", "none", "Rename office-wifi, Remove office-wifi"],
+    ["office-ethernet", "Ethernet (en8 · USB 10/100/1000 LAN)", "Rename office-ethernet, Remove office-ethernet"],
+  ], "the Wi-Fi's name hidden, nothing passes its rule");
+  assert.ok(ruleRow(p, "office-wifi").querySelector(".rule-badge.idle svg.idle-seal"), "the dim marker");
+  const [en0, en8] = ["en0", "en8"].map((b) => p.$("interfaces").querySelector("[data-interface='" + b + "']").children[2]);
+  assert.deepEqual([...en0.children].map((e) => e.className), ["warn hidden-name"], "no rule's label, the note alone");
+  assert.deepEqual([...en8.children].map((e) => e.className), ["rule-label"], "the rule's label, no note");
+  assert.equal(en8.firstChild.textContent, "office-ethernet");
+
+  // Ask for Location keeps its words, as every button but Rename and Remove does; renaming sends no Location request.
+  const ask = en0.querySelector("button");
+  assert.deepEqual([ask.textContent, ask.className, ask.querySelector("svg")], ["Ask for Location", "", null]);
+  p.window.prompt = () => "floor-3-wifi";
+  click(p.window, p.page.store.controls.get("rule-rename|office-wifi"));
+  await p.quiet();
+  assert.deepEqual(p.posts(), [{ path: "/api/v1/networks/office-wifi/rename", body: { id: "floor-3-wifi" } }]);
+  await p.close();
 });
