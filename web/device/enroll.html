@@ -14,6 +14,11 @@
 <p class="sub">Secure Localhost Loophole on {{hostLabel}}</p>
 <h1>Get this device's certificate</h1>
 <noscript><p class="card bad">This page needs JavaScript. Turn it on in Settings › Apps › Safari › Advanced.</p></noscript>
+<div id="safari" class="card warn" hidden>
+<h2>Continue in Safari</h2>
+<p><span id="browser">This browser</span> can't use this device's certificate: on iPad and iPhone only Safari can. The setup goes on in Safari, with the same code.</p>
+<a id="toSafari" class="button" href="/enroll/">Continue in Safari</a>
+</div>
 <div id="old" class="card warn"{{oldHidden}}>
 <h2>Remove the old profile first</h2>
 <p>This device already has a certificate from this Mac{{oldAs}}. With two, Safari asks you to pick one on every new address and port.</p>

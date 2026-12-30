@@ -72,6 +72,8 @@ A network you trust later in a subnet that a CA already names uses that CA. One 
 
 You do this once per device, with both on a trusted network.
 
+**Use Safari, on the device, for SLL.** On iPad and iPhone only Safari can use the certificate a profile installs: Chrome and the other browsers can't present it, so the home page and every service refuse them. If the QR code opens in another browser (your default one), the setup goes as far as trusting the CA there, then shows **Continue in Safari**: tap it, and the setup goes on in Safari with the same code.
+
 1. On the Mac, start a device setup and confirm with Touch ID. A QR code appears.
 2. Scan it with the device's camera, and install the CA profile from the page that opens.
 3. **Compare the CA's fingerprint on the device with the one on the Mac.** This first download is plain HTTP, and the comparison is what rules out a swapped certificate.

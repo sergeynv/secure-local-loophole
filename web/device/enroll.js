@@ -4,7 +4,9 @@
 // proposes "iPad" or "iPhone" as the device's name, redeems the code with a same-origin POST, then polls the progress:
 // it asks the user to approve the device in the Mac's setup window, and once the Mac has approved and made the profile,
 // shows the Download link for this device's profile and the Mac's other CAs. After redemption the fragment holds the
-// ticket instead, so a reload keeps the page.
+// ticket instead, so a reload keeps the page. In a browser that isn't Safari, it does none of that: it shows Continue in
+// Safari alone, a link that opens this page in Safari with the same code, which nothing has spent yet (docs/DESIGN.md
+// 6): only Safari can use the device's certificate, and Chrome would fetch its one-time download twice.
 "use strict";
 (function () {
   // Any: the page holds every element its script reaches for, except the other CAs' section, which is there only
@@ -21,6 +23,25 @@
   var ticket = (/^#t=([A-Za-z0-9_-]{22})$/.exec(hash) || [])[1] || null;
   // iPadOS sends a Mac user agent: anything that isn't an iPhone is taken for an iPad.
   var model = /iPhone|iPod/.test(navigator.userAgent) ? "iPhone" : "iPad";
+
+  // A browser that names itself in its user agent and isn't Safari: none can use an identity a profile installed (only
+  // Safari may read it), and Chrome fetches a profile twice (its own web view, then a Safari view), so the one-time
+  // download is spent before it arrives. Safari itself can't be named for sure (iPadOS sends a Mac user agent, and an
+  // in-app browser looks like Safari), so the page looks for these instead; one that passes for Safari goes on.
+  var others = [["CriOS", "Chrome"], ["FxiOS", "Firefox"], ["EdgiOS", "Edge"], ["OPT", "Opera"], ["OPiOS", "Opera"],
+    ["DuckDuckGo", "DuckDuckGo"], ["GSA", "The Google app"]];
+  var other = null;
+  others.forEach(function (o) { if (!other && new RegExp("\\b" + o[0] + "/").test(navigator.userAgent)) other = o[1]; });
+  if (other) {
+    // Continue in Safari, alone: a tap on it (a script's would make the browser ask first) opens this page in Safari,
+    // the code (or the ticket) in its fragment as here. Nothing is redeemed or fetched in this browser.
+    hide("old");
+    $("browser").textContent = other;
+    $("toSafari").href = "x-safari-https://" + location.host + location.pathname
+      + (code ? "#c=" + code : ticket ? "#t=" + ticket : "");
+    show("safari");
+    return;
+  }
   var name = $("name");
   name.value = model;
   var polls = 0;
