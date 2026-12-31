@@ -1,11 +1,11 @@
 // @ts-check
-// The page's modal dialogs (docs/DESIGN.md 8): the certificate, the sockets pop-up, Expose, Trust networks, Replace the
-// CAs. Each opens with showModal, the page inert behind it; Esc, its Close buttons and a click on its backdrop close it;
+// The page's modal dialogs (docs/DESIGN.md 8): the certificate, the sockets pop-up, Expose, Edit for a service and for a
+// trust rule, Trust a network, Replace the CAs. Each opens with showModal, the page inert behind it; Esc, its Close buttons and a click on its backdrop close it;
 // its own "close" event tidies up, and focus goes back to the control in its opener's place, even after a render
 // redrew it. A dialog may open over another (Expose over the sockets pop-up). Adapted from the open and close code of
 // smgw's web/ui/views/cert-dialog.js and expose-dialog.js, shared here by every dialog.
 
-import { $ } from "../lib/dom.js";
+import { $, el } from "../lib/dom.js";
 
 /** @typedef {import("../lib/store.js").Page} Page */
 /** @typedef {import("../lib/store.js").Opener} Opener */
@@ -43,6 +43,15 @@ export function closeDialog(page, id) {
 
 /** Whether dialog `id` is open. @param {Page} page @param {string} id */
 export const isOpen = (page, id) => !!(page.store.dialogs[id] && page.store.dialogs[id].open);
+
+/** A dialog's own message line, `id`: what ask() says inside it, as the page's line says it; nothing hides it.
+ * @param {string} id @returns {import("./ask.js").Say} */
+export const dialogSay = (id) => (text, isError, issues) => {
+  const m = $(id);
+  m.hidden = !text;
+  m.className = "dialog-message" + (isError ? " err" : "");
+  m.replaceChildren(text || "", ...(issues && issues.length ? [el("ul", {}, ...issues.map((i) => el("li", {}, i)))] : []));
+};
 
 /** @param {Page} page @param {string} id */
 function closed(page, id) {

@@ -1,12 +1,10 @@
 // @ts-check
-// Space and one font family, in the DOM tier (docs/DESIGN.md 8). The Services table: the ports in three cells, localhost,
-// the arrow and SLL, each as narrow as what's in it; the WebSocket column headed "WS", "WebSocket" its tooltip and accessible name,
-// it and On as narrow as their switches; the Service cell the name alone,
-// its id in the name's tooltip ("id: notes") and in the Rename dialog, a long name on one line, as every value of the
-// table is (test/services-table.test.js). One font family across the page and the device pages: no rule sets a monospace or code font, and what one
-// used to set apart (addresses, subnets, ports, ids, fingerprints, the certificate pop-up's values, the sockets' values,
-// the log, the PEM) is italic, its digits one width; but the Services table's ports, upright, their digits one width.
-// New in SLL.
+// The stylesheets (docs/DESIGN.md 8). One font family across the page and the device pages: no rule sets a monospace or
+// code font, not even by leaving a pre to the browser's own. On the page itself an address, a port, a date and a
+// fingerprint are upright, their digits one width; in the denser places (a certificate's All details, the sockets pop-up,
+// the log) what a code font used to set apart is italic too. The colours: every one defined for light and for dark, and
+// text readable on what it's on, in both. The Services table on one line a row, scrolling in its card. Switches drawn from
+// checkboxes, with the browser's own where colours are forced. New in SLL.
 
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -31,54 +29,24 @@ const PAGE = rulesOf("ui/ui.css"), DEVICE = rulesOf("device/style.css");
  * @param {string} selector */
 const declared = (rules, selector) => rules.filter((r) => r.selector === selector).map((r) => r.body).join("; ");
 
-/** A Services row's cells. @param {any} p @param {string} id */
-const rowOf = (p, id) => [...p.$("services").querySelector("[data-service='" + id + "']").children];
+/** The page's colours by name, light then dark. @returns {Record<string, string>[]} */
+function themes() {
+  const css = readFileSync(join(WEB, "ui/ui.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  return [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map((m) => Object.fromEntries([...m[1].matchAll(/(--[a-z-]+):\s*([^;]+);/g)].map((v) => [v[1], v[2].trim()])));
+}
 
-test("the Services table: localhost → SLL in three narrow cells; WS, its tooltip and name WebSocket; On and WS as narrow as their switches", { skip: SKIP }, async () => {
-  const p = await openPage();
-  const head = [...p.$("services").querySelectorAll("thead th")];
-  assert.deepEqual(head.map((th) => th.textContent), ["Service", "localhost", "→", "SLL", "On", "WS", "State", "Process", ""]);
-  const ws = head[5];
-  assert.deepEqual([ws.getAttribute("title"), ws.getAttribute("aria-label")], ["WebSocket", "WebSocket"]);
-  assert.deepEqual(head.map((th) => th.className), ["tight", "port-l", "port-arrow", "port-r", "tight switch", "tight switch", "", "proc-sep proc-head", ""]);
-  for (const id of ["notes", "build-logs", "dashboard", "storybook"]) {
-    const cells = rowOf(p, id);
-    assert.deepEqual(cells.slice(0, 7).map((td) => td.className),
-      ["tight svc", "port-l", "port-arrow", "port-r", "tight switch", "tight switch", "state " + (id === "notes" ? "state-live" : id === "build-logs" ? "state-nobackend" : "state-off")], id);
-    assert.deepEqual(cells.slice(4, 6).map((td) => [td.children.length, td.firstChild.getAttribute("type")]), [[1, "checkbox"], [1, "checkbox"]]);
-  }
-  assert.equal(rowOf(p, "build-logs")[5].firstChild.getAttribute("aria-label"), "WebSocket: Build Logs", "the switch still says what it is");
-  // As narrow as what's in them: a 1% column that doesn't wrap, the switch centred under its head; the ports' three too.
-  assert.match(declared(PAGE, "th.tight"), /width: 1%; white-space: nowrap/);
-  assert.equal(declared(PAGE, "th.tight"), declared(PAGE, "td.tight"));
-  assert.match(declared(PAGE, "th.switch"), /text-align: center/);
-  for (const sel of ["th.port-l", "td.port-l", "th.port-arrow", "td.port-arrow", "th.port-r", "td.port-r"]) {
-    assert.match(declared(PAGE, sel), /width: 1%; white-space: nowrap/, sel);
-  }
-  await p.close();
-});
-
-test("the Service cell: the name alone, its id in its tooltip and the Rename dialog; a long name on one line", { skip: SKIP }, async () => {
-  const s = fixture("state/desk.json");
-  s.services[0].name = "Team Projects Dashboard With a Very Long Name";
-  const p = await openPage({ state: s });
-  for (const v of s.services) {
-    const cell = rowOf(p, v.id)[0];
-    assert.equal(cell.textContent, v.name, v.id + ": no id in view");
-    assert.deepEqual([...cell.children].map((e) => e.className + "|" + e.getAttribute("title")), ["svc-name|id: " + v.id]);
-  }
-  assert.ok(!p.text("services").includes("build-logs"), "the id only in the tooltip");
-  click(p.window, p.page.store.controls.get("service-rename|build-logs"));
-  assert.deepEqual([renameDialog(p).value, renameDialog(p).hint], ["Build Logs", "Its id, build-logs, stays. At most 64 characters."],
-    "the id, visible when renaming");
-  // A long name on one line: no box of its own to wrap in any more; the cell a tight one, as narrow as the name, which
-  // doesn't wrap; the command gives way instead.
-  assert.deepEqual([rowOf(p, "notes")[0].className, rowOf(p, "notes")[0].textContent], ["tight svc", "Team Projects Dashboard With a Very Long Name"]);
-  assert.equal(declared(PAGE, "td.svc .svc-name"), "", "no wrapping box");
-  assert.ok(!PAGE.some((r) => /svc-name/.test(r.selector) && /white-space: normal|max-width/.test(r.body)));
-  assert.match(declared(PAGE, "td.tight"), /white-space: nowrap/);
-  await p.close();
-});
+/** WCAG's contrast ratio of two #rrggbb or #rgb colours. @param {string} a @param {string} b */
+function contrast(a, b) {
+  /** @param {string} hex */
+  const lum = (hex) => {
+    const h = hex.length === 4 ? hex.slice(1).split("").map((c) => c + c).join("") : hex.slice(1);
+    const [r, g, bl] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
 
 test("one font family: no rule of the page or the device pages sets a monospace or code font", () => {
   const code = /monospace|ui-monospace|SFMono|SF Mono|Menlo|Monaco|Consolas|Courier|Lucida Console|\bcode\b/i;
@@ -103,52 +71,71 @@ test("one font family: no rule of the page or the device pages sets a monospace 
   }
 });
 
-test("what a code font set apart is italic, its digits one width: values, fingerprints, the log and PEM, the sockets' values, the device pages' fingerprint", () => {
-  for (const sel of [".value", "pre", ".fp", ".rule-value", ".proc-pid", ".proc-cmd", ".tl .port", ".tl .proto", ".tl .bind", ".tl .addr", ".tl .label.value", ".tl .pid",
-    ".tl .n", ".tl .times", ".tl .reach", ".tree-head .n"]) {
+test("a pre takes the page's font: left alone, the browser would give it a code font", () => {
+  assert.match(declared(PAGE, "pre"), /font-family: inherit/);
+});
+
+test("digits one width: upright on the page, italic in the denser places", () => {
+  for (const sel of ["td", ".num-text", ".field-value", ".fp", "a.cert-link", ".fingerprint-whole", "dl.kv dd"]) {
+    assert.match(declared(PAGE, sel), /font-variant-numeric: tabular-nums/, sel);
+    assert.doesNotMatch(declared(PAGE, sel), /italic/, sel);
+  }
+  for (const sel of [".value", "pre", ".tl .port", ".tl .proto", ".tl .bind", ".tl .addr", ".tl .label.value", ".tl .pid", ".tl .n", ".tl .times",
+    ".tl .reach", ".tree-head .n"]) {
     assert.match(declared(PAGE, sel), /font-style: italic/, sel);
     assert.match(declared(PAGE, sel), /font-variant-numeric: tabular-nums/, sel);
   }
-  assert.match(declared(PAGE, "td"), /font-variant-numeric: tabular-nums/, "every cell's digits one width: dates, ports, addresses");
-  assert.match(declared(PAGE, "dl.kv dd"), /font-variant-numeric: tabular-nums/, "the certificate pop-up's values too");
-  assert.match(declared(PAGE, ".fp a.cert-link"), /text-decoration: none/, "a fingerprint's link as before: no underline through its groups");
   assert.match(declared(DEVICE, ".fp"), /font-style:italic;font-variant-numeric:tabular-nums/);
 });
 
-test("on the page: no element in a monospace class, in any state, the pop-ups included; the values in the italic one", { skip: SKIP }, async () => {
+test("on the page: no element in a monospace class, in any state, the pop-ups included", { skip: SKIP }, async () => {
   for (const name of STATES) {
     const p = await openPage({ state: fixture("state/" + name + ".json") });
     assert.equal(p.document.querySelectorAll(".mono").length, 0, name);
     await p.close();
   }
   const p = await openPage();
-  /** Each element's text with the value class in a part of the page. @param {any} root */
-  const values = (root) => [...root.querySelectorAll(".value")].map((e) => e.textContent);
-  assert.deepEqual(values(p.$("services")), [], "the ports upright now, the pids and commands italic by their own classes");
-  assert.deepEqual([...p.$("services").querySelectorAll(".proc-pid, .proc-cmd")].map((e) => e.textContent),
-    ["2301", "node", "12588", "my-dev-server-1.17.1.darwin-arm64", "961", "storybook"], "the pids and the commands");
-  assert.deepEqual(values(p.$("live-at")), ["10.20.30.15", "10.20.30.0/23", "10.20.40.15", "10.20.40.0/23"], "the addresses, the subnets");
-  assert.deepEqual(values(p.$("interfaces")), ["10.20.30.15/23", "10.20.40.15/23"]);
-  assert.deepEqual(values(p.$("cas")), ["10.20.30.0/23, 10.20.40.0/23", "10.20.30.15", "10.20.40.15"], "the CA's names, its certificate's addresses");
-  assert.deepEqual([...p.$("cas").querySelectorAll(".fp")].map((e) => e.textContent.slice(0, 4)), ["B8D2", "41F7"]);
-  assert.deepEqual([...p.$("devices").querySelectorAll("td.fp")].map((e) => e.textContent), ["3C9E 3C9E 3C9E 3C9E", "7A41 7A41 7A41 7A41"]);
-
-  // The certificate pop-up: its hex, its names, its OIDs.
   click(p.window, p.$("cas").querySelector("a.cert-link"));
   await p.quiet();
   const body = p.$("cert-body");
   assert.ok(body.querySelectorAll("dd.value").length >= 6, "the serial, the keys, the signature, the fingerprints");
   assert.ok([...body.querySelectorAll(".oid")].every((e) => e.classList.contains("value")));
-  assert.equal(body.querySelector("pre.pem-text").tagName, "PRE", "the PEM: a pre, italic like every pre");
-  assert.equal(p.$("cert-dialog").querySelectorAll(".mono").length, 0);
-  p.$("cert-close").click();
-  await p.quiet();
-
-  // The sockets pop-up: its lines in the page's font, its values in the italic classes.
-  click(p.window, p.$("add-service"));
-  await p.quiet();
-  const tree = p.$("sockets-tree");
-  assert.ok(tree.querySelectorAll(".tl .port").length > 0 && tree.querySelectorAll(".tl .addr").length > 0);
-  assert.equal(p.$("sockets-dialog").querySelectorAll(".mono").length, 0);
   await p.close();
+});
+
+test("the colours: the same names in light and dark, each used; text readable on what it's on in both", () => {
+  const [light, dark, ...more] = themes();
+  assert.equal(more.length, 0);
+  assert.deepEqual(Object.keys(light).sort(), Object.keys(dark).sort());
+  const css = readFileSync(join(WEB, "ui/ui.css"), "utf8"), used = new Set([...css.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]));
+  assert.deepEqual([...used].sort(), Object.keys(light).sort(), "none undefined, none unused");
+  /** Text on its ground, 4.5:1. @type {[string, string][]} */
+  const text = [["fg", "bg"], ["fg", "card"], ["fg", "soft"], ["fg", "good-bg"], ["dim", "bg"], ["dim", "card"], ["dim", "soft"], ["dim", "good-bg"], ["dim", "good-off"],
+    ["accent", "card"], ["accent", "good-bg"], ["accent", "soft"], ["on-accent", "accent"], ["ok", "card"], ["wait", "card"], ["wait", "good-bg"], ["wait", "soft"],
+    ["err", "card"], ["err", "good-bg"], ["ok-fg", "ok-bg"], ["wait-fg", "wait-bg"], ["fg", "wait-bg"], ["err-fg", "err-bg"], ["idle-fg", "idle-bg"],
+    ["bar-fg", "bar-bg"], ["bar-dim", "bar-bg"], ["own-fg", "own-bg"]];
+  /** Marks and controls, 3:1. @type {[string, string][]} */
+  const marks = [["control", "card"], ["badge-fg", "badge-bg"], ["badge-fg", "badge-idle"], ["switch-on", "card"], ["switch-off", "card"], ["switch-on", "good-bg"], ["wait-mark", "wait-bg"]];
+  for (const [name, t] of /** @type {[string, Record<string, string>][]} */ ([["light", light], ["dark", dark]])) {
+    const low = [...text.map((x) => /** @type {const} */ ([...x, 4.5])), ...marks.map((x) => /** @type {const} */ ([...x, 3]))]
+      .map(([a, b, least]) => ({ a, b, least, is: contrast(t["--" + a], t["--" + b]) })).filter((x) => x.is < x.least);
+    assert.deepEqual(low.map((x) => x.a + " on " + x.b + ": " + x.is.toFixed(2) + " < " + x.least), [], name);
+  }
+});
+
+test("the Services table: a row on one line, but the lines across it; wider than its card, it scrolls inside it", { skip: SKIP }, async () => {
+  assert.match(declared(PAGE, "table.services td"), /white-space: nowrap/);
+  assert.match(declared(PAGE, "table.services tr.issues-row td"), /white-space: normal/);
+  assert.match(declared(PAGE, "table.services td.note"), /white-space: normal/);
+  assert.match(declared(PAGE, ".scroll"), /position: relative; overflow-x: auto/, "positioned, so what's hidden for a screen reader scrolls with it and never widens the page");
+  const p = await openPage();
+  assert.equal(p.$("services").parentElement.className, "scroll");
+  await p.close();
+});
+
+test("a switch is a checkbox drawn as one; the browser's own where colours are forced", () => {
+  assert.match(declared(PAGE, "input.sw"), /appearance: none[\s\S]*appearance: auto/, "the drawn one, then the forced-colors rule's");
+  assert.match(readFileSync(join(WEB, "ui/ui.css"), "utf8"), /@media \(forced-colors: active\) \{ input\.sw/);
+  assert.match(declared(PAGE, "input.sw:checked"), /var\(--switch-on\)[\s\S]*right center/, "on: green, and its knob at the other end, not by colour alone");
+  assert.match(declared(PAGE, "input:focus-visible"), /outline: 3px solid var\(--accent\)/);
 });

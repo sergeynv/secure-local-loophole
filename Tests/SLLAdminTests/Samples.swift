@@ -61,6 +61,13 @@ enum Samples {
         hostLabel: hostLabel, rules: [wifiRule, ethernetRule], services: [notes, logs, dashboard, storybook], cas: [ca1],
         nextCANumber: 2)
 
+    /// The same, with SLL switched off on the Ethernet, which its rule still trusts.
+    static var switchedOffConfig: Config {
+        var c = officeConfig
+        c.rules[1].setSwitchedOff(true, on: "en8")
+        return c
+    }
+
     // MARK: Devices
 
     static let iPad = DeviceEntry(
@@ -92,7 +99,9 @@ enum Samples {
         s.homePort = config.homePort
         let plan = config.exposurePlan(interfaces: interfaces)
         s.interfaces = interfaces.sorted { $0.bsdName < $1.bsdName }.map {
-            InterfaceState(observation: $0, trust: config.trust(of: $0), unusable: plan.unusable[$0.bsdName])
+            InterfaceState(
+                observation: $0, trust: config.trust(of: $0), unusable: plan.unusable[$0.bsdName],
+                switchedOff: plan.switchedOff.contains($0.bsdName))
         }
         s.rules = config.rules
         s.cas = cas
@@ -112,11 +121,13 @@ enum Samples {
         s.devices = devices
         s.setup = setup
         s.deviceSigner = signerSHA
+        s.deviceSignerNotAfter = days(3650)
         return s
     }
 
     static let ca1State = CAState(
-        record: ca1, name: "\(hostLabel), SLL CA 1", fingerprint: caSHA, rules: ["office-wifi", "office-ethernet"],
+        record: ca1, name: "\(hostLabel), SLL CA 1", fingerprint: caSHA, notAfter: days(3650),
+        rules: ["office-wifi", "office-ethernet"],
         server: ServerCertificateState(fingerprint: serverSHA, addresses: [ip("10.20.30.15"), ip("10.20.40.15")], notAfter: days(390)),
         problem: nil)
 
@@ -180,7 +191,7 @@ enum Samples {
         let ca2State = CAState(
             record: ca2, name: nil, fingerprint: nil, rules: ["lab-wifi"], server: nil,
             problem: "its key isn't in the keychain (account ca-2)")
-        let ca3State = CAState(record: ca3, name: "\(hostLabel), SLL CA 3", fingerprint: sha("c1d0"), rules: [], server: nil, problem: nil)
+        let ca3State = CAState(record: ca3, name: "\(hostLabel), SLL CA 3", fingerprint: sha("c1d0"), notAfter: days(3650), rules: [], server: nil, problem: nil)
         var s = state(
             config: config, interfaces: [officeWiFi, ethernet],
             notices: [
@@ -230,14 +241,23 @@ enum Samples {
         /// As the daemon lists them: every rule whose subnet the CA's ranges hold, retired or not.
         func using(_ ca: CARecord) -> [String] { rules.filter { ca.covers($0.subnet) }.map(\.id) }
         let states = [
-            CAState(record: first, name: "\(hostLabel), SLL CA 1", fingerprint: caSHA, rules: using(first), server: nil, problem: nil),
+            CAState(
+                record: first, name: "\(hostLabel), SLL CA 1", fingerprint: caSHA, notAfter: days(3600), rules: using(first), server: nil,
+                problem: nil),
             CAState(record: second, name: nil, fingerprint: nil, rules: using(second), server: nil, problem: nil),
             CAState(
-                record: third, name: "\(hostLabel), SLL CA 3", fingerprint: sha("d4a7"), rules: using(third),
+                record: third, name: "\(hostLabel), SLL CA 3", fingerprint: sha("d4a7"), notAfter: days(3650), rules: using(third),
                 server: ServerCertificateState(fingerprint: sha("5e3a"), addresses: [ip("10.20.30.15"), ip("10.20.40.15")], notAfter: days(395)),
                 problem: nil),
         ]
         return state(config: config, interfaces: [officeWiFi, officeEthernet], cas: states, devices: [iPad, iPhone], generation: 61)
+    }
+
+    /// At the desk with SLL switched off on the Ethernet: trusted all the same, nothing served there; Wi-Fi goes on.
+    static var switchedOff: GatewayState {
+        state(
+            config: switchedOffConfig, interfaces: [officeWiFi, officeEthernet], cas: [ca1State], devices: [iPad, iPhone],
+            backends: deskBackends, generation: 45)
     }
 
     /// A setup whose code a device redeemed, after one wrong try: its profile not fetched yet.
@@ -271,6 +291,7 @@ enum Samples {
 
     static let states: [(String, GatewayState)] = [
         ("starting", starting), ("refused", refused), ("first-install", firstInstall), ("desk", desk),
+        ("switched-off", switchedOff),
         ("setup-open", setupOpen), ("setup-redeemed", setupRedeemed), ("away", away), ("troubles", troubles),
         ("new-router", newRouter), ("replaced", replaced), ("hidden-name", hiddenName),
         ("location-denied", locationDenied),

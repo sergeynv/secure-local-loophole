@@ -136,7 +136,7 @@ test("a control redrawn while its action runs stays disabled until it ends", { s
   await p.close();
 });
 
-test("a service's switches: one request each; a refusal puts the box back", { skip: SKIP }, async () => {
+test("a service's switch: one request; a refusal puts the box back", { skip: SKIP }, async () => {
   /** @type {any} */
   let reply;
   const p = await openPage({ answer: (req) => (req.method === "POST" ? reply : undefined) });
@@ -152,44 +152,25 @@ test("a service's switches: one request each; a refusal puts the box back", { sk
   assert.deepEqual(p.posts().at(-1)?.body, fixture("requests/change-service.json"));
 
   reply = { status: 422, body: { error: "invalid", message: "that would make config.json invalid", issues: ["services[build-logs]: no"] } };
-  const ws = box("service-websocket|build-logs");
-  ws.checked = false;
-  ws.dispatchEvent(new p.window.Event("change", { bubbles: true }));
+  const logs = box("service-enabled|build-logs");
+  logs.checked = false;
+  logs.dispatchEvent(new p.window.Event("change", { bubbles: true }));
   await p.quiet();
-  assert.deepEqual(p.posts().at(-1), { path: "/api/v1/services/build-logs", body: { websocket: false } });
+  assert.deepEqual(p.posts().at(-1), { path: "/api/v1/services/build-logs", body: { enabled: false } });
   assert.ok(message(p).error);
-  assert.equal(box("service-websocket|build-logs").checked, true, "put back as it was");
-
-  reply = undefined;
-  await rename(p, box("service-rename|build-logs"), "  Build Logs ");
-  assert.equal(p.posts().length, 2, "the same name: nothing sent");
-  assert.ok(renameDialog(p).open && !renameDialog(p).save, "still open, Rename off");
-  await rename(p, box("service-rename|build-logs"), " Logs ");
-  assert.deepEqual(p.posts().at(-1), { path: "/api/v1/services/build-logs", body: { name: "Logs" } }, "trimmed");
-  assert.equal(renameDialog(p).open, false, "closed once it went through");
-  assert.equal(message(p).text, "Renamed to Logs.");
-  p.window.confirm = () => true;
-  click(p.window, box("service-remove|dashboard"));
-  await p.quiet();
-  assert.deepEqual(p.posts().at(-1), { path: "/api/v1/services/dashboard/remove", body: {} });
-  assert.equal(message(p).text, "Dashboard is removed: its listeners close.");
+  assert.equal(box("service-enabled|build-logs").checked, true, "put back as it was");
   await p.close();
 });
 
-test("rules, devices: remove and rename, each one request", { skip: SKIP }, async () => {
+test("devices: rename, one request", { skip: SKIP }, async () => {
   const p = await openPage();
-  p.window.confirm = () => true;
-  click(p.window, p.page.store.controls.get("rule-remove|office-ethernet"));
-  await p.quiet();
-  assert.deepEqual(p.posts().at(-1), { path: "/api/v1/networks/office-ethernet/remove", body: {} });
-  assert.equal(message(p).text, fixture("actions/rule-removed.json").message);
   await rename(p, p.page.store.controls.get("device-rename|" + IPAD), "Kitchen iPad");
   assert.deepEqual(p.posts().at(-1), { path: "/api/v1/devices/" + IPAD + "/name", body: fixture("requests/name.json") });
   assert.equal(message(p).text, "Renamed to Kitchen iPad.");
   await p.close();
 });
 
-test("Add a device: Confirm on the Mac while its setup window asks for Touch ID; then where the setup is open; Cancel", { skip: SKIP }, async () => {
+test("Enroll a device: Confirm on the Mac while its setup window asks for Touch ID; then where the setup is open; Cancel", { skip: SKIP }, async () => {
   /** @type {((a: any) => void) | null} */
   let release = null;
   let s = fixture("state/desk.json");
@@ -220,7 +201,7 @@ test("Add a device: Confirm on the Mac while its setup window asks for Touch ID;
   await p.close();
 });
 
-test("Add a device refused: Touch ID cancelled on the Mac, said, the button back", { skip: SKIP }, async () => {
+test("Enroll a device refused: Touch ID cancelled on the Mac, said, the button back", { skip: SKIP }, async () => {
   const p = await openPage({ answer: (req) => (req.url === "/api/v1/setup" ? { status: 403, body: fixture("errors/not-confirmed.json") } : undefined) });
   click(p.window, p.$("setup"));
   await p.quiet();

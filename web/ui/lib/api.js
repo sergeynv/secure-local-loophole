@@ -94,10 +94,10 @@ export function createAPI({ csrf, transport, after }) {
     },
     /** @param {number} n */
     log: (n) => get("/log?n=" + n),
-    /** Scans the listening sockets now: the sockets pop-up asks while it's open, and the Services' Process column at
+    /** Scans the listening sockets now: the sockets pop-up asks while it's open, and the Services' Program column at
      * load, after a service changed and on Scan again; never the poll. @param {AbortSignal} [signal] */
     sockets: (signal) => get("/sockets", signal),
-    /** What Trust networks would do for these interfaces; null for every one that can be trusted.
+    /** What Trust a network would do for these interfaces; null for every one that can be trusted.
      * @param {string[] | null} interfaces @param {AbortSignal} [signal] */
     proposal: (interfaces, signal) =>
       get("/networks/proposal" + (interfaces ? "?interfaces=" + interfaces.map(seg).join(",") : ""), signal),
@@ -112,6 +112,9 @@ export function createAPI({ csrf, transport, after }) {
     /** A rule's new id: 422 for one that can't be an id or is its own, 409 for another rule's.
      * @param {string} id @param {string} newID */
     renameRule: (id, newID) => post("/networks/" + seg(id) + "/rename", { id: newID }),
+    /** SLL on or off on one interface its rule trusts now; the trust itself doesn't change. 409 when that interface isn't
+     * on this rule any more. @param {string} id @param {string} bsd @param {boolean} on */
+    switchInterface: (id, bsd, on) => post("/networks/" + seg(id) + "/sll", { interface: bsd, on }),
     /** @param {string[]} subnets */
     replaceCAs: (subnets) => post("/cas/replace", { subnets }),
     /** @param {number} n */

@@ -1,5 +1,5 @@
 // @ts-check
-// Trust networks (docs/DESIGN.md 4): the one step that trusts everything the Mac is on now. The dialog fetches GET
+// Trust a network (docs/DESIGN.md 4): the one step that trusts everything the Mac is on now. The dialog fetches GET
 // /api/v1/networks/proposal and lists each candidate with a tick-box (one that can't be trusted says why instead) and
 // a field for its rule's name, the proposal's suggestion until another is typed (a rule's name is its id: capitals and
 // spaces folded as they're typed, and why one can't be said beneath it); what confirming does (its notes), and why it
@@ -33,15 +33,15 @@ function say(text, isError, issues) {
   m.replaceChildren(text || "", ...(issues && issues.length ? [el("ul", {}, ...issues.map((i) => el("li", {}, i)))] : []));
 }
 
-/** @param {Page} page */
-export function openTrust(page) {
+/** @param {Page} page @param {import("../lib/store.js").Opener} [opener] the status bar's button, else the section's */
+export function openTrust(page, opener) {
   const t = page.store.trust;
   t.proposal = null;
   t.ticked = new Set();
   t.names = new Map();
   say();
   draw(page);
-  openDialog(page, "trust-dialog", { key: "trust", el: $("trust") });
+  openDialog(page, "trust-dialog", opener || { key: "trust", el: $("trust") });
   $("trust-close").focus();
   fetchProposal(page, null);
 }

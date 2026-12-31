@@ -12,6 +12,8 @@
 //   remove   ─► CAPlanner.remove (no rule uses it) ─► config.json first, then its key and cas/<n>/
 //   rename   ─► a rule's id, valid, new, not another rule's ─► config.json ─► recompute: the same listeners, the
 //               same CAs and certificates, the interfaces under the new id; one log line
+//   switch   ─► SLL on or off on one interface a rule trusts now ─► the rule's switched_off in config.json ─► recompute:
+//               its listeners close or open; the trust, the CAs and the certificates stay; one log line
 
 import Foundation
 import SLLAdmin
@@ -287,6 +289,45 @@ extension Gateway {
             return .success(RuleRenamed(
                 from: id, rule: rule, ca: next.activeCAs.first { $0.covers(rule.subnet) }?.number,
                 message: "\(id) is \(newID) now: nothing else changes, and no listener closes."))
+        }()
+        endEdit()
+        if case .success = result { await recompute() }
+        return result
+    }
+
+    /// SLL on or off on one interface rule `id` trusts now (docs/DESIGN.md 5): the rule and its trust stay as they are; the
+    /// plan leaves out an interface that's switched off, so the recompute closes its listeners and their connections, or
+    /// opens them again. Kept in the rule, by the interface's BSD name, so it's still off after the Mac left the network
+    /// and came back, or restarted. Refused when the interface isn't on that rule now: the page showed another network.
+    /// Already as asked: nothing is written.
+    public func switchSLL(network id: String, interface bsd: String, on: Bool) async -> AdminResult<SLLSwitched> {
+        await beginEdit()
+        let result: AdminResult<SLLSwitched> = {
+            guard case .ready = health, var next = config else { return .failure(notReady()) }
+            guard let i = next.rules.firstIndex(where: { $0.id == id }) else {
+                return .failure(AdminRefusal(404, "no-rule", "there's no network rule \(id)"))
+            }
+            guard let o = observations.first(where: { $0.bsdName == bsd }), next.trust(of: o).networkID == id else {
+                return .failure(AdminRefusal(
+                    409, "changed", "\(bsd) isn't on \(id) now: the Mac's connections changed, so look again"))
+            }
+            if next.rules[i].isSwitchedOff(bsd) == on {
+                next.rules[i].setSwitchedOff(!on, on: bsd)
+                let issues = next.validationIssues()
+                guard issues.isEmpty else {
+                    return .failure(AdminRefusal(
+                        422, "invalid", "that would make config.json invalid", issues: issues.map(\.description)))
+                }
+                if let refusal = commit(next) { return .failure(refusal) }
+                env.log.event("SLL switched \(on ? "on" : "off") on \(bsd), network \(id)")
+            }
+            let rule = next.rules[i]
+            let place = InterfaceLabel.text(InterfaceFacts(o, next.trust(of: o)))
+            return .success(SLLSwitched(
+                rule: rule, ca: next.activeCAs.first { $0.covers(rule.subnet) }?.number,
+                message: on
+                    ? "SLL is on again on \(place)."
+                    : "SLL is off on \(place): nothing is served there until you switch it on again. The network stays trusted."))
         }()
         endEdit()
         if case .success = result { await recompute() }

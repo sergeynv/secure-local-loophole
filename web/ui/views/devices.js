@@ -1,19 +1,20 @@
 // @ts-check
-// Devices (docs/DESIGN.md 6, 7): each device's name (its model in its tooltip), the day it enrolled, its certificate (a
-// link), the day that runs out and how long it has left, worked out here from its date and this browser's clock, warned
-// of within 30 days; when it was last seen, "Today, 07:23" or "Yesterday, 21:10" by the local calendar day, else its day
-// and time. Every date DD/MM/YYYY, every time 24-hour, in this browser's time zone (lib/format.js). Remove is one click,
-// immediate, with no Touch ID and no confirm (docs/DESIGN.md 7); Rename, in the Rename dialog, is for the page only;
-// both square icon buttons, a pencil and a bin, as the services' and the rules' are. Add a device asks the daemon to start a setup: the setup app on the
-// Mac asks for Touch ID and shows the QR code, which this page never shows, nor the code. Then the setup's progress
-// from the state, with Cancel. Adapted from smgw's web/ui/views/devices.js: no revoke sheet, no setup address picker.
+// Enrolled devices (docs/DESIGN.md 6, 7, 8): one card, headed by the key that signed their certificates, then a row for
+// each device: an iPad or an iPhone, its name (its model and the day it enrolled in the tooltip), with Rename, for this
+// page only, in the Rename dialog; when it was last seen, "14 minutes ago" within the hour, "Today, 07:23" or "Yesterday, 21:10" by the local calendar day, else its day and
+// time; the day its certificate runs out, worked out here from its date and this browser's clock, warned of within 30
+// days; its certificate's fingerprint, a link to it, in one column with the key's; and Remove, one click, at once, with
+// no Touch ID and no confirm (docs/DESIGN.md 7). Every date DD/MM/YYYY, every time 24-hour, in this browser's time zone
+// (lib/format.js). Enroll a device asks the daemon to start a setup: the setup app on the Mac asks for Touch ID and
+// shows the QR code, which this page never shows, nor the code. Then the setup's progress from the state, with Cancel.
+// Adapted from smgw's web/ui/views/devices.js: no revoke sheet, no setup address picker.
 
-import { $, el, iconButton, labelNode } from "../lib/dom.js";
-import { clock, day, expiry, grouped, plural, seen, when } from "../lib/format.js";
+import { $, cardHead, el, field, iconButton, labelNode, rowName } from "../lib/dom.js";
+import { clock, day, plural, seen, shortSHA, when } from "../lib/format.js";
 import { addressLabel } from "../model/iface.js";
 import { closedText, setupOpen, setupSteps } from "../model/devices.js";
 import { ask, control } from "./ask.js";
-import { certLink } from "./certificates.js";
+import { certLink, validUntil } from "./certificates.js";
 import { nameProblem, openRename } from "./rename-dialog.js";
 import { listenerIssues } from "./services.js";
 
@@ -21,41 +22,33 @@ import { listenerIssues } from "./services.js";
 
 /** @param {Page} page */
 export function renderDevices(page) {
-  const s = page.store.state, ready = s.health.state === "ready", now = page.env.now();
-  const t = $("devices");
-  t.replaceChildren();
-  if (s.devices.length) {
-    t.append(el("thead", {}, el("tr", {}, ...["Device", "Enrolled", "Certificate", "Expires", "Last seen", ""].map((h) => el("th", {}, h)))));
-    const body = el("tbody", {});
-    for (const d of s.devices) {
-      const x = expiry(d.not_after, now);
-      body.append(el("tr", { "data-device": d.id },
-        el("td", {}, el("span", { class: "dev-name", title: d.model }, d.name)),
-        el("td", { class: "nowrap" }, day(d.enrolled)),
-        el("td", { class: "fp" }, certLink(page, d.certificate, grouped(d.sha256.slice(0, 16)), "device", d.name + "'s certificate")),
-        el("td", { class: "nowrap expiry expiry-" + x.level, title: when(d.not_after) }, day(d.not_after) + ", " + x.text),
-        el("td", { class: "nowrap" }, d.last_seen ? seen(d.last_seen, now) : el("span", { class: "dim" }, "never")),
-        el("td", { class: "actions" }, renameDevice(page, d), removeDevice(page, d))));
-    }
-    t.append(body);
-  } else {
-    t.append(el("tbody", {}, el("tr", {}, el("td", { class: "dim" }, "No device yet. Add a device to enroll your iPad or iPhone."))));
-  }
-
-  const signer = $("signer");
-  signer.replaceChildren();
-  if (s.device_signer) {
-    signer.append("Device certificates are issued by the device-signing certificate, which no device ever installs: SHA-256 ",
-      el("span", { class: "fp" }, certLink(page, s.device_signer.certificate, grouped(s.device_signer.sha256.slice(0, 16)) + " …", "signer",
-        "the device-signing certificate")));
-  }
+  const s = page.store.state, ready = s.health.state === "ready", signer = s.device_signer;
+  const rows = s.devices.length ? s.devices.map((/** @type {any} */ d) => deviceRow(page, d))
+    : [el("div", { class: "card-row dim" }, "No device yet. Enroll a device adds your iPad or iPhone.")];
+  $("devices").replaceChildren(el("div", { class: "card with-action" + (signer ? " good" : "") },
+    signer ? cardHead({ mark: "key", title: "Device certificate signing key",
+      line: ["Created by SLL on this Mac. It signed the certificate on each device below."] },
+    validUntil(page, signer.not_after),
+    field("Fingerprint", certLink(page, signer.certificate, shortSHA(signer.sha256), "signer", "Device certificate signing key"), "fp"),
+    el("div", { class: "action" })) : null,
+    ...rows));
   const open = setupOpen(s.setup), active = s.cas.some((/** @type {any} */ c) => !c.retired);
   control(page, "setup", $("setup"), !ready || open || !active);
   $("setup").title = !ready ? "Nothing can change until it's ready" : open ? "A setup is open already" : !active ? "Trust a network first: enrolling needs its CA" : "";
 }
 
-/** Rename, a square button with a pencil as the services' and the rules' are, "Rename <name>" to a screen reader: the
- * Rename dialog, for its name on this page. @param {Page} page @param {any} d */
+/** @param {Page} page @param {any} d */
+function deviceRow(page, d) {
+  const now = page.env.now();
+  return el("div", { class: "card-row device-row", "data-device": d.id },
+    rowName(d.model === "iPhone" ? "iPhone" : "iPad", d.name, d.model + ", enrolled " + day(d.enrolled), renameDevice(page, d)),
+    field("Last seen", d.last_seen ? el("span", { title: when(d.last_seen) }, seen(d.last_seen, now)) : "Never"),
+    validUntil(page, d.not_after),
+    field("Fingerprint", certLink(page, d.certificate, shortSHA(d.sha256), "device", d.name), "fp"),
+    el("div", { class: "action" }, removeDevice(page, d)));
+}
+
+/** Rename, a square button with a pencil, "Rename <name>" to a screen reader: the Rename dialog, for its name on this page. @param {Page} page @param {any} d */
 function renameDevice(page, d) {
   const b = iconButton("rename", "Rename " + d.name, "Rename");
   const key = "device-rename|" + d.id;
@@ -69,11 +62,10 @@ function renameDevice(page, d) {
   return b;
 }
 
-/** Remove, a square red button with a bin as the services' and the rules' are, "Remove <name>" to a screen reader: one
- * click, at once, no Touch ID and no confirm, since revoking must never wait; its connections close. Its tooltip says
- * so. @param {Page} page @param {any} d */
+/** Remove: one click, at once, no Touch ID and no confirm, since revoking must never wait; its connections close. Its
+ * tooltip says so. @param {Page} page @param {any} d */
 function removeDevice(page, d) {
-  const b = iconButton("remove", "Remove " + d.name, "Revoke " + d.name + " now: it's refused at once, and its connections close");
+  const b = el("button", { type: "button", "aria-label": "Remove " + d.name, title: "Revoke " + d.name + " now: it's refused at once, and its connections close" }, "Remove");
   control(page, "device-remove|" + d.id, b);
   b.addEventListener("click", async () => {
     await ask(page, { key: "device-remove|" + d.id, control: b, waiting: "Removing " + d.name + "…",
@@ -111,7 +103,7 @@ export function renderSetup(page) {
   if (issues) box.append(issues);
 }
 
-/** Add a device: the daemon starts its setup window, which asks for Touch ID on the Mac; the answer can take two minutes.
+/** Enroll a device: the daemon starts its setup window, which asks for Touch ID on the Mac; the answer can take two minutes.
  * @param {Page} page */
 export function mountDevices(page) {
   const b = $("setup");

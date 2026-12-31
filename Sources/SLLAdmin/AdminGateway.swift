@@ -48,6 +48,10 @@ public protocol AdminGateway: Sendable {
     /// no CA, certificate or device changes. 422 for an id that isn't one or is the rule's already, 409 for one another
     /// rule has.
     func renameRule(id: String, to newID: String) async -> AdminResult<RuleRenamed>
+    /// `POST /api/v1/networks/<id>/sll`: SLL on or off on one interface the rule trusts now. The trust doesn't change; off
+    /// closes every listener there, and stays off, the Mac leaving and coming back included, until it's switched on. 409
+    /// when that interface isn't on that rule now.
+    func switchSLL(network id: String, interface bsd: String, on: Bool) async -> AdminResult<SLLSwitched>
     /// `POST /api/v1/cas/replace`: one new CA for these subnets, the CAs it covers retired. Explicit only.
     func replaceCAs(subnets: [IPv4CIDR]) async -> AdminResult<CAReplaced>
     /// `POST /api/v1/cas/<n>/remove`: only a CA no rule uses.
@@ -154,6 +158,8 @@ public struct InterfaceState: Equatable, Sendable {
     public let label: String
     /// A trusted interface nothing can open on, and why (no CA names its address, no index to pin to).
     public let unusable: String?
+    /// Trusted, but SLL is switched off here: nothing listens on it.
+    public let switchedOff: Bool
 }
 
 /// A server CA as the page lists it.
@@ -162,6 +168,8 @@ public struct CAState: Equatable, Sendable {
     /// Its certificate's CN and SHA-256, once loaded.
     public let name: String?
     public let fingerprint: SHA256Fingerprint?
+    /// Until when its certificate is valid, once loaded.
+    public let notAfter: Date?
     /// The rules whose subnets it covers: it can't be removed while there are any.
     public let rules: [String]
     /// Its server certificate now: SHA-256, the addresses it names, until when.
@@ -170,12 +178,13 @@ public struct CAState: Equatable, Sendable {
     public let problem: String?
 
     public init(
-        record: CARecord, name: String?, fingerprint: SHA256Fingerprint?, rules: [String],
+        record: CARecord, name: String?, fingerprint: SHA256Fingerprint?, notAfter: Date? = nil, rules: [String],
         server: ServerCertificateState?, problem: String?
     ) {
         self.record = record
         self.name = name
         self.fingerprint = fingerprint
+        self.notAfter = notAfter
         self.rules = rules
         self.server = server
         self.problem = problem
@@ -257,6 +266,8 @@ public struct GatewayState: Equatable, Sendable {
     public var setup: SetupStatus?
     /// The device-signing issuer's SHA-256, once it's loaded: for the certificate dialog.
     public var deviceSigner: SHA256Fingerprint?
+    /// Until when its certificate is valid.
+    public var deviceSignerNotAfter: Date?
     /// Location for the app, which shows a Wi-Fi network's name macOS hides otherwise.
     public var location: LocationState
 
@@ -265,7 +276,7 @@ public struct GatewayState: Equatable, Sendable {
         homePort: Int = Ports.home, home: ServiceState = .off, interfaces: [InterfaceState] = [],
         rules: [NetworkRule] = [], cas: [CAState] = [], services: [ServiceView] = [], listeners: [ListenerState] = [],
         devices: [DeviceEntry] = [], setup: SetupStatus? = nil, deviceSigner: SHA256Fingerprint? = nil,
-        location: LocationState = LocationState()
+        deviceSignerNotAfter: Date? = nil, location: LocationState = LocationState()
     ) {
         self.generation = generation
         self.health = health
@@ -281,6 +292,7 @@ public struct GatewayState: Equatable, Sendable {
         self.devices = devices
         self.setup = setup
         self.deviceSigner = deviceSigner
+        self.deviceSignerNotAfter = deviceSignerNotAfter
         self.location = location
     }
 }
@@ -320,11 +332,12 @@ public struct LocationRequested: Equatable, Sendable {
 }
 
 extension InterfaceState {
-    public init(observation: InterfaceObservation, trust: TrustVerdict, unusable: String?) {
+    public init(observation: InterfaceObservation, trust: TrustVerdict, unusable: String?, switchedOff: Bool = false) {
         self.observation = observation
         self.trust = trust
         self.label = InterfaceLabel.text(InterfaceFacts(observation, trust))
         self.unusable = unusable
+        self.switchedOff = switchedOff
     }
 }
 
@@ -363,7 +376,7 @@ public struct SetupStatus: Equatable, Sendable {
 
 // MARK: Trusting networks (docs/DESIGN.md 4)
 
-/// An interface Trust networks lists: a Wi-Fi or Ethernet interface with an address, not trusted yet.
+/// An interface Trust a network lists: a Wi-Fi or Ethernet interface with an address, not trusted yet.
 public struct TrustCandidate: Equatable, Sendable {
     public let interface: String
     public let label: String
@@ -492,6 +505,20 @@ public struct RuleRenamed: Equatable, Sendable {
 
     public init(from: String, rule: NetworkRule, ca: Int?, message: String) {
         self.from = from
+        self.rule = rule
+        self.ca = ca
+        self.message = message
+    }
+}
+
+public struct SLLSwitched: Equatable, Sendable {
+    /// The rule, with the interfaces SLL is switched off on now.
+    public let rule: NetworkRule
+    /// The active CA whose ranges hold its subnet.
+    public let ca: Int?
+    public let message: String
+
+    public init(rule: NetworkRule, ca: Int?, message: String) {
         self.rule = rule
         self.ca = ca
         self.message = message

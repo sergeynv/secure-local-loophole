@@ -206,7 +206,7 @@ final class LocationTests: XCTestCase {
         XCTAssertEqual(noLauncher.status, 503)
     }
 
-    /// Trust networks says why a hidden name can't be trusted, by what Location says, and offers no rule.
+    /// Trust a network says why a hidden name can't be trusted, by what Location says, and offers no rule.
     func testTheTrustDialogSaysWhyAHiddenNameCantBeTrusted() async throws {
         let location = StandInLocation(.denied)
         let t = try TestDaemon()

@@ -141,6 +141,22 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/networks/{network}/sll",
+      "request": "SwitchRequest",
+      "answer": "Action",
+      "statuses": [
+        200,
+        400,
+        404,
+        409,
+        422,
+        500,
+        503
+      ],
+      "note": "SLL on or off on one interface the rule trusts now: off closes every listener there and stays off, the Mac leaving and coming back included, until it's switched on. The trust, the CAs and the certificates don't change. 409 `changed` when that interface isn't on that rule now."
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/cas/replace",
       "request": "ReplaceRequest",
       "answer": "Action",

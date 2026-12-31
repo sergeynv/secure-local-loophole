@@ -32,7 +32,8 @@ export function openReplace(page, preset = []) {
   const ticked = new Set(preset.filter((s) => options.some((o) => o.subnet === s)));
   say();
   const count = el("p", { class: "dim", role: "status" });
-  const submit = el("button", { type: "button", class: "primary danger-fill" }, "Replace the CAs");
+  const submit = el("button", { type: "button", class: "primary danger-fill" }, $("replace").textContent);
+  $("replace-title").textContent = $("replace").textContent;
   const update = () => {
     const n = ticked.size;
     count.textContent = n ? n + " of at most " + REPLACE_MAX + " subnets: the new CA will name " + list(options.filter((o) => ticked.has(o.subnet)).map((o) => o.subnet)) + "."

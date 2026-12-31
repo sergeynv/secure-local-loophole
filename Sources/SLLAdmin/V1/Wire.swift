@@ -79,6 +79,8 @@ public struct StateWire: Encodable, Sendable {
         let unusable: String?
         /// A Wi-Fi interface whose network's name macOS hides from the daemon: `location` says what would show it.
         let ssidHidden: Bool?
+        /// Trusted, but SLL is switched off here: nothing listens on it. true or absent.
+        let switchedOff: Bool?
     }
 
     /// Location for the app (docs/DESIGN.md 4).
@@ -117,6 +119,8 @@ public struct StateWire: Encodable, Sendable {
         let routerMAC: String?
         let serverIn: String?
         let dhcpDomain: String?
+        /// The interfaces SLL is switched off on while this rule trusts them, by BSD name; absent for none.
+        let switchedOff: [String]?
         /// The active CA whose ranges hold its subnet.
         let ca: Int?
     }
@@ -137,6 +141,8 @@ public struct StateWire: Encodable, Sendable {
         let retired: Bool
         let sha256: String?
         let certificate: String?
+        /// Until when its certificate is valid, once loaded.
+        let notAfter: Date?
         /// The rules whose subnets it covers: it can't be removed while there are any.
         let rules: [String]
         let server: Server?
@@ -203,6 +209,7 @@ public struct StateWire: Encodable, Sendable {
     public struct Signer: Encodable, Sendable {
         let sha256: String
         let certificate: String
+        let notAfter: Date?
     }
 
     let generation: UInt64
@@ -242,7 +249,11 @@ public struct StateWire: Encodable, Sendable {
         listeners = s.listeners.map(Listener.init)
         devices = s.devices.map(Device.init)
         setup = s.setup.map(Setup.init)
-        deviceSigner = s.deviceSigner.map { Signer(sha256: $0.hex, certificate: CertificateID(kind: .signer, sha256: $0).description) }
+        deviceSigner = s.deviceSigner.map {
+            Signer(
+                sha256: $0.hex, certificate: CertificateID(kind: .signer, sha256: $0).description,
+                notAfter: s.deviceSignerNotAfter?.wholeSeconds)
+        }
         location = Location(
             needed: s.location.needed, status: s.location.status.rawValue, asked: s.location.asked,
             asking: s.location.asking)
@@ -257,7 +268,8 @@ extension StateWire.Interface {
             bsd: o.bsdName, kind: o.kind.rawValue, label: o.label, name: facts.name, address: o.ipv4?.description,
             subnet: o.subnet?.description, ssid: o.ssid, security: o.security, router: o.router?.description,
             routerMAC: o.routerMAC?.description, network: i.trust.networkID, trusted: i.trust.isTrusted, reason: i.trust.reason,
-            unusable: i.unusable, ssidHidden: o.ssidHidden ? true : nil)
+            unusable: i.unusable, ssidHidden: o.ssidHidden ? true : nil,
+            switchedOff: i.switchedOff ? true : nil)
     }
 }
 
@@ -276,7 +288,7 @@ extension StateWire.Rule {
         self.init(
             id: r.id, kind: r.kind.rawValue, subnet: r.subnet.description, ssid: r.ssid, security: r.security,
             routerIn: r.routerIn?.description, routerMAC: r.routerMAC?.description, serverIn: r.serverIn?.description,
-            dhcpDomain: r.dhcpDomain, ca: ca)
+            dhcpDomain: r.dhcpDomain, switchedOff: r.switchedOff, ca: ca)
     }
 }
 
@@ -285,7 +297,7 @@ extension StateWire.CA {
         self.init(
             number: c.record.number, name: c.name, ranges: c.record.ranges.map(\.description), retired: c.record.retired,
             sha256: c.fingerprint?.hex, certificate: c.fingerprint.map { CertificateID(kind: .ca, sha256: $0).description },
-            rules: c.rules,
+            notAfter: c.notAfter?.wholeSeconds, rules: c.rules,
             server: c.server.map {
                 StateWire.Server(
                     sha256: $0.fingerprint.hex, certificate: CertificateID(kind: .server, sha256: $0.fingerprint).description,
@@ -434,7 +446,8 @@ public struct ServiceRecord: Encodable, Sendable {
 public struct ActionWire: Encodable, Sendable {
     /// `POST /api/v1/networks/trust`: the rules added.
     var rules: [String]? = nil
-    /// `POST /api/v1/networks/<id>/remove`: the rule removed; `…/rename`: the rule, under its new id.
+    /// `POST /api/v1/networks/<id>/remove`: the rule removed; `…/rename`: the rule, under its new id;
+    /// `…/sll`: the rule, with the interfaces SLL is switched off on.
     var rule: StateWire.Rule? = nil
     var newCA: NewCA? = nil
     var reused: [Int]? = nil
@@ -456,6 +469,11 @@ public struct ActionWire: Encodable, Sendable {
     }
 
     public init(_ r: RuleRenamed) {
+        rule = StateWire.Rule(r.rule, ca: r.ca)
+        message = r.message
+    }
+
+    public init(_ r: SLLSwitched) {
         rule = StateWire.Rule(r.rule, ca: r.ca)
         message = r.message
     }

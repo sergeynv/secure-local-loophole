@@ -49,6 +49,21 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(try StrictJSON.decode(Config.self, from: try StrictJSON.encode(older), what: "x"), older)
     }
 
+    /// Where SLL is switched off is written only when it is somewhere, so a config from before it is as it was.
+    func testWhereSLLIsSwitchedOffRoundTrips() throws {
+        XCTAssertFalse(String(decoding: try StrictJSON.encode(Fixtures.config()), as: UTF8.self).contains("switched_off"))
+        var c = Fixtures.config()
+        c.rules[0].setSwitchedOff(true, on: "en8")
+        c.rules[0].setSwitchedOff(true, on: "en0")
+        c.rules[0].setSwitchedOff(true, on: "en0")
+        XCTAssertEqual(c.rules[0].switchedOff, ["en0", "en8"], "sorted, each once")
+        try c.validate()
+        XCTAssertEqual(try StrictJSON.decode(Config.self, from: try StrictJSON.encode(c), what: "x"), c)
+        c.rules[0].setSwitchedOff(false, on: "en0")
+        c.rules[0].setSwitchedOff(false, on: "en8")
+        XCTAssertNil(c.rules[0].switchedOff)
+    }
+
     func testARoundTripIsExact() throws {
         let config = Fixtures.config()
         let data = try StrictJSON.encode(config)
@@ -213,6 +228,16 @@ final class ConfigTests: XCTestCase {
             "rules[home-wifi].ssid: holds U+200B, which the page can't show as it is",
         ])
         XCTAssertEqual(issues { $0.rules[1].dhcpDomain = "home arpa" }.count, 1)
+    }
+
+    func testWhereSLLIsSwitchedOff() {
+        XCTAssertEqual(issues { $0.rules[0].switchedOff = ["en0", "en16"] }, [])
+        XCTAssertEqual(issues { $0.rules[0].switchedOff = [] }, ["rules[home-wifi].switched_off: names no interface: leave it out"])
+        XCTAssertEqual(issues { $0.rules[0].switchedOff = ["en0", "en0"] }, ["rules[home-wifi].switched_off: names an interface twice"])
+        for bad in ["", "en", "0", "EN0", "en0 ", "en0;rm", "averyverylongname0"] {
+            XCTAssertEqual(issues { $0.rules[0].switchedOff = [bad] }.count, 1, bad)
+        }
+        XCTAssertEqual(issues { $0.rules[0].switchedOff = (0...NetworkRule.maxSwitchedOff).map { "en\($0)" } }.count, 1)
     }
 
     func testTheRoutersHardwareAddress() {

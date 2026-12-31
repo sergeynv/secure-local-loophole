@@ -114,6 +114,11 @@ async function daemon(options, stateOf, req) {
     const a = fixture("actions/rule-renamed.json"), rule = s.rules.find((/** @type {any} */ r) => r.id === m[1]) || a.rule;
     return { status: 200, body: { rule: { ...rule, id: json.id }, message: m[1] + " is " + json.id + " now: nothing else changes, and no listener closes." } };
   }
+  if ((m = /^\/api\/v1\/networks\/([^/]+)\/sll$/.exec(path))) {
+    const { switched_off: was = [], ...rule } = s.rules.find((/** @type {any} */ r) => r.id === m[1]) || fixture("actions/sll-switched.json").rule;
+    const off = json.on ? was.filter((/** @type {string} */ x) => x !== json.interface) : [...new Set([...was, json.interface])].sort();
+    return { status: 200, body: { rule: off.length ? { ...rule, switched_off: off } : rule, message: "SLL is " + (json.on ? "on again" : "off") + " on " + json.interface + "." } };
+  }
   if (path === "/api/v1/cas/replace") return { status: 200, body: fixture("actions/replaced.json") };
   if (/^\/api\/v1\/cas\/\d+\/remove$/.test(path)) return { status: 200, body: fixture("actions/ca-removed.json") };
   if (path === "/api/v1/services") {

@@ -15,6 +15,7 @@
     "requests/rename": "RenameRequest",
     "requests/replace": "ReplaceRequest",
     "requests/setup": "SetupRequest",
+    "requests/sll": "SwitchRequest",
     "requests/trust": "TrustRequest",
     "services/": "ServiceRecord",
     "setup/": "SetupAnswer",

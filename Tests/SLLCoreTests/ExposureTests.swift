@@ -32,6 +32,41 @@ final class ExposureTests: XCTestCase {
         XCTAssertEqual(addresses(plan, .home), ["home on 192.168.1.20:8443 (en0)"])
     }
 
+    func testSwitchingSLLOffOnAnInterfaceClosesItThereAndKeepsItTrusted() {
+        var c = Fixtures.config()
+        c.rules[1].setSwitchedOff(true, on: "en8")
+        let plan = c.exposurePlan(interfaces: both)
+        XCTAssertEqual(plan.switchedOff, ["en8"])
+        XCTAssertEqual(plan.trust["en8"]?.networkID, "home-ethernet", "the rule still trusts it")
+        XCTAssertNil(plan.unusable["en8"])
+        XCTAssertEqual(plan.places.map(\.interface), ["en0"])
+        XCTAssertEqual(Set(plan.bindings.map(\.interface)), ["en0"], "the home page too")
+        XCTAssertEqual(plan.state(of: .service("notes")), .live([Fixtures.ip("192.168.1.20")]))
+
+        // Gone and back: still off, by the config alone.
+        XCTAssertEqual(c.exposurePlan(interfaces: [Fixtures.en0]).switchedOff, [])
+        XCTAssertEqual(c.exposurePlan(interfaces: both), plan)
+
+        // Another interface the same rule trusts isn't switched off with it.
+        let e = Fixtures.en8
+        let other = InterfaceObservation(
+            bsdName: "en9", index: 23, kind: .ethernet, label: e.label, ipv4: e.ipv4, subnet: e.subnet, viaDHCP: true,
+            dhcpDomain: e.dhcpDomain, router: e.router, routerMAC: e.routerMAC, dhcpServer: e.dhcpServer)
+        XCTAssertTrue(c.exposurePlan(interfaces: [Fixtures.en8, other]).bindings.allSatisfy { $0.interface == "en9" })
+        XCTAssertFalse(c.exposurePlan(interfaces: [Fixtures.en8, other]).bindings.isEmpty)
+
+        // Off everywhere: waiting, and why.
+        c.rules[0].setSwitchedOff(true, on: "en0")
+        let off = c.exposurePlan(interfaces: both)
+        XCTAssertTrue(off.bindings.isEmpty)
+        XCTAssertEqual(off.state(of: .home), .waiting("SLL is switched off on every trusted interface"))
+        XCTAssertEqual(off.state(of: .service("logs")), .off)
+        // On again: as before, and the config has no trace of it.
+        c.rules[0].setSwitchedOff(false, on: "en0")
+        c.rules[1].setSwitchedOff(false, on: "en8")
+        XCTAssertEqual(c, Fixtures.config())
+    }
+
     func testAnUntrustedNetworkOpensNothing() {
         var guest = Fixtures.en0
         guest.ssid = "Guest Wi-Fi"

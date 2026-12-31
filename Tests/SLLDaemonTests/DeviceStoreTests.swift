@@ -1,7 +1,7 @@
 // The device list in memory and on disk (docs/DESIGN.md 7, 12): a device's last-seen time is written to devices.json
 // at most once a minute, with the minute's save, while a real change is written at once and retried every 30 s; a
-// last-seen time doesn't move the state's generation, so the page's ETag stays put while a device is in use; and a
-// removal closes the device's connections before it's saved, and survives a reload until it is.
+// last-seen time moves the state's generation once a minute at most, so the page knows which devices are in use without
+// fetching the state at every poll; and a removal closes the device's connections before it's saved, and survives a reload until it is.
 
 import Crypto
 import Foundation
@@ -78,25 +78,38 @@ final class LastSeenTests: XCTestCase {
         XCTAssertFalse(g.devices.unsaved.0)
     }
 
-    func testALastSeenTimeDoesntMoveTheGeneration() async throws {
+    func testALastSeenTimeMovesTheGenerationOnceAMinute() async throws {
         let (t, g, entry, _, _) = try await startedWithADevice()
+        let t0 = t.clock.now
         let first = await g.state()
         XCTAssertNil(first.devices.first?.lastSeen)
 
-        g.devices.noteSeen(id: entry.id, at: t.clock.now.addingTimeInterval(1))
+        // Seen for the first time: the page has to know.
+        g.devices.noteSeen(id: entry.id, at: t0.addingTimeInterval(1))
+        let seen = await g.state()
+        XCTAssertEqual(seen.generation, first.generation + 1, "never seen, then seen")
+        XCTAssertEqual(seen.devices.first?.lastSeen, t0.addingTimeInterval(1).wholeSeconds)
+
+        // In use all the time: nothing until a minute after the time the page has.
+        g.devices.noteSeen(id: entry.id, at: t0.addingTimeInterval(2))
         let polled = await g.state()
-        XCTAssertEqual(polled.generation, first.generation, "the ETag stays")
-        XCTAssertEqual(polled, first, "one generation, one body: the last-seen time waits for the next change")
-        g.devices.noteSeen(id: entry.id, at: t.clock.now.addingTimeInterval(2))
+        XCTAssertEqual(polled.generation, seen.generation, "the ETag stays")
+        XCTAssertEqual(polled, seen, "one generation, one body: the last-seen time waits")
+        g.devices.noteSeen(id: entry.id, at: t0.addingTimeInterval(59))
         let again = await g.state()
-        XCTAssertEqual(again.generation, first.generation)
+        XCTAssertEqual(again, seen)
+        g.devices.noteSeen(id: entry.id, at: t0.addingTimeInterval(62))
+        let minute = await g.state()
+        XCTAssertEqual(minute.generation, seen.generation + 1, "a minute on")
+        XCTAssertEqual(minute.devices.first?.lastSeen, t0.addingTimeInterval(62).wholeSeconds)
 
         // Something else changes: the generation moves, and the state carries the latest last-seen time with it.
+        g.devices.noteSeen(id: entry.id, at: t0.addingTimeInterval(63))
         guard case .success = g.renameDevice(id: entry.id, to: "Kitchen iPad") else { return XCTFail("renamed") }
         let changed = await g.state()
-        XCTAssertEqual(changed.generation, first.generation + 1)
+        XCTAssertEqual(changed.generation, minute.generation + 1)
         XCTAssertEqual(changed.devices.first?.name, "Kitchen iPad")
-        XCTAssertEqual(changed.devices.first?.lastSeen, t.clock.now.addingTimeInterval(2).wholeSeconds)
+        XCTAssertEqual(changed.devices.first?.lastSeen, t0.addingTimeInterval(63).wholeSeconds)
     }
 }
 

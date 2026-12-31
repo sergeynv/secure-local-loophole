@@ -4,8 +4,9 @@
 // to the JSON, so a modified click still opens that. Adapted from smgw's web/ui/views/certificates.js: SLL has no
 // certificate list of its own, only these links where each certificate is named.
 
-import { el } from "../lib/dom.js";
+import { el, field } from "../lib/dom.js";
 import { certificateURL } from "../lib/api.js";
+import { day, expiry, when } from "../lib/format.js";
 import { openCertificate } from "./cert-dialog.js";
 import { control } from "./ask.js";
 
@@ -13,6 +14,16 @@ import { control } from "./ask.js";
 
 /** A certificate id's kind: `ca` of `ca-<sha256>`. @param {string} id */
 export const kindOf = (id) => id.slice(0, id.indexOf("-"));
+
+/** Until when a certificate is valid, labelled: its day, and how long it has left beside it only within 30 days; its
+ * time, and how long, in the tooltip. A dash for one that isn't loaded. @param {Page} page
+ * @param {string | undefined} notAfter */
+export function validUntil(page, notAfter) {
+  if (!notAfter) return field("Valid until", null, "until");
+  const x = expiry(notAfter, page.env.now());
+  return field("Valid until", el("span", { class: "expiry expiry-" + x.level, title: when(notAfter) + ", " + x.text },
+    day(notAfter), x.level === "ok" ? "" : ", " + x.text), "until");
+}
 
 /** A link that opens certificate `id` in the dialog, kept by where it is (`where`) and which certificate it opens: a
  * render redraws it, and the dialog gives focus back to the one in its opener's place.

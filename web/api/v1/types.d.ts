@@ -43,6 +43,7 @@ export type CA = {
   retired: boolean;
   sha256?: SHA256;
   certificate?: CertificateID;
+  not_after?: Date;
   rules: Array<Identifier>;
   server?: Server;
   problem?: string;
@@ -222,6 +223,7 @@ export type Interface = {
   reason: string;
   unusable?: string;
   ssid_hidden?: true;
+  switched_off?: true;
 };
 
 export type Listener = {
@@ -309,6 +311,7 @@ export type Rule = {
   server_in?: Subnet;
   dhcp_domain?: string;
   ca?: number;
+  switched_off?: Array<string>;
 };
 
 export type SHA256 = string;
@@ -369,6 +372,7 @@ export type SetupRequest = {
 export type Signer = {
   sha256: SHA256;
   certificate: CertificateID;
+  not_after?: Date;
 };
 
 export type Socket = {
@@ -436,6 +440,11 @@ export type State = {
 };
 
 export type Subnet = string;
+
+export type SwitchRequest = {
+  interface: string;
+  on: boolean;
+};
 
 export type Target = {
   bsd: string;

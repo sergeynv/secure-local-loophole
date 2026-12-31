@@ -57,12 +57,14 @@ The CA keys and the device-signing key are kept in the Mac's Secure Enclave.
 A fresh install trusts no network and has no CA. You trust networks from the page on `localhost:9171`:
 
 1. Connect everything you'll use there: Wi-Fi and Ethernet, say.
-2. Choose **Trust networks**. The page lists each connection with what the Mac reads from it (the Wi-Fi's name and security; the Ethernet's router and the router's hardware address; the subnet) and shows the subnets the new CA will name.
+2. Choose **Trust a network**. The page lists each connection with what the Mac reads from it (the Wi-Fi's name and security; the Ethernet's router and the router's hardware address; the subnet) and shows the subnets the new CA will name.
 3. Confirm. One CA now names all those subnets, so each device installs a single CA profile.
 
-**The Wi-Fi's name.** On some macOS releases the Mac reads it without asking. Where macOS hides it from SLL, SLL needs Location, which the install asks for (see [Location](#location)), and until it's allowed that Wi-Fi can't be trusted: the Networks table says why.
+**The Wi-Fi's name.** On some macOS releases the Mac reads it without asking. Where macOS hides it from SLL, SLL needs Location, which the install asks for (see [Location](#location)), and until it's allowed that Wi-Fi can't be trusted: the page's Network section says why.
 
-Each network you trust becomes a rule with a name, its id, such as `office-wifi`: Trust networks suggests one from its Wi-Fi's name or its interface, and you can type another there before confirming. The page, the log and `loophole status` name the rule by it. A name is lowercase letters, digits and `-`; the page lowercases capitals and turns spaces into `-` as you type. Rename a rule later from the page, with its pencil, to give it a name that says more, `floor-3-wifi` say: nothing else changes, and nothing closes.
+Each network you trust becomes a rule with a name, its id, such as `office-wifi`: **Trust a network** suggests one from its Wi-Fi's name or its interface, and you can type another there before confirming. The page, the log and `loophole status` name the rule by it. A name is lowercase letters, digits and `-`; the page lowercases capitals and turns spaces into `-` as you type. Rename a rule later from the page, under its **Edit**, to give it a name that says more, `floor-3-wifi` say: nothing else changes, and nothing closes.
+
+**Switching SLL off on one connection.** Each connection a rule lets through has a switch of its own on the page. Off, nothing is served there and its ports close at once, the home page's included; the rule still trusts the network, and your other connections go on. It stays off, after you leave and come back or restart the Mac too, until you switch it on again.
 
 An Ethernet rule pins the router's hardware address, not the DHCP server, which an office's redundant pair hands over between renewals. A new router stops the rule matching, and that Ethernet's ports close: remove the rule and trust the network again. The subnet's CA stays, so the devices need nothing.
 

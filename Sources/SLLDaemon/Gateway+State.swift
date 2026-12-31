@@ -17,7 +17,11 @@ extension Gateway: AdminGateway {
         s.homePort = config?.homePort ?? Ports.home
         let rules = config ?? Config.fresh(hostLabel: "Mac")
         s.interfaces = observations.sorted { $0.bsdName < $1.bsdName }.map { o in
-            InterfaceState(observation: o, trust: rules.trust(of: o), unusable: plan?.unusable[o.bsdName])
+            // From the config, not the plan, so a switch shows at once, before the recompute after it.
+            let trust = rules.trust(of: o)
+            return InterfaceState(
+                observation: o, trust: trust, unusable: plan?.unusable[o.bsdName],
+                switchedOff: trust.networkID.flatMap { rules.rule(id: $0) }?.isSwitchedOff(o.bsdName) ?? false)
         }
         if let config {
             s.rules = config.rules
@@ -31,6 +35,7 @@ extension Gateway: AdminGateway {
                 let problem = record.retired ? nil : caProblems[record.number] ?? loaded?.issueProblem
                 return CAState(
                     record: record, name: loaded?.ca.certificate.commonName, fingerprint: loaded?.ca.fingerprint,
+                    notAfter: loaded?.ca.certificate.notValidAfter,
                     rules: config.rules.filter { record.covers($0.subnet) }.map(\.id), server: server, problem: problem)
             }
             s.services = config.services.map { v in
@@ -55,15 +60,19 @@ extension Gateway: AdminGateway {
         s.setup = setupStatus()
         s.notices = notices()
         s.deviceSigner = signer?.fingerprint
+        s.deviceSignerNotAfter = signer?.certificate.notValidAfter
         s.location = locationState()
-        // The generation moves only when something changed. A last-seen time isn't a change: while a device is in use,
-        // every poll would fetch the whole state again. Nor is a backend's newer connect with the same outcome, unless
+        // The generation moves only when something changed. A last-seen time is a change once a minute at most: while a
+        // device is in use, every poll would fetch the whole state again, but the page shows which devices connected in
+        // the last hour, and how many minutes ago. Nor is a backend's newer connect with the same outcome, unless
         // the page has had a socket scan since the time the state gives: the page lets the newer of the two decide
         // whether anybody answers on the service's port, so only then does the newer time matter. The state stays the
         // last one, last-seen and connect times included, until something else changes, so one ETag always names one
         // body.
         let scanned = socketsServed.withLockedValue { $0 }
-        if let last = lastState, Self.ignoringLastSeen(last) == Self.ignoringLastSeen(Self.settled(s, as: last, scanned: scanned)) {
+        if let last = lastState, !Self.lastSeenMoved(from: last, to: s),
+            Self.ignoringLastSeen(last) == Self.ignoringLastSeen(Self.settled(s, as: last, scanned: scanned))
+        {
             var same = last
             same.generation = generation
             return same
@@ -84,6 +93,14 @@ extension Gateway: AdminGateway {
             return d
         }
         return s
+    }
+
+    /// Whether a device was seen a minute or more after the time `last` gives, or for the first time.
+    static func lastSeenMoved(from last: GatewayState, to state: GatewayState) -> Bool {
+        state.devices.contains { d in
+            guard let now = d.lastSeen, let was = last.devices.first(where: { $0.id == d.id }) else { return false }
+            return was.lastSeen.map { now.timeIntervalSince($0) >= 60 } ?? true
+        }
     }
 
     /// `state`, with each service's backend as `last` gave it where only its time moved and no socket scan was

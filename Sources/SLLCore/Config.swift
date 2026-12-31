@@ -91,6 +91,10 @@ public struct NetworkRule: Codable, Equatable, Sendable {
     public var serverIn: IPv4CIDR?
     /// DHCP's `domain_name`, compared case-insensitively, when DHCP gave one.
     public var dhcpDomain: String?
+    /// The interfaces SLL is switched off on while this rule trusts them, by BSD name (docs/DESIGN.md 5): trusted all the
+    /// same, with nothing listening there until it's switched on again. Not a condition: it doesn't change what matches.
+    /// nil for none, never empty, so a config.json without it is as it was.
+    public var switchedOff: [String]?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, subnet, ssid, security
@@ -98,11 +102,13 @@ public struct NetworkRule: Codable, Equatable, Sendable {
         case routerMAC = "router_mac"
         case serverIn = "server_in"
         case dhcpDomain = "dhcp_domain"
+        case switchedOff = "switched_off"
     }
 
     public init(
         id: String, kind: NetworkKind, subnet: IPv4CIDR, ssid: String? = nil, security: String? = nil,
-        routerIn: IPv4CIDR? = nil, routerMAC: HardwareAddress? = nil, serverIn: IPv4CIDR? = nil, dhcpDomain: String? = nil
+        routerIn: IPv4CIDR? = nil, routerMAC: HardwareAddress? = nil, serverIn: IPv4CIDR? = nil, dhcpDomain: String? = nil,
+        switchedOff: [String]? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -113,6 +119,28 @@ public struct NetworkRule: Codable, Equatable, Sendable {
         self.routerMAC = routerMAC
         self.serverIn = serverIn
         self.dhcpDomain = dhcpDomain
+        self.switchedOff = switchedOff
+    }
+
+    /// Whether SLL is switched off on the interface `bsd` while this rule trusts it.
+    public func isSwitchedOff(_ bsd: String) -> Bool { switchedOff?.contains(bsd) ?? false }
+
+    /// Switches SLL on or off there: the names sorted, each once, and none at all as nil.
+    public mutating func setSwitchedOff(_ off: Bool, on bsd: String) {
+        var names = Set(switchedOff ?? [])
+        if off { names.insert(bsd) } else { names.remove(bsd) }
+        switchedOff = names.isEmpty ? nil : names.sorted()
+    }
+
+    /// The most interfaces a rule keeps switched off.
+    public static let maxSwitchedOff = 32
+
+    /// An interface's BSD name as macOS gives it, `en0`, `en16`: lowercase letters then digits, at most 15 characters.
+    public static func isInterfaceName(_ s: String) -> Bool {
+        let letters = s.prefix { $0.isASCII && $0.isLowercase }
+        let digits = s.dropFirst(letters.count)
+        return (1...15).contains(s.utf8.count) && !letters.isEmpty && !digits.isEmpty
+            && digits.allSatisfy { $0.isASCII && $0.isNumber }
     }
 }
 

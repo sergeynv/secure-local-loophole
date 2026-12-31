@@ -1,8 +1,8 @@
 // @ts-check
-// Networks and CAs (docs/DESIGN.md 4): a rule in words (a line for the trust dialog, fields for the rules table), the
-// interfaces that pass it now, the addresses SLL is live at now (each with its interface, its rule and the CAs whose
-// server certificates it presents), what the trust dialog offers and sends, and the subnets Replace the CAs can choose
-// from. The daemon reads every rule from the system and decides what confirming does (the proposal); this only words it
+// Networks and CAs (docs/DESIGN.md 4): a rule in words (a line for its card and for the trust dialog, fields for its
+// Edit dialog), the interfaces that pass it now and those no rule trusts, the addresses SLL is live at now (each with its
+// interface, its rule and the CAs whose server certificates it presents), what the trust dialog offers and sends, and the
+// subnets Replace the CAs can choose from. The daemon reads every rule from the system and decides what confirming does (the proposal); this only words it
 // and carries its subnets back. No DOM: the model tier tests this alone. Adapted from smgw's web/ui/model/networks.js:
 // no rule is typed or staged here.
 
@@ -76,7 +76,7 @@ export function securityWords(s) {
   return s.split("|").map((a) => (a === "8021X" ? "802.1X" : a === "PSK" ? "WPA2 Personal" : a === "SAE" ? "WPA3 Personal" : a)).join(" or ");
 }
 
-/** A Wi-Fi rule's security as people read it, for the rules table: `8021X` is 802.1X, `PSK|SAE` WPA2/WPA3 Personal,
+/** A Wi-Fi rule's security as people read it, for its card and its Edit dialog: `8021X` is 802.1X, `PSK|SAE` WPA2/WPA3 Personal,
  * `PSK` WPA2 Personal, `SAE` WPA3 Personal; anything else is its alternatives as stored, "A or B".
  * @param {string | undefined} s */
 export function securityName(s) {
@@ -91,7 +91,7 @@ export function securityName(s) {
 /** A field of a rule's network, as YAML would write it: a key and its value, or a key and the fields beneath it.
  * @typedef {{key: string, value?: string, fields?: RuleField[]}} RuleField */
 
-/** A rule's network as fields, for the rules table: its kind, and beneath it what it pins, first its subnet, one of
+/** A rule's network as fields, for its Edit dialog: its kind, and beneath it what it pins, first its subnet, one of
  * its conditions like the rest. Wi-Fi: then the SSID and the security. Ethernet (IPv4): then the router, its IP address
  * (a /32 as the bare address, a wider block as written) and its hardware address when the rule pins it; an older rule's
  * DHCP server; the DHCP domain when the rule has one. @param {any} r @returns {RuleField} */
@@ -127,24 +127,43 @@ export function ruleWhat(r) {
   return parts.join(", ");
 }
 
+/** A rule in a line, under its id on its card: what a network must be to pass it, "Wi-Fi “Office Wi-Fi”, 802.1X
+ * security, subnet 10.20.30.0/23", "Ethernet with router 10.20.40.1, subnet 10.20.40.0/23". The rest of what it pins is
+ * in its Edit dialog. @param {any} r */
+export function ruleLine(r) {
+  const what = r.kind === "wifi"
+    ? ["Wi-Fi “" + (r.ssid || "") + "”", r.security ? securityName(r.security) + " security" : ""]
+    : [!r.router_in ? "Ethernet" : r.router_in.endsWith("/32") ? "Ethernet with router " + host(r.router_in) : "Ethernet with a router in " + r.router_in];
+  return [...what, "subnet " + r.subnet].filter(Boolean).join(", ");
+}
+
+/** The security an interface reports, as people read it: ipconfig's `WPA2_8021X` is 802.1X, `WPA2_PSK` WPA2 Personal,
+ * `WPA3_SAE` WPA3 Personal; anything else as reported. @param {string | undefined} s */
+export function reportedSecurity(s) {
+  if (!s) return "";
+  if (s.includes("8021X")) return "802.1X";
+  if (s.includes("SAE")) return "WPA3 Personal";
+  if (s.includes("PSK")) return "WPA2 Personal";
+  return s;
+}
+
 /** The interfaces a rule trusts now: those that pass it. @param {any} r @param {any} state @returns {any[]} */
 export function interfacesOn(r, state) {
   return ((state && state.interfaces) || []).filter((/** @type {any} */ i) => i.trusted && i.network === r.id);
 }
 
-/** Whether an interface passes a rule now, in words, for the badge of its label (lib/dom.js's ruleLabel): whether one
- * does, the badge's accessible name ("passes now on en0", "no interface passes it now") and its tooltip.
- * @param {any[]} on the interfaces that pass it (interfacesOn) @returns {{passes: boolean, name: string, tip: string}} */
-export function passWords(on) {
-  const name = on.length ? "passes now on " + list(on.map((i) => i.bsd)) : "no interface passes it now";
-  return { passes: on.length > 0, name, tip: name.charAt(0).toUpperCase() + name.slice(1) };
-}
-
-/** The same, for the rule `id`, from the state. @param {string} id @param {any} state */
-export const passWordsOf = (id, state) => passWords(interfacesOn({ id }, state));
-
 /** An IPv4 address as a number, for sorting. @param {string} a */
 const ipNumber = (a) => a.split(".").reduce((n, o) => n * 256 + (Number(o) || 0), 0);
+
+/** Whether an IPv4 address is in a block, "10.20.30.0/23". @param {string} address @param {string} cidr */
+export function inSubnet(address, cidr) {
+  const [base, bits] = cidr.split("/"), size = 2 ** (32 - Number(bits));
+  return Math.floor(ipNumber(address) / size) === Math.floor(ipNumber(base) / size);
+}
+
+/** The untrusted interfaces with no network, as the line that folds them says: "9 interfaces not connected to a network".
+ * @param {number} n */
+export const idleWords = (n) => (n === 1 ? "1 interface" : n + " interfaces") + " not connected to a network";
 
 /** Where SLL is live now: each address with a listener open, whatever it serves, in the order of the interfaces that
  * have them (an address no interface has now after them, by address). Each with that interface (or null), the rule
@@ -168,6 +187,16 @@ export function liveAddresses(state) {
     const rule = iface && iface.trusted ? ((state && state.rules) || []).find((/** @type {any} */ r) => r.id === iface.network) || null : null;
     return { address, iface, rule, cas: (at.get(address) || []).sort((a, b) => a - b) };
   });
+}
+
+/** The interfaces no rule trusts now, for their card: `connected`, those with an address of their own on a network, each
+ * worth a row whose tooltip says why it isn't trusted (and a Wi-Fi whose name macOS hides, whose row says what to do about it);
+ * `idle`, the rest (nothing plugged in, a link-local address, a bridge), a plain list.
+ * @param {any} state @returns {{connected: any[], idle: any[]}} */
+export function untrusted(state) {
+  const all = ((state && state.interfaces) || []).filter((/** @type {any} */ i) => !i.trusted);
+  const connected = (/** @type {any} */ i) => !!i.ssid_hidden || (!!i.address && !i.address.startsWith("169.254."));
+  return { connected: all.filter(connected), idle: all.filter((/** @type {any} */ i) => !connected(i)) };
 }
 
 /** Whether a candidate can be ticked: it has a rule to add; without one, its `problem` says why.

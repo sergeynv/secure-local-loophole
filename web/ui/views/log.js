@@ -11,9 +11,10 @@ export const LOG_LINES = 200;
 
 /** @param {Page} page */
 export function mountLog(page) {
-  const fold = $("log-fold"), pre = $("log");
+  const fold = $("log-fold"), pre = $("log"), word = $("log-word");
   let seq = 0;
   fold.addEventListener("toggle", async () => {
+    word.textContent = fold.open ? "Hide" : "Show";
     if (!fold.open) return;
     const mine = ++seq;
     pre.textContent = "Loading…";

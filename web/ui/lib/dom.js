@@ -1,5 +1,6 @@
 // @ts-check
-// The page's DOM helpers (docs/DESIGN.md 8): el and $, the glyphs drawn as SVG, an interface's label and a rule's.
+// The page's DOM helpers (docs/DESIGN.md 8): el and $, the icons drawn as SVG, an interface's label, and the
+// parts the cards are built of: a head with its badge, a row's name, a labelled value, a pill, a chip, a switch.
 // Copied from smgw's web/ui/lib/dom.js. Everything shown is set with textContent or as text nodes, never as markup:
 // names come from devices, the config, the certificates and the sockets. Nothing sets a style attribute: the CSP allows
 // none.
@@ -34,37 +35,8 @@ export function svg(tag, attrs, ...children) {
   return e;
 }
 
-// The trusted badge: a green seal with its check cut out (ui.css colours it for light and dark), drawn here rather
-// than an emoji so it looks the same whatever the fonts. No <title>: ruleLabel's badge holds the tooltip.
-const SEAL = "M14.41 3.02A2.65 2.65 0 0 1 18.58 5.42A2.65 2.65 0 0 1 20.98 9.59A2.65 2.65 0 0 1 20.98 14.41" +
-  "A2.65 2.65 0 0 1 18.58 18.58A2.65 2.65 0 0 1 14.41 20.98A2.65 2.65 0 0 1 9.59 20.98A2.65 2.65 0 0 1 5.42 18.58" +
-  "A2.65 2.65 0 0 1 3.02 14.41A2.65 2.65 0 0 1 3.02 9.59A2.65 2.65 0 0 1 5.42 5.42A2.65 2.65 0 0 1 9.59 3.02" +
-  "A2.65 2.65 0 0 1 14.41 3.02Z";
-
-/** @param {string} [name] what a screen reader says for it */
-export function trustedBadge(name = "trusted") {
-  return svg("svg", { class: "trusted-badge", viewBox: "0 0 24 24", role: "img", "aria-label": name },
-    svg("path", { class: "seal", d: SEAL }), svg("path", { class: "check", d: "M7.7 12.3l2.9 2.9 5.7-6" }));
-}
-
-/** The trusted badge's dim counterpart: the seal's outline, no check, where the seal would be but isn't earned (a rule
- * no interface passes now). @param {string} name what a screen reader says for it */
-export function idleSeal(name) {
-  return svg("svg", { class: "idle-seal", viewBox: "0 0 24 24", role: "img", "aria-label": name }, svg("path", { class: "seal", d: SEAL }));
-}
-
-/** A rule's label: the trusted seal while an interface passes the rule now, else the seal's dim outline, then the
- * rule's id, bold. The badge's tooltip and accessible name say which (model/networks.js's passWords). The rules table's
- * Rule, and after a trusted interface's label wherever the page names the rule it's on: one element, drawn here.
- * @param {string} id @param {{name: string, tip: string, passes: boolean}} w @returns {any} */
-export function ruleLabel(id, w) {
-  return el("span", { class: "rule-label" },
-    el("span", { class: "rule-badge" + (w.passes ? "" : " idle"), title: w.tip }, w.passes ? trustedBadge(w.name) : idleSeal(w.name)),
-    el("span", { class: "rule-name" }, id));
-}
-
-/** An interface's label, drawn (model/iface.js has the parts): the badge, an emoji for what the interface is, never
- * the seal, with what it means as its tooltip and its accessible name; the title; in parentheses, each BSD name and
+/** An interface's label, drawn (model/iface.js has the parts): the badge, an emoji for what the interface is, with
+ * what it means as its tooltip and its accessible name; the title; in parentheses, each BSD name and
  * name, or why there's none. ui.css draws the emoji from `data-badge`, so the label's text is its plain text, `l.text`,
  * to the character. `compact`: the badge and the BSD name alone, for a list of many (the idle line), whose place gives
  * it its tooltip. Every place that names an interface draws it with this.
@@ -100,23 +72,101 @@ export function chevron() {
   return svg("svg", { class: "chevron", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: CHEVRON }));
 }
 
-/** A circular arrow, for a control that asks again (the Process column's Scan again): its button holds the name. */
+/** A circular arrow, for a control that asks again (the Program column's Scan again): its button holds the name. */
 export function againArrow() {
   return svg("svg", { class: "again-arrow", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: AGAIN }));
 }
 
-// The icons of Rename and Remove, drawn on the same 24-unit grid as the arrow above, in currentColor, round caps and
-// joins (ui.css strokes them to the arrow's weight): a pencil writing on a line, and a bin with its lid and two slats.
+// The pencil of a device's Rename, drawn on the same 24-unit grid as the arrow above, in currentColor, round caps and
+// joins (ui.css strokes it to the arrow's weight).
 export const ICONS = {
   rename: "M3.5 20.5h17M5 19l.9-3.6L15.8 5.5a1.77 1.77 0 0 1 2.5 0l.2.2a1.77 1.77 0 0 1 0 2.5L8.6 18.1Z",
-  remove: "M4 6.5h16M9.5 6.5V4.5h5v2M6.5 6.5l.9 12.6a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4l.9-12.6M10.25 10.5v6M13.75 10.5v6",
 };
 
-/** A square button with an icon and no visible text (the Rename and Remove of the Services, the rules and the
- * devices): the icon drawn, hidden from a screen reader; `name` what one says for the button, "Rename Notes"; `tip` its
- * tooltip, a word (a device's Remove says more: it doesn't ask).
+/** A square button with an icon and no visible text (a device's Rename): the icon drawn, hidden from a screen reader;
+ * `name` what one says for the button, "Rename My iPad"; `tip` its tooltip, a word.
  * @param {keyof typeof ICONS} kind @param {string} name @param {string} tip @returns {any} */
 export function iconButton(kind, name, tip) {
   return el("button", { type: "button", class: "icon " + kind, title: tip, "aria-label": name },
     svg("svg", { class: "button-icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: ICONS[kind] })));
+}
+
+// The cards' line icons, on a 16-unit grid, in currentColor: what an interface or a device is, a certificate, and the
+// marks in a card's badge. Decorative: the words beside each say the same.
+const SHIELD = "M8 1.5L13.5 3.5V7.5Q13.5 12 8 14.5Q2.5 12 2.5 7.5V3.5Z";
+export const GLYPHS = {
+  wifi: "M1.5 6Q8 .5 14.5 6M4 9Q8 5.5 12 9M8 12.4V12.5",
+  ethernet: "M5 1.5V5M11 1.5V5M3 5H13V8Q13 11 8 11Q3 11 3 8ZM8 11V14.5",
+  other: "M2 5.5H14M2 10.5H14M5 3L2 5.5L5 8M11 8L14 10.5L11 13",
+  shield: SHIELD + "M5.6 7.9L7.4 9.7L10.6 6.3",
+  "shield-x": SHIELD + "M6.1 5.9L9.9 9.7M9.9 5.9L6.1 9.7",
+  key: "M8.2 11A3.2 3.2 0 1 1 1.8 11A3.2 3.2 0 1 1 8.2 11M7.3 8.7L13.5 2.5M11 5L13 7",
+  seal: "M12.5 6A4.5 4.5 0 1 1 3.5 6A4.5 4.5 0 1 1 12.5 6M5 9.5L4 14.5L8 12.4L12 14.5L11 9.5M6.2 6L7.5 7.3L9.9 4.8",
+  certificate: "M3 1.5H9.5L13 5V14.5H3ZM9.5 1.5V5H13M5.5 8.5H10.5M5.5 11.5H10.5",
+  iPad: "M4 1.5H12A1.5 1.5 0 0 1 13.5 3V13A1.5 1.5 0 0 1 12 14.5H4A1.5 1.5 0 0 1 2.5 13V3A1.5 1.5 0 0 1 4 1.5M7 12.3H9",
+  iPhone: "M6 1.5H10A1.5 1.5 0 0 1 11.5 3V13A1.5 1.5 0 0 1 10 14.5H6A1.5 1.5 0 0 1 4.5 13V3A1.5 1.5 0 0 1 6 1.5M7.3 12.3H8.7",
+  warning: "M8 2L14.5 13.5H1.5ZM8 6.5V9.5M8 11.6V11.7",
+};
+
+/** One of them. @param {string} name one of GLYPHS, else `other` @param {string} [cls] */
+export function glyph(name, cls = "glyph") {
+  const d = /** @type {Record<string, string>} */ (GLYPHS)[name] || GLYPHS.other;
+  return svg("svg", { class: cls, viewBox: "0 0 16 16", "aria-hidden": "true" }, svg("path", { d }));
+}
+
+/** A state as a pill: a dot (a triangle for a warning), then its words. `tone` is its colour:
+ * ok, wait, bad, idle. @param {"ok" | "wait" | "bad" | "idle"} tone @param {string} words @param {string | null} [title] */
+export function pill(tone, words, title = null) {
+  return el("span", { class: "pill pill-" + tone, title },
+    tone === "wait" || tone === "bad" ? glyph("warning", "pill-mark") : el("span", { class: "pill-dot", "aria-hidden": "true" }), words);
+}
+
+/** A chip: what something is, by its icon; its address before it, when it has one; its name; its colour how it is
+ * (model/status.js), which its tooltip and a screen reader get in words. @param {import("../model/status.js").Chip} c */
+export function chip(c) {
+  return el("span", { class: "chip chip-" + c.tone, "data-chip": c.key, title: (c.name ? c.name + ": " : "") + c.says },
+    c.lead ? el("span", { class: "chip-lead num-text" }, c.lead) : null, c.icon ? glyph(c.icon) : null,
+    el("span", { class: "chip-name" }, c.name), el("span", { class: "sr-only" }, ", " + c.says));
+}
+
+/** The chip for a subnet or an address nothing has now. @param {string} why */
+export const notInUse = (why) => el("span", { class: "chip chip-idle", title: why }, el("span", { class: "chip-name" }, "Not in use"));
+
+/** What a certificate covers, and what's on each now: a small table of two headed columns. @param {string} what
+ * @param {[string, any][]} rows a subnet or an address, and its chip or chips */
+export function whereTable(what, rows) {
+  return el("table", { class: "where" }, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, what), el("th", { scope: "col" }, "Currently on"))),
+    el("tbody", {}, ...rows.map(([value, on]) => el("tr", {}, el("td", { class: "num-text" }, value), el("td", {}, ...[on].flat())))));
+}
+
+/** A switch: a checkbox drawn as one, named for a screen reader. @param {string} name @param {boolean} on */
+export function switchBox(name, on) {
+  const box = el("input", { type: "checkbox", role: "switch", class: "sw", "aria-label": name });
+  box.checked = on;
+  return box;
+}
+
+/** A labelled value in a card's row: its label, small, above it. No value: a dash, so the columns stay in step.
+ * @param {string} label @param {any} value a string, a node, or several nodes @param {string} [cls] */
+export function field(label, value, cls = "") {
+  const given = Array.isArray(value) ? value : [value], empty = given.every((v) => v === null || v === undefined || v === "");
+  return el("div", { class: "field" + (cls ? " " + cls : "") }, el("div", { class: "field-label" }, label),
+    el("div", { class: "field-value" }, ...(empty ? [el("span", { class: "dim" }, "–")] : given)));
+}
+
+/** A card's head: its badge (a white mark on green, or on grey when idle), its title with a line beneath it, and what
+ * stands at its right end. @param {{mark: string, idle?: boolean, title: any, line?: any[], titleTip?: string | null}} o
+ * @param {...any} right */
+export function cardHead({ mark: name, idle = false, title, line = [], titleTip = null }, ...right) {
+  return el("div", { class: "card-head" },
+    el("div", { class: "card-lead" }, el("span", { class: "badge" + (idle ? " idle" : ""), "aria-hidden": "true" }, glyph(name)),
+      el("div", { class: "card-words" }, el("h3", { class: "card-title", title: titleTip }, title),
+        line.length ? el("div", { class: "card-line" }, ...line) : null)),
+    ...right);
+}
+
+/** The name that heads a card's row: its icon, then the name, bold. @param {string} icon @param {string} name
+ * @param {string | null} [title] @param {...any} more */
+export function rowName(icon, name, title = null, ...more) {
+  return el("div", { class: "row-name" }, glyph(icon), el("span", { class: "row-title", title }, name), ...more);
 }

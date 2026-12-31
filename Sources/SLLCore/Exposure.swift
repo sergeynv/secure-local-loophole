@@ -1,8 +1,9 @@
 // What listens where (docs/DESIGN.md 5), as a pure function: every service that's on, and the home page, at every
-// address the Mac has on a trusted network, each presenting the certificate of the CA covering that address. Adapted
-// from smgw's SMGCore/Exposure.swift: no grid of selectors, no source filter.
+// address the Mac has on a trusted network where SLL isn't switched off, each presenting the certificate of the CA
+// covering that address. Adapted from smgw's SMGCore/Exposure.swift: no grid of selectors, no source filter.
 //
-//     bindings = { (service, place) : service on } ∪ { (home, place) } , places = trusted interfaces a CA covers
+//     bindings = { (service, place) : service on } ∪ { (home, place) } ,
+//     places   = trusted interfaces a CA covers, but those their rule has switched off
 //
 // The setup listener isn't in the plan: the daemon adds its one binding while a setup is open.
 
@@ -74,6 +75,8 @@ public struct ExposurePlan: Equatable, Sendable {
     public let places: [Place]
     /// Trusted interfaces nothing can open on, and why: no CA covers the address, or no index to pin to.
     public let unusable: [String: String]
+    /// Trusted interfaces SLL is switched off on: trusted all the same, with nothing listening there.
+    public let switchedOff: Set<String>
     /// The home page's and every service's state, by `ServiceRef`.
     public let states: [ServiceRef: ServiceState]
     /// The listener set.
@@ -89,10 +92,16 @@ extension Config {
         var trust: [String: TrustVerdict] = [:]
         var places: [Place] = []
         var unusable: [String: String] = [:]
+        var switchedOff = Set<String>()
         for o in interfaces.sorted(by: { $0.bsdName < $1.bsdName }) {
             let verdict = self.trust(of: o)
             trust[o.bsdName] = verdict
-            guard let network = verdict.networkID, let address = o.ipv4 else { continue }
+            guard let network = verdict.networkID else { continue }
+            if rule(id: network)?.isSwitchedOff(o.bsdName) == true {
+                switchedOff.insert(o.bsdName)
+                continue
+            }
+            guard let address = o.ipv4 else { continue }
             guard let index = o.index else {
                 unusable[o.bsdName] = "it has no interface index to pin to"
                 continue
@@ -106,7 +115,10 @@ extension Config {
 
         var states: [ServiceRef: ServiceState] = [:]
         var bindings = Set<Binding>()
-        let waiting = ServiceState.waiting(rules.isEmpty ? "no network is trusted yet" : "the Mac isn't on a trusted network now")
+        let waiting = ServiceState.waiting(
+            rules.isEmpty ? "no network is trusted yet"
+                : switchedOff.isEmpty || !unusable.isEmpty ? "the Mac isn't on a trusted network now"
+                : "SLL is switched off on every trusted interface")
         func plan(_ service: ServiceRef, port: Int) {
             guard !places.isEmpty else {
                 states[service] = waiting
@@ -122,6 +134,7 @@ extension Config {
         for s in services {
             if s.enabled { plan(.service(s.id), port: s.port) } else { states[.service(s.id)] = .off }
         }
-        return ExposurePlan(trust: trust, places: places, unusable: unusable, states: states, bindings: bindings)
+        return ExposurePlan(
+            trust: trust, places: places, unusable: unusable, switchedOff: switchedOff, states: states, bindings: bindings)
     }
 }

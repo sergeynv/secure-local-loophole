@@ -37,6 +37,10 @@ final class FixtureTests: XCTestCase {
         out.append(("actions/rule-renamed.json", Wire.encode(ActionWire(RuleRenamed(
             from: "office-wifi", rule: renamed, ca: 1,
             message: "office-wifi is floor-3-wifi now: nothing else changes, and no listener closes.")))))
+        out.append(("actions/sll-switched.json", Wire.encode(ActionWire(SLLSwitched(
+            rule: Samples.switchedOffConfig.rules[1], ca: 1,
+            message: "SLL is off on Ethernet (en8 · USB 10/100/1000 LAN): nothing is served there until you switch it on again. "
+                + "The network stays trusted.")))))
         out.append(("actions/replaced.json", Wire.encode(ActionWire(CAReplaced(
             newCA: CARecord(number: 4, ranges: [Samples.cidr("10.20.30.0/23"), Samples.cidr("10.20.40.0/23"), Samples.cidr("10.20.60.0/23")]),
             retired: [1, 2],
@@ -106,6 +110,7 @@ final class FixtureTests: XCTestCase {
         ("setup-default", [String: Any]()),
         ("name", ["name": "Kitchen iPad"]),
         ("rename", ["id": "floor-3-wifi"]),
+        ("sll", ["interface": "en8", "on": false]),
         ("empty", [String: Any]()),
     ]
 

@@ -1,419 +1,191 @@
 // @ts-check
-// Networks in the DOM tier (docs/DESIGN.md 4, 8): two tables in the page's table style and its text font. The
-// interfaces: Interface (the label, with the badge of what the interface is, never the trusted seal), Addresses (the
-// address and its prefix, or blank), Trusted (the label of the rule that trusts it, or blank), a trusted one's row
-// green, its verdict and why the row's tooltip and the Trusted cell's accessible name, why nothing opens on a trusted
-// one that's unusable, and why a Wi-Fi's name is hidden, by what macOS says of Location, with Ask for Location while
-// macOS can still ask. The rules: Rule (its label: the trusted seal when an interface passes it now, else the
-// seal's dim outline, each saying which, then its id, bold), Network (as YAML would write it, its subnet the first key:
-// nested definition lists, the title bold, the keys regular, the values italic), Passes (each label with its kind's
-// badge, never the seal; "none"), Rename and Remove, icon buttons named for a screen reader; no Subnet column, and no
-// CA in it (Live at and the CAs' section link those).
-// And every table cell on the page centred vertically. New in SLL.
+// Network in the DOM tier (docs/DESIGN.md 4, 5, 8): a card for each trust rule, green with a green shield while an
+// interface passes it, white with a grey one when none does; a row in it for each interface that passes, its address a
+// link to SLL's home page only while that's open there; SLL's switch at the end of each row, one request, which turns
+// that row alone white and changes nothing of the rule's; why nothing opens on a trusted one that's unusable. Then the
+// untrusted interfaces in one grey card: those with a network a row each, with why a Wi-Fi's name is hidden and Ask for
+// Location while macOS can still ask; the rest a list. Each interface's verdict and why is its tooltip. New in SLL.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
 import { click, SKIP } from "./lib/dom-env.js";
+import { fields, flip, head, row, text } from "./lib/cards.js";
 import { openPage } from "./lib/page.js";
-import { rename } from "./lib/rename.js";
-import { fixture, WEB } from "./fixtures.js";
-import { SCHEMA } from "./lib/page.js";
-import { passWords, ruleFields, securityName } from "../ui/model/networks.js";
+import { fixture, STATES } from "./fixtures.js";
+import { idleWords, inSubnet, reportedSecurity, ruleFields, ruleLine, securityName, untrusted } from "../ui/model/networks.js";
 
-/** ui.css's rules, comments left out: each selector of a rule, with the rule's declarations. Only the top level's:
- * a rule in an @media block is read with the block's head as its selector, which matches nothing here.
- * @returns {{selector: string, body: string}[]} */
-function cssRules() {
-  const css = readFileSync(join(WEB, "ui", "ui.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  return [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
-    .flatMap((m) => m[1].split(",").map((s) => ({ selector: s.trim().replace(/\s+/g, " "), body: m[2] })));
-}
+/** A rule's card. @param {any} p @param {string} id */
+const card = (p, id) => p.$("rules").querySelector("[data-rule='" + id + "']");
+/** An interface's row, wherever it is. @param {any} p @param {string} bsd */
+const rowOf = (p, bsd) => p.document.querySelector("[data-interface='" + bsd + "']");
+/** SLL's switch on an interface. @param {any} p @param {string} rule @param {string} bsd */
+const sll = (p, rule, bsd) => p.page.store.controls.get("sll|" + rule + "|" + bsd);
 
-/** The classes ui.css sets in italic: each class of a rule's last compound selector. */
-const ITALIC = new Set(cssRules().filter((r) => /font-style: italic/.test(r.body))
-  .flatMap((r) => [...(r.selector.split(/[\s>+~]+/).at(-1) || "").matchAll(/\.([\w-]+)/g)].map((m) => m[1])));
-
-/** The declarations of the rule with exactly this selector. @param {string} selector */
-const declared = (selector) => cssRules().filter((r) => r.selector === selector).map((r) => r.body.trim()).join(" ");
-
-/** A table's header cells and each body row's cells, as text. @param {any} p @param {string} id */
-function table(p, id) {
-  const t = p.$(id);
-  return {
-    head: [...t.querySelectorAll("thead th")].map((th) => th.textContent),
-    rows: [...t.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent.replace(/\s+/g, " ").trim())),
-  };
-}
-
-/** A Network cell as the lines YAML would write, two spaces a level, read from its nested definition lists: each
- * entry a div of a dt (its key, with the title's class at the top and the keys' beneath) and a dd (a field's value,
- * italic, or a group's fields beneath it). Anything else in them fails. @param {any} td */
-function yaml(td) {
-  /** @type {string[]} */
-  const out = [];
-  /** @param {any} dl @param {number} depth */
-  const walk = (dl, depth) => {
-    assert.equal(dl.tagName, "DL");
-    assert.equal(dl.className, depth ? "rule-map" : "rule-net");
-    for (const div of dl.children) {
-      const [dt, dd, ...more] = div.children;
-      assert.deepEqual([dt.tagName, dt.className, dd.tagName, more.length], ["DT", depth ? "rule-key" : "rule-title", "DD", 0]);
-      const pad = "  ".repeat(depth);
-      assert.equal(div.tagName + "." + div.className, dd.className === "rule-sub" ? "DIV.rule-group" : "DIV.rule-field");
-      if (dd.className === "rule-sub") {
-        out.push(pad + dt.textContent);
-        assert.equal(dd.children.length, 1);
-        walk(dd.children[0], depth + 1);
-      } else {
-        assert.equal(dd.className, "rule-value", "a value is italic");
-        assert.equal(dd.children.length, 0);
-        out.push(pad + dt.textContent + " " + dd.textContent);
-      }
-    }
-  };
-  assert.equal(td.children.length, 1);
-  walk(td.children[0], 0);
-  return out;
-}
-
-/** The rules table: its header, and each row's Rule, Network (yaml), Passes and last cell: four, no more.
- * @param {any} p */
-function rules(p) {
-  const t = p.$("rules");
-  return {
-    head: [...t.querySelectorAll("thead th")].map((th) => th.textContent),
-    rows: [...t.querySelectorAll("tbody tr")].map((tr) => {
-      const [rule, network, passes, actions, ...more] = tr.children;
-      assert.equal(more.length, 0);
-      // The buttons: icons, no text; what a screen reader says for each (test/icon-buttons.test.js has the rest).
-      assert.equal(actions.textContent, "");
-      return { rule: rule.textContent, network: yaml(network), passes: passes.textContent,
-        actions: [...actions.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")).join(", ") };
-    }),
-  };
-}
-
-/** A rule's row. @param {any} p @param {string} id */
-const ruleRow = (p, id) => p.$("rules").querySelector("[data-rule='" + id + "']");
-
-/** The desk, with the Thunderbolt bridge of a fresh install beside its two trusted interfaces: untrusted, no address. */
-function mixed() {
-  const s = fixture("state/desk.json");
-  s.interfaces.unshift(fixture("state/first-install.json").interfaces[0]);
-  return s;
-}
-
-test("the fonts: one family, no monospace; the Rule and the Network's title bold, its keys regular, the values italic; a trusted row green", () => {
-  assert.ok(ITALIC.has("value") && ITALIC.has("fp") && ITALIC.has("rule-value"), "the classes are read: " + [...ITALIC].join(", "));
-  assert.ok(!cssRules().some((r) => /monospace/.test(r.body)), "no monospace in ui.css");
-  assert.match(declared(".rule-name"), /^font-weight: 600;$/, "bold, as the services' and devices' names, nothing else");
-  assert.match(declared(".rule-title"), /^font-weight: 600;$/, "the Network's title bold, nothing else");
-  assert.match(declared(".rule-key"), /^font-weight: 400;$/, "its keys regular");
-  assert.match(declared(".rule-value"), /^font-style: italic; font-variant-numeric: tabular-nums;$/,
-    "the values italic, their digits one width, nothing else: the subnet's too");
-  assert.match(declared("dl.rule-map"), /padding-left: 1\.25em/, "a group's fields indented");
-  assert.match(declared(".rule-field"), /padding-left: 1em; text-indent: -1em/, "a field too long for the column goes on indented");
-  assert.match(declared(".idle-seal .seal"), /fill: none; stroke: var\(--dim\)/, "the marker: the seal's outline, dim");
-  assert.match(declared("tr.iface-row.trusted > td"), /background: var\(--trusted-bg\)/, "the green trusted items have");
-});
-
-test("the interfaces: Interface, Addresses, Trusted; kind badges, the seal only in the rule's label; blank cells; green rows; tooltips", { skip: SKIP }, async () => {
-  const p = await openPage({ state: mixed() });
-  const t = table(p, "interfaces");
-  assert.deepEqual(t.head, ["Interface", "Addresses", "Trusted"]);
-  assert.deepEqual(t.rows, [
-    ["bridge (bridge0 · Thunderbolt Bridge)", "", ""],
-    ["Office Wi-Fi (en0 · Wi-Fi)", "10.20.30.15/23", "office-wifi"],
-    ["Ethernet (en8 · USB 10/100/1000 LAN)", "10.20.40.15/23", "office-ethernet"],
-  ], "the label, the address and its prefix or blank, the rule's label or blank; no verdict in view");
-  const rows = [...p.$("interfaces").querySelectorAll("tbody tr")];
-  assert.deepEqual(rows.map((r) => r.className), ["iface-row", "iface-row trusted", "iface-row trusted"], "trusted rows green");
-  assert.deepEqual(rows.map((r) => r.getAttribute("data-interface")), ["bridge0", "en0", "en8"]);
-
-  // The badge of what each one is, with what it is as its name and tooltip; the seal only in the rules' labels.
-  assert.deepEqual([...p.$("interfaces").querySelectorAll(".iface-badge svg")].length, 0, "no seal in a label, trusted or not");
-  const badges = [...p.$("interfaces").querySelectorAll(".iface-badge")];
-  assert.deepEqual(badges.map((b) => b.getAttribute("data-badge")), ["🌉", "🛜", "🔌"]);
-  assert.deepEqual(badges.map((b) => b.getAttribute("aria-label")), ["bridge", "Wi-Fi", "Ethernet"]);
-  assert.deepEqual(badges.map((b) => b.getAttribute("title")), ["Bridge", "Wi-Fi", "Ethernet"]);
-
-  // The verdict and why: the row's tooltip, and the Trusted cell's accessible name, blank or not.
-  const verdicts = [
-    "Not trusted: it's a bridge between this Mac's Thunderbolt ports",
+test("a card per rule, green: what it checks; a row per interface that passes it, with its address a link home, and SLL's switch", { skip: SKIP }, async () => {
+  const p = await openPage();
+  assert.deepEqual([...p.$("rules").children].map(head), [
+    { title: "office-wifi", line: "Wi-Fi “Office Wi-Fi”, 802.1X security, subnet 10.20.30.0/23", good: true, badge: "green" },
+    { title: "office-ethernet", line: "Ethernet with router 10.20.40.1, subnet 10.20.40.0/23", good: true, badge: "green" },
+  ]);
+  assert.deepEqual([...p.$("rules").querySelectorAll(".iface-row")].map(row), [
+    { name: "Office Wi-Fi", Type: "Wi-Fi", Interface: "en0", Address: "10.20.30.15", Security: "802.1X" },
+    { name: "USB 10/100/1000 LAN", Type: "Ethernet", Interface: "en8", Address: "10.20.40.15", Router: "10.20.40.1" },
+  ]);
+  const links = [...p.$("rules").querySelectorAll("a")];
+  assert.deepEqual(links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel")]), [
+    ["10.20.30.15", "https://10.20.30.15:8443/", "_blank", "noopener noreferrer"],
+    ["10.20.40.15", "https://10.20.40.15:8443/", "_blank", "noopener noreferrer"],
+  ]);
+  assert.deepEqual([rowOf(p, "en0"), rowOf(p, "en8")].map((r) => r.getAttribute("title")), [
     "Trusted, network office-wifi: on Office Wi-Fi (WPA2_8021X)",
-    "Trusted, network office-ethernet: on Ethernet (router 10.20.40.1, aa:bb:cc:dd:ee:ff)",
-  ];
-  assert.deepEqual(rows.map((r) => r.getAttribute("title")), verdicts);
-  assert.deepEqual(rows.map((r) => r.children[2].getAttribute("aria-label")), verdicts);
-  assert.deepEqual(rows.map((r) => r.querySelector(".iface-label").getAttribute("title")), [null, null, null],
-    "the label has no tooltip of its own, so the row's shows over it");
-
-  // Trusted: the rule's label, the seal and the id in the bold class, the same element as the rules table's Rule.
-  assert.deepEqual(rows.map((r) => [...r.children[2].children].map((e) => e.className)), [[], ["rule-label"], ["rule-label"]]);
-  assert.deepEqual(rows.slice(1).map((r) => [r.querySelector(".rule-label .rule-badge").getAttribute("title"),
-    r.querySelector(".rule-label svg.trusted-badge").getAttribute("aria-label"), r.querySelector(".rule-label .rule-name").textContent]), [
-    ["Passes now on en0", "passes now on en0", "office-wifi"], ["Passes now on en8", "passes now on en8", "office-ethernet"],
-  ]);
-  assert.equal(rows[1].children[2].innerHTML, ruleRow(p, "office-wifi").children[0].innerHTML, "the Rule column's label, to the markup");
-
-  // One font: the page's in every cell; the addresses italic, as every value is.
-  assert.equal(p.$("interfaces").querySelectorAll(".mono").length, 0);
-  assert.deepEqual(rows.map((r) => r.children[1].className), ["nowrap value", "nowrap value", "nowrap value"]);
-  assert.deepEqual(rows.map((r) => r.children[0].querySelectorAll(".value").length), [0, 0, 0], "a label isn't a value");
+    "Trusted, network office-ethernet: on Ethernet (router 10.20.40.1, aa:bb:cc:dd:ee:ff)"]);
+  const boxes = [sll(p, "office-wifi", "en0"), sll(p, "office-ethernet", "en8")];
+  assert.deepEqual(boxes.map((b) => [b.getAttribute("role"), b.getAttribute("aria-label"), b.checked]),
+    [["switch", "SLL on Office Wi-Fi, 10.20.30.15", true], ["switch", "SLL on USB 10/100/1000 LAN, 10.20.40.15", true]]);
+  assert.ok(boxes.every((b) => b.closest(".iface-row").lastElementChild.contains(b)), "at the row's far right");
+  assert.deepEqual([...p.$("rules").querySelectorAll(".sll-field .field-label")].map(text), ["On", "On"], "as in Services");
+  assert.equal(p.$("untrusted").children.length, 0, "every interface is trusted: no card for the others");
   await p.close();
 });
 
-test("an untrusted interface with an address, and one with none, away from the trusted networks", { skip: SKIP }, async () => {
-  const p = await openPage({ state: fixture("state/away.json") });
-  assert.deepEqual(table(p, "interfaces").rows, [
-    ["Home Wi-Fi (en0 · Wi-Fi)", "192.168.1.20/24", ""],
-    ["Ethernet (en8 · USB 10/100/1000 LAN)", "", ""],
-  ]);
-  const rows = [...p.$("interfaces").querySelectorAll("tbody tr")];
-  assert.ok(rows.every((r) => !r.classList.contains("trusted")), "no green row");
-  assert.deepEqual(rows.map((r) => r.getAttribute("title")), ["Not trusted: SSID \"Home Wi-Fi\" isn't trusted", "Not trusted: it has no IPv4 address"]);
-  assert.deepEqual(rows.map((r) => r.children[2].getAttribute("aria-label")), rows.map((r) => r.getAttribute("title")));
-  assert.ok(!p.text("interfaces").includes("not trusted"), "the verdict is out of view");
+test("the home page's port follows the state; no link where its listener isn't open", { skip: SKIP }, async () => {
+  const s = fixture("state/desk.json");
+  s.home.port = 9443;
+  for (const l of s.listeners) if (l.kind === "home") { l.port = 9443; if (l.interface === "en8") { l.status = "held"; l.reason = "why"; } }
+  const p = await openPage({ state: s });
+  assert.deepEqual([...p.$("rules").querySelectorAll("a")].map((a) => a.getAttribute("href")), ["https://10.20.30.15:9443/"]);
+  assert.equal(fields(rowOf(p, "en8")).Address, "10.20.40.15", "still said");
   await p.close();
 });
 
-test("a trusted interface nothing opens on: its rule, and why, in its Trusted cell", { skip: SKIP }, async () => {
+test("SLL switched off on an interface: its row alone turns, no link; the rule's card and shield stay green", { skip: SKIP }, async () => {
+  const p = await openPage({ state: fixture("state/switched-off.json") });
+  assert.deepEqual([...p.$("rules").children].map((c) => [head(c).good, head(c).badge]), [[true, "green"], [true, "green"]], "the rule still trusts it");
+  assert.deepEqual([rowOf(p, "en0"), rowOf(p, "en8")].map((r) => r.classList.contains("off")), [false, true]);
+  assert.deepEqual([...p.$("rules").querySelectorAll("a")].map((a) => a.textContent), ["10.20.30.15"]);
+  assert.equal(fields(rowOf(p, "en8")).Address, "10.20.40.15");
+  assert.deepEqual([sll(p, "office-wifi", "en0").checked, sll(p, "office-ethernet", "en8").checked], [true, false]);
+  await p.close();
+});
+
+test("the switch: one request for that interface, off and on again; its words; a refusal puts it back", { skip: SKIP }, async () => {
+  /** @type {any} */
+  let reply;
+  let s = fixture("state/desk.json");
+  const p = await openPage({ state: () => s, answer: (req) => (req.method === "POST" ? reply : undefined) });
+  const key = "sll|office-ethernet|en8";
+  reply = { status: 200, body: fixture("actions/sll-switched.json") };
+  const box = flip(p, key);
+  assert.equal(p.text("message"), "Switching SLL off on USB 10/100/1000 LAN…");
+  assert.ok(box.disabled, "disabled while it runs");
+  s = fixture("state/switched-off.json");
+  await p.quiet();
+  assert.deepEqual(p.posts(), [{ path: "/api/v1/networks/office-ethernet/sll", body: { interface: "en8", on: false } }]);
+  assert.deepEqual(p.posts()[0].body, fixture("requests/sll.json"));
+  assert.equal(p.text("message"), fixture("actions/sll-switched.json").message);
+  assert.ok(rowOf(p, "en8").classList.contains("off"));
+
+  // The Mac moved to another network meanwhile: refused, said, and the switch back as it was.
+  reply = { status: 409, body: { error: "changed", message: "en8 isn't on office-ethernet now: the Mac's connections changed, so look again" } };
+  flip(p, key);
+  await p.quiet();
+  assert.deepEqual(p.posts().at(-1), { path: "/api/v1/networks/office-ethernet/sll", body: { interface: "en8", on: true } });
+  assert.equal(p.text("message"), "en8 isn't on office-ethernet now: the Mac's connections changed, so look again.");
+  assert.equal(sll(p, "office-ethernet", "en8").checked, false);
+  await p.close();
+});
+
+test("one rule, two interfaces: a row and a switch each", { skip: SKIP }, async () => {
+  const s = fixture("state/switched-off.json");
+  s.interfaces.push({ ...s.interfaces[1], bsd: "en9", address: "10.20.40.16", switched_off: undefined });
+  s.listeners.push({ ...s.listeners.find((/** @type {any} */ l) => l.kind === "home"), interface: "en9", address: "10.20.40.16" });
+  const p = await openPage({ state: s });
+  assert.deepEqual([...card(p, "office-ethernet").querySelectorAll(".iface-row")].map((r) => [r.getAttribute("data-interface"),
+    r.classList.contains("off"), r.querySelector("input").checked, r.querySelectorAll("a").length]), [["en8", true, false, 0], ["en9", false, true, 1]]);
+  await p.close();
+});
+
+test("a rule nothing passes now: white, a grey shield, its own values since no row has them", { skip: SKIP }, async () => {
   const p = await openPage({ state: fixture("state/troubles.json") });
-  const en8 = p.$("interfaces").querySelector("[data-interface='en8']");
-  assert.ok(en8.classList.contains("trusted"));
-  const cell = en8.children[2];
-  assert.deepEqual([cell.firstChild.className, cell.firstChild.textContent], ["rule-label", "annex-ethernet"]);
-  const why = "Nothing opens here: no CA names 10.20.80.15: trust its network again, or replace the CAs";
-  assert.deepEqual([...cell.querySelectorAll(".warn.unusable")].map((e) => e.textContent), [why]);
-  assert.equal(cell.getAttribute("aria-label"), "Trusted, network annex-ethernet: on Ethernet (router 10.20.40.1). " + why);
+  assert.deepEqual([...p.$("rules").children].map((c) => ({ ...head(c), rows: c.querySelectorAll(".iface-row").length,
+    says: text(c.querySelector(".card-row.dim")) })), [
+    { title: "office-wifi", line: "Wi-Fi “Office Wi-Fi”, 802.1X security, subnet 10.20.30.0/23", good: true, badge: "green", rows: 1, says: null },
+    { title: "office-ethernet", line: "Ethernet with router 10.20.40.1, subnet 10.20.40.0/23", good: false, badge: "grey", rows: 0, says: "This Mac isn't on this network right now" },
+    { title: "lab-wifi", line: "Wi-Fi “Lab Wi-Fi”, WPA2/WPA3 Personal security, subnet 10.20.60.0/23", good: false, badge: "grey", rows: 0,
+      says: "This Mac isn't on this network right now" },
+    { title: "annex-ethernet", line: "Ethernet with router 10.20.40.1, subnet 10.20.80.0/23", good: true, badge: "green", rows: 1, says: null },
+  ]);
+  // Trusted, but nothing can open on it: why, in its row.
+  assert.equal(text(rowOf(p, "en8").querySelector(".row-note")),
+    "Nothing opens here: no CA names 10.20.80.15: trust its network again, or replace the CAs");
+  assert.equal(rowOf(p, "en8").querySelectorAll("a").length, 0);
   await p.close();
 });
 
-test("a new router behind the same address: the Ethernet row not green, its tooltip says whose hardware address", { skip: SKIP }, async () => {
+test("a new router behind the same address: untrusted, and its row says whose hardware address", { skip: SKIP }, async () => {
   const p = await openPage({ state: fixture("state/new-router.json") });
-  assert.deepEqual(table(p, "interfaces").rows, [
-    ["Office Wi-Fi (en0 · Wi-Fi)", "10.20.30.15/23", "office-wifi"],
-    ["Ethernet (en8 · USB 10/100/1000 LAN)", "10.20.40.15/23", ""],
-  ]);
-  const en8 = p.$("interfaces").querySelector("[data-interface='en8']");
-  assert.ok(!en8.classList.contains("trusted"));
-  const why = "Not trusted: the router's hardware address aa:bb:cc:dd:ee:01 isn't aa:bb:cc:dd:ee:ff";
+  const en8 = rowOf(p, "en8"), why = "Not trusted: the router's hardware address aa:bb:cc:dd:ee:01 isn't aa:bb:cc:dd:ee:ff";
+  assert.ok(p.$("untrusted-card").contains(en8));
   assert.equal(en8.getAttribute("title"), why);
-  assert.equal(en8.children[2].getAttribute("aria-label"), why, "the blank cell says why");
-  const rule = ruleRow(p, "office-ethernet");
-  assert.deepEqual(yaml(rule.children[1]), ["Ethernet (IPv4):", "  Subnet: 10.20.40.0/23", "  Router:", "    IP address: 10.20.40.1",
-    "    Hardware address: aa:bb:cc:dd:ee:ff", "  DHCP domain: office.example"], "what it pins");
-  assert.equal(rule.children[2].textContent, "none");
-  assert.ok(rule.querySelector(".rule-badge svg.idle-seal"), "no interface passes it: the dim marker");
+  assert.equal(text(en8.querySelector(".sr-only")), why, "for a screen reader too");
+  assert.equal(head(card(p, "office-ethernet")).badge, "grey");
   await p.close();
 });
 
-test("a rule from before router_mac: its DHCP server, no hardware address", { skip: SKIP }, async () => {
-  const p = await openPage({ state: fixture("state/troubles.json") });
-  assert.deepEqual(yaml(ruleRow(p, "annex-ethernet").children[1]),
-    ["Ethernet (IPv4):", "  Subnet: 10.20.80.0/23", "  Router:", "    IP address: 10.20.40.1", "  DHCP server: 10.20.40.2"]);
+test("the untrusted interfaces: one grey card, those with a network a row each, the rest a list folded in one line, which a redraw leaves as it was; no switch, no link", { skip: SKIP }, async () => {
+  const p = await openPage({ state: fixture("state/first-install.json") });
+  const u = p.$("untrusted-card");
+  assert.deepEqual(head(u), { title: "Untrusted interfaces", line: "No rule lets these through, so nothing is served on them", good: false, badge: "grey" });
+  assert.deepEqual([...u.querySelectorAll(".iface-row")].map(row), [
+    { name: "Home Wi-Fi", Type: "Wi-Fi", Interface: "en0", Address: "192.168.1.20", Security: "WPA2 Personal" }]);
+  assert.deepEqual([...u.querySelectorAll(".idle-list li")].map((li) => [text(li), li.getAttribute("title")]), [
+    ["Thunderbolt Bridge bridge0", "Not trusted: it's a bridge between this Mac's Thunderbolt ports"],
+    ["USB 10/100/1000 LAN en8", "Not trusted: it has no IPv4 address"]]);
+  assert.equal(u.querySelectorAll("input, a, button").length, 0);
+  assert.deepEqual([text(u.querySelector("summary")), u.querySelector("details").open], ["2 interfaces not connected to a network", false]);
+  u.querySelector("details").open = true;
+  p.page.render();
+  assert.equal(p.$("untrusted-card").querySelector("details").open, true, "still open once redrawn");
+  assert.equal(p.$("rules").children.length, 0);
+  assert.equal(p.$("trust-offer").hidden, false);
   await p.close();
 });
 
-test("no interface: said in the table, as it is before the daemon is ready", { skip: SKIP }, async () => {
-  const s = fixture("state/desk.json");
-  s.interfaces = [];
-  const p = await openPage({ state: s });
-  assert.deepEqual(table(p, "interfaces"), { head: [], rows: [["No interface reported."]] });
-  await p.close();
-  const starting = await openPage({ state: fixture("state/starting.json") });
-  assert.deepEqual(table(starting, "interfaces"), { head: [], rows: [["Nothing to show until it's ready."]] });
-  await starting.close();
-});
-
-test("the rules: the columns, the Rule its label, one font, the Network in fields, Passes with kind badges", { skip: SKIP }, async () => {
-  const p = await openPage({ state: mixed() });
-  assert.deepEqual(rules(p), {
-    head: ["Rule", "Network", "Passes", ""],
-    rows: [
-      { rule: "office-wifi", network: ["Wi-Fi:", "  Subnet: 10.20.30.0/23", "  SSID: Office Wi-Fi", "  Security: 802.1X"],
-        passes: "Office Wi-Fi (en0 · Wi-Fi)", actions: "Rename office-wifi, Remove office-wifi" },
-      { rule: "office-ethernet", network: ["Ethernet (IPv4):", "  Subnet: 10.20.40.0/23", "  Router:", "    IP address: 10.20.40.1",
-        "    Hardware address: aa:bb:cc:dd:ee:ff", "  DHCP domain: office.example"],
-        passes: "Ethernet (en8 · USB 10/100/1000 LAN)", actions: "Rename office-ethernet, Remove office-ethernet" },
-    ],
-  });
-  const rows = [...p.$("rules").querySelectorAll("tbody tr")];
-  assert.deepEqual(rows.map((r) => [r.children[0].className, ...[...r.children[0].children].map((e) => e.className)]),
-    [["nowrap", "rule-label"], ["nowrap", "rule-label"]], "the Rule: the rule's label");
-  assert.deepEqual(rows.map((r) => [...r.querySelector(".rule-label").children].map((e) => e.className + " " + e.textContent)),
-    [["rule-badge ", "rule-name office-wifi"], ["rule-badge ", "rule-name office-ethernet"]], "the badge, then the id, bold");
-  assert.equal(p.$("rules").querySelectorAll(".mono").length, 0, "one font");
-  // The values italic, by class: each field's value, the subnet's first; no link, no CA.
-  assert.deepEqual([...rows[0].querySelectorAll(".rule-value")].map((e) => e.tagName + " " + e.textContent),
-    ["DD 10.20.30.0/23", "DD Office Wi-Fi", "DD 802.1X"]);
-  assert.deepEqual([...rows[1].querySelectorAll(".rule-title, .rule-key")].map((e) => e.className + " " + e.textContent),
-    ["rule-title Ethernet (IPv4):", "rule-key Subnet:", "rule-key Router:", "rule-key IP address:", "rule-key Hardware address:",
-      "rule-key DHCP domain:"]);
-  assert.equal(p.$("rules").querySelectorAll("a").length, 0, "no link in the rules: the CAs are Live at's and the CAs' section's");
-  assert.ok(!p.text("rules").includes("CA"), p.text("rules"));
-  // Passes: each label with the badge of what it is, never the seal; the seal only before a Rule.
-  const badges = rows.map((r) => [...r.children[2].querySelectorAll(".iface-badge")].map((b) => [b.getAttribute("data-badge"), b.getAttribute("aria-label")]));
-  assert.deepEqual(badges, [[["🛜", "Wi-Fi"]], [["🔌", "Ethernet"]]]);
-  assert.deepEqual(rows.map((r) => r.children[2].querySelectorAll("svg").length), [0, 0], "no seal in Passes");
-  assert.deepEqual([...p.$("rules").querySelectorAll("svg.trusted-badge")].map((e) => e.closest("td") === e.closest("tr").children[0]),
-    [true, true], "the seal only in the Rule");
-  await p.close();
-});
-
-test("the Rule's badge: the seal when an interface passes it now, else a dim marker, each with its tooltip and name", { skip: SKIP }, async () => {
-  const p = await openPage({ state: fixture("state/troubles.json") });
-  /** @param {string} id */
-  const badge = (id) => {
-    const cell = ruleRow(p, id).children[0], b = cell.querySelector(".rule-label").firstChild, svg = b.firstChild;
-    assert.equal(cell.textContent, id, id + ": the badge adds no text");
-    return [b.className, b.getAttribute("title"), svg.getAttribute("class"), svg.getAttribute("role"), svg.getAttribute("aria-label")];
-  };
-  assert.deepEqual(badge("office-wifi"), ["rule-badge", "Passes now on en0", "trusted-badge", "img", "passes now on en0"]);
-  assert.deepEqual(badge("office-ethernet"), ["rule-badge idle", "No interface passes it now", "idle-seal", "img", "no interface passes it now"]);
-  assert.deepEqual(badge("lab-wifi"), ["rule-badge idle", "No interface passes it now", "idle-seal", "img", "no interface passes it now"]);
-  assert.deepEqual(badge("annex-ethernet"), ["rule-badge", "Passes now on en8", "trusted-badge", "img", "passes now on en8"],
-    "trusted, though nothing opens on it: it passes");
-  assert.equal(ruleRow(p, "lab-wifi").querySelector(".idle-seal .check"), null, "the marker has no check");
-  assert.deepEqual(["office-wifi", "office-ethernet", "lab-wifi", "annex-ethernet"].map((id) => ruleRow(p, id).children[2].textContent),
-    ["Office Wi-Fi (en0 · Wi-Fi)", "none", "none", "Ethernet (en8 · USB 10/100/1000 LAN)"]);
-  assert.equal(ruleRow(p, "lab-wifi").children[2].firstChild.className, "dim");
-  await p.close();
-
-  // Away: nothing passes, so every rule has the marker and Passes says none.
-  const away = await openPage({ state: fixture("state/away.json") });
-  assert.deepEqual(rules(away).rows.map((r) => [r.rule, r.passes]), [["office-wifi", "none"], ["office-ethernet", "none"]]);
-  assert.equal(away.$("rules").querySelectorAll("svg.trusted-badge").length, 0);
-  assert.equal(away.$("rules").querySelectorAll(".rule-badge.idle svg.idle-seal").length, 2);
-  await away.close();
-
-  // Two interfaces passing one rule: both named, in its badge and in Passes.
-  const s = fixture("state/desk.json");
-  s.interfaces[1] = { ...s.interfaces[1], network: "office-wifi" };
-  const two = await openPage({ state: s });
-  assert.deepEqual(badgeOf(two, "office-wifi"), ["Passes now on en0 and en8", "passes now on en0 and en8"]);
-  assert.equal(ruleRow(two, "office-wifi").children[2].textContent, "Office Wi-Fi (en0 · Wi-Fi), Ethernet (en8 · USB 10/100/1000 LAN)");
-  assert.equal(ruleRow(two, "office-ethernet").children[2].textContent, "none");
-  await two.close();
-});
-
-/** A rule's badge's tooltip and accessible name. @param {any} p @param {string} id */
-function badgeOf(p, id) {
-  const b = ruleRow(p, id).querySelector(".rule-badge");
-  return [b.getAttribute("title"), b.querySelector("svg").getAttribute("aria-label")];
-}
-
-test("the Network's words: a Wi-Fi's security as people read it; the subnet first; what an Ethernet rule pins; passes", () => {
-  assert.deepEqual(["8021X", "PSK|SAE", "SAE|PSK", "PSK", "SAE", "WPA2_8021X", "8021X|PSK", "WPA3_8021X|WPA2_8021X", "", undefined].map(securityName),
-    ["802.1X", "WPA2/WPA3 Personal", "WPA2/WPA3 Personal", "WPA2 Personal", "WPA3 Personal", "WPA2_8021X", "8021X or PSK",
-      "WPA3_8021X or WPA2_8021X", "", ""]);
-  const subnet = { key: "Subnet", value: "10.0.0.0/24" };
-  assert.deepEqual(ruleFields({ id: "w", kind: "wifi", subnet: "10.0.0.0/24", ssid: "Cafe", security: "PSK" }),
-    { key: "Wi-Fi", fields: [subnet, { key: "SSID", value: "Cafe" }, { key: "Security", value: "WPA2 Personal" }] });
-  assert.deepEqual(ruleFields({ id: "e", kind: "ethernet", subnet: "10.0.0.0/24", router_in: "10.0.0.1/32" }),
-    { key: "Ethernet (IPv4)", fields: [subnet, { key: "Router", fields: [{ key: "IP address", value: "10.0.0.1" }] }] },
-    "no hardware address, no domain: no lines for them");
-  assert.deepEqual(ruleFields({ id: "e", kind: "ethernet", subnet: "10.0.0.0/24", router_in: "10.0.0.0/29", server_in: "10.0.0.0/30" }),
-    { key: "Ethernet (IPv4)", fields: [subnet, { key: "Router", fields: [{ key: "IP address", value: "10.0.0.0/29" }] },
-      { key: "DHCP server", value: "10.0.0.0/30" }] }, "a block wider than a /32 as written");
-  assert.deepEqual(passWords([]), { passes: false, name: "no interface passes it now", tip: "No interface passes it now" });
-  assert.deepEqual(passWords([{ bsd: "en0" }]), { passes: true, name: "passes now on en0", tip: "Passes now on en0" });
-  assert.deepEqual(passWords([{ bsd: "en0" }, { bsd: "en7" }, { bsd: "en8" }]).name, "passes now on en0, en7 and en8");
-});
-
-test("each Network layout: Wi-Fi and Ethernet, with and without the optional lines, an older rule's DHCP server", { skip: SKIP }, async () => {
-  const s = fixture("state/desk.json");
-  s.rules = [
-    { id: "lab-wifi", kind: "wifi", subnet: "10.20.60.0/23", ssid: "Lab Wi-Fi", security: "PSK|SAE" },
-    { id: "home-wifi", kind: "wifi", subnet: "192.168.1.0/24", ssid: "Home Wi-Fi", security: "PSK" },
-    { id: "new-wifi", kind: "wifi", subnet: "192.168.2.0/24", ssid: "New Wi-Fi", security: "SAE" },
-    { id: "odd-wifi", kind: "wifi", subnet: "192.168.3.0/24", ssid: "Odd Wi-Fi", security: "WPA2_8021X|WPA3_8021X" },
-    { id: "bare-ethernet", kind: "ethernet", subnet: "10.20.90.0/24", router_in: "10.20.90.1/32" },
-    { id: "pinned-ethernet", kind: "ethernet", subnet: "10.20.91.0/24", router_in: "10.20.91.1/32", router_mac: "aa:bb:cc:dd:ee:02" },
-    { id: "domain-ethernet", kind: "ethernet", subnet: "10.20.92.0/24", router_in: "10.20.92.1/32", dhcp_domain: "lab.example" },
-    { id: "block-ethernet", kind: "ethernet", subnet: "10.20.93.0/24", router_in: "10.20.93.0/29", server_in: "10.20.93.0/30" },
-    { id: "older-ethernet", kind: "ethernet", subnet: "10.20.94.0/24", router_in: "10.20.94.1/32", server_in: "10.20.94.2/32",
-      dhcp_domain: "annex.example" },
-  ];
-  assert.deepEqual(SCHEMA.check(s, "State"), [], "rules as the state has them");
-  const p = await openPage({ state: s });
-  assert.deepEqual(Object.fromEntries(rules(p).rows.map((r) => [r.rule, r.network])), {
-    "lab-wifi": ["Wi-Fi:", "  Subnet: 10.20.60.0/23", "  SSID: Lab Wi-Fi", "  Security: WPA2/WPA3 Personal"],
-    "home-wifi": ["Wi-Fi:", "  Subnet: 192.168.1.0/24", "  SSID: Home Wi-Fi", "  Security: WPA2 Personal"],
-    "new-wifi": ["Wi-Fi:", "  Subnet: 192.168.2.0/24", "  SSID: New Wi-Fi", "  Security: WPA3 Personal"],
-    "odd-wifi": ["Wi-Fi:", "  Subnet: 192.168.3.0/24", "  SSID: Odd Wi-Fi", "  Security: WPA2_8021X or WPA3_8021X"],
-    "bare-ethernet": ["Ethernet (IPv4):", "  Subnet: 10.20.90.0/24", "  Router:", "    IP address: 10.20.90.1"],
-    "pinned-ethernet": ["Ethernet (IPv4):", "  Subnet: 10.20.91.0/24", "  Router:", "    IP address: 10.20.91.1",
-      "    Hardware address: aa:bb:cc:dd:ee:02"],
-    "domain-ethernet": ["Ethernet (IPv4):", "  Subnet: 10.20.92.0/24", "  Router:", "    IP address: 10.20.92.1", "  DHCP domain: lab.example"],
-    "block-ethernet": ["Ethernet (IPv4):", "  Subnet: 10.20.93.0/24", "  Router:", "    IP address: 10.20.93.0/29",
-      "  DHCP server: 10.20.93.0/30"],
-    "older-ethernet": ["Ethernet (IPv4):", "  Subnet: 10.20.94.0/24", "  Router:", "    IP address: 10.20.94.1", "  DHCP server: 10.20.94.2",
-      "  DHCP domain: annex.example"],
-  });
-  for (const r of s.rules) {
-    const row = ruleRow(p, r.id), network = row.children[1];
-    assert.equal(row.children.length, 4, r.id + ": Rule, Network, Passes and Remove: no Subnet column");
-    assert.equal(network.querySelector("pre"), null, r.id + ": nested lists, not spaces in a pre");
-    const first = network.querySelector("dl.rule-map > div");
-    assert.deepEqual([first.className, first.children[0].textContent, first.children[1].className, first.children[1].textContent],
-      ["rule-field", "Subnet:", "rule-value", r.subnet], r.id + ": the subnet the first key, its value italic");
-  }
-  await p.close();
-});
-
-test("no Subnet column, and no CA in the rules, whatever the CAs: the subnet is the Network's first key", { skip: SKIP }, async () => {
-  for (const name of ["desk", "replaced", "troubles", "away"]) {
-    const s = fixture("state/" + name + ".json");
-    const p = await openPage({ state: s });
-    const t = rules(p);
-    assert.deepEqual(t.head, ["Rule", "Network", "Passes", ""], name);
-    assert.deepEqual(t.rows.map((r) => r.network[1]), s.rules.map((/** @type {any} */ r) => "  Subnet: " + r.subnet), name);
-    assert.ok(!/named in|not named|CA \d/.test(p.text("rules")), name + ": " + p.text("rules"));
-    assert.equal(p.$("rules").querySelectorAll("a.cert-link").length, 0, name);
+test("every interface the state has is on the page once, in every state", { skip: SKIP }, async () => {
+  for (const name of STATES) {
+    const s = fixture("state/" + name + ".json"), p = await openPage({ state: s });
+    assert.deepEqual([...p.document.querySelectorAll("section [data-interface]")].map((e) => e.getAttribute("data-interface")).sort(),
+      s.interfaces.map((/** @type {any} */ i) => i.bsd).sort(), name);
     await p.close();
   }
 });
 
-test("every table cell on the page is centred vertically: th and td, no rule putting one back to the top", () => {
-  assert.match(declared("th"), /vertical-align: middle/);
-  assert.match(declared("td"), /vertical-align: middle/);
-  /** Whether a selector picks table cells: its last compound is a th or a td (td.actions, tr.flash > td). @param {string} sel */
-  const cells = (sel) => /^(th|td)\b/.test(sel.split(/[\s>+~]+/).at(-1) || "");
-  const aligned = cssRules().filter((r) => cells(r.selector) && /vertical-align/.test(r.body));
-  assert.deepEqual(aligned.map((r) => r.selector + ": " + (/vertical-align:\s*([^;]+)/.exec(r.body) || [])[1]), ["th: middle", "td: middle"],
-    "one rule aligns the cells, every table's, every column's");
-  // A cell of several lines, a rule's Network, is one block of definition lists: centred as one, still to the left.
-  assert.match(declared("th"), /text-align: left/);
-  assert.doesNotMatch(declared("dl.rule-net") + declared("dl.rule-map") + declared(".rule-field") + declared(".rule-group > dd"), /text-align|vertical-align/);
+test("no interface: said, as it is before the daemon is ready", { skip: SKIP }, async () => {
+  const s = fixture("state/desk.json");
+  s.interfaces = [];
+  const p = await openPage({ state: s });
+  assert.equal(p.text("untrusted"), "No interface reported.");
+  await p.close();
+  const starting = await openPage({ state: fixture("state/starting.json") });
+  assert.equal(starting.text("untrusted"), "Nothing to show until it's ready.");
+  assert.ok(starting.$("trust").disabled);
+  await starting.close();
 });
 
 test("a Wi-Fi whose name macOS hides: why, in plain words, and Ask for Location, which asks once per click", { skip: SKIP }, async () => {
   const p = await openPage({ state: fixture("state/hidden-name.json") });
-  assert.deepEqual(table(p, "interfaces").rows[0], [
-    "Wi-Fi (en0)", "10.20.30.15/23",
-    "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location. It hasn't been allowed or refused yet. "
-      + "Ask for Location",
-  ]);
-  const en0 = p.$("interfaces").querySelector("[data-interface='en0']");
-  assert.ok(!en0.classList.contains("trusted"), "no name, no rule: not green");
+  const en0 = rowOf(p, "en0");
+  assert.ok(p.$("untrusted-card").contains(en0), "no name, no rule");
+  assert.equal(row(en0).name, "Wi-Fi", "what it is, for want of its name");
   assert.equal(en0.getAttribute("title"), "Not trusted: macOS hides its network's name (SSID)");
-  const cell = en0.children[2];
-  assert.equal(cell.getAttribute("aria-label"), "Not trusted: macOS hides its network's name (SSID). macOS hides this Wi-Fi's "
-    + "name until Secure Localhost Loophole may use Location. It hasn't been allowed or refused yet.");
-  assert.deepEqual([...cell.querySelectorAll(".warn.hidden-name")].length, 1);
-  assert.equal(p.$("interfaces").querySelector("[data-interface='en8'] .hidden-name"), null, "the Ethernet has no such note");
-
-  const button = cell.querySelector(".hidden-name button");
-  assert.equal(button.textContent, "Ask for Location");
-  assert.equal(button.disabled, false);
-  const before = p.requests.length;
+  assert.equal(text(en0.querySelector(".hidden-name")), "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location. "
+    + "It hasn't been allowed or refused yet. Ask for Location");
+  assert.equal(p.document.querySelectorAll(".hidden-name").length, 1, "the Ethernet has no such note");
+  const button = en0.querySelector(".hidden-name button");
+  assert.deepEqual([button.textContent, button.disabled], ["Ask for Location", false]);
   click(p.window, button);
   await p.quiet();
-  const posts = p.requests.slice(before).filter((r) => r.method === "POST");
-  assert.deepEqual(posts.map((r) => [r.url, r.body]), [["/api/v1/location/request", "{}"]], "one request, the empty body");
+  assert.deepEqual(p.posts(), [{ path: "/api/v1/location/request", body: {} }], "one request, the empty body");
   assert.equal(p.text("message"), fixture("location/asked.json").message);
   await p.close();
 });
@@ -422,7 +194,7 @@ test("while the request runs, and while macOS hasn't said: the words, and a butt
   const s = fixture("state/hidden-name.json");
   const note = async (/** @type {any} */ location) => {
     const p = await openPage({ state: { ...s, location: { ...s.location, ...location } } });
-    const n = p.$("interfaces").querySelector("[data-interface='en0'] .hidden-name");
+    const n = rowOf(p, "en0").querySelector(".hidden-name");
     const out = [n.firstChild.textContent, !!n.querySelector("button")];
     await p.close();
     return out;
@@ -434,38 +206,48 @@ test("while the request runs, and while macOS hasn't said: the words, and a butt
     [why + " It's restricted on this Mac, by a configuration profile or parental controls.", false]);
   assert.deepEqual(await note({ status: "off" }),
     [why + " Location Services are off: turn them on in System Settings › Privacy & Security › Location Services.", false]);
+  const denied = fixture("state/location-denied.json");
+  assert.deepEqual(await note(denied.location),
+    [why + " It's turned off: turn it on in System Settings › Privacy & Security › Location Services.", false], "macOS won't ask again: nothing to click");
 });
 
-test("Location turned off, or nothing hidden: where to turn it on, no button; no note on a name ipconfig shows", { skip: SKIP }, async () => {
-  const p = await openPage({ state: fixture("state/location-denied.json") });
-  const note = p.$("interfaces").querySelector("[data-interface='en0'] .hidden-name");
-  assert.equal(note.textContent, "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location. It's turned "
-    + "off: turn it on in System Settings › Privacy & Security › Location Services.");
-  assert.equal(note.querySelector("button"), null, "macOS won't ask again: nothing to click");
-  await p.close();
-  for (const name of ["desk", "away", "first-install"]) {
-    const q = await openPage({ state: fixture("state/" + name + ".json") });
-    assert.equal(q.$("interfaces").querySelector(".hidden-name"), null, name);
-    await q.close();
-  }
+test("the model: a rule's line and fields; the security in words; which untrusted interfaces get a row", () => {
+  assert.deepEqual(["8021X", "PSK|SAE", "SAE|PSK", "PSK", "SAE", "WPA2_8021X", "8021X|PSK", "WPA3_8021X|WPA2_8021X", "", undefined].map(securityName),
+    ["802.1X", "WPA2/WPA3 Personal", "WPA2/WPA3 Personal", "WPA2 Personal", "WPA3 Personal", "WPA2_8021X", "8021X or PSK",
+      "WPA3_8021X or WPA2_8021X", "", ""]);
+  assert.deepEqual(["WPA2_8021X", "FT_8021X", "WPA2_PSK", "WPA3_SAE", "NONE", undefined].map(reportedSecurity),
+    ["802.1X", "802.1X", "WPA2 Personal", "WPA3 Personal", "NONE", ""]);
+  const subnet = { key: "Subnet", value: "10.0.0.0/24" };
+  assert.deepEqual(ruleFields({ id: "w", kind: "wifi", subnet: "10.0.0.0/24", ssid: "Cafe", security: "PSK" }),
+    { key: "Wi-Fi", fields: [subnet, { key: "SSID", value: "Cafe" }, { key: "Security", value: "WPA2 Personal" }] });
+  assert.deepEqual(ruleFields({ id: "e", kind: "ethernet", subnet: "10.0.0.0/24", router_in: "10.0.0.1/32" }),
+    { key: "Ethernet (IPv4)", fields: [subnet, { key: "Router", fields: [{ key: "IP address", value: "10.0.0.1" }] }] },
+    "no hardware address, no domain: no lines for them");
+  const block = { id: "e", kind: "ethernet", subnet: "10.0.0.0/24", router_in: "10.0.0.0/29", server_in: "10.0.0.0/30" };
+  assert.deepEqual(ruleFields(block),
+    { key: "Ethernet (IPv4)", fields: [subnet, { key: "Router", fields: [{ key: "IP address", value: "10.0.0.0/29" }] },
+      { key: "DHCP server", value: "10.0.0.0/30" }] }, "a block wider than a /32 as written");
+  assert.deepEqual([ruleLine(block), ruleLine({ ...block, router_in: undefined })],
+    ["Ethernet with a router in 10.0.0.0/29, subnet 10.0.0.0/24", "Ethernet, subnet 10.0.0.0/24"], "any router in the block passes");
+  assert.deepEqual([["10.0.1.255", "10.0.0.0/23"], ["10.0.2.0", "10.0.0.0/23"], ["10.0.0.7", "10.0.0.7/32"], ["200.1.2.3", "0.0.0.0/0"]]
+    .map(([a, c]) => inSubnet(a, c)), [true, false, true, true]);
+  assert.equal(idleWords(1), "1 interface not connected to a network");
+  const state = { interfaces: [{ bsd: "en0", address: "10.0.0.2", trusted: true }, { bsd: "en1", trusted: false },
+    { bsd: "en2", address: "169.254.3.4", trusted: false }, { bsd: "en3", address: "10.1.0.2", trusted: false }, { bsd: "en4", ssid_hidden: true, trusted: false }] };
+  assert.deepEqual([untrusted(state).connected, untrusted(state).idle].map((l) => l.map((i) => i.bsd)), [["en3", "en4"], ["en1", "en2"]],
+    "an address of its own, or a name that's hidden; a self-assigned address is no network");
 });
 
-test("a hidden Wi-Fi name beside the reworked rules: its rule passes none, dim; the Ethernet's label; Rename is one request", { skip: SKIP }, async () => {
-  const p = await openPage({ state: fixture("state/hidden-name.json") });
-  assert.deepEqual(rules(p).rows.map((r) => [r.rule, r.passes, r.actions]), [
-    ["office-wifi", "none", "Rename office-wifi, Remove office-wifi"],
-    ["office-ethernet", "Ethernet (en8 · USB 10/100/1000 LAN)", "Rename office-ethernet, Remove office-ethernet"],
-  ], "the Wi-Fi's name hidden, nothing passes its rule");
-  assert.ok(ruleRow(p, "office-wifi").querySelector(".rule-badge.idle svg.idle-seal"), "the dim marker");
-  const [en0, en8] = ["en0", "en8"].map((b) => p.$("interfaces").querySelector("[data-interface='" + b + "']").children[2]);
-  assert.deepEqual([...en0.children].map((e) => e.className), ["warn hidden-name"], "no rule's label, the note alone");
-  assert.deepEqual([...en8.children].map((e) => e.className), ["rule-label"], "the rule's label, no note");
-  assert.equal(en8.firstChild.textContent, "office-ethernet");
-
-  // Ask for Location keeps its words, as every button but Rename and Remove does; renaming sends no Location request.
-  const ask = en0.querySelector("button");
-  assert.deepEqual([ask.textContent, ask.className, ask.querySelector("svg")], ["Ask for Location", "", null]);
-  await rename(p, p.page.store.controls.get("rule-rename|office-wifi"), "floor-3-wifi");
-  assert.deepEqual(p.posts(), [{ path: "/api/v1/networks/office-wifi/rename", body: { id: "floor-3-wifi" } }]);
+test("the ? beside the heading opens how trust rules work; Close gives focus back to it", { skip: SKIP }, async () => {
+  const p = await openPage();
+  const b = p.$("rules-help");
+  assert.deepEqual([b.getAttribute("aria-label"), text(b)], ["How trust rules work", "?"]);
+  click(p.window, b);
+  assert.ok(p.$("rules-help-dialog").open);
+  assert.equal(p.document.activeElement, p.$("rules-help-close"));
+  assert.deepEqual([...p.$("rules-help-dialog").querySelectorAll("h3")].map(text), ["A Wi-Fi rule checks", "An Ethernet rule checks", "When it applies"]);
+  click(p.window, p.$("rules-help-close"));
+  assert.ok(!p.$("rules-help-dialog").open);
+  assert.equal(p.document.activeElement, b);
   await p.close();
 });

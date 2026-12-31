@@ -235,6 +235,16 @@ extension NetworkRule {
         if subnet.prefixLength < CACaps.widestPrefix {
             issues.append(.init("\(p).subnet", "\(subnet) is wider than a /\(CACaps.widestPrefix)"))
         }
+        if let off = switchedOff {
+            if off.isEmpty { issues.append(.init("\(p).switched_off", "names no interface: leave it out")) }
+            if off.count > Self.maxSwitchedOff {
+                issues.append(.init("\(p).switched_off", "names more than \(Self.maxSwitchedOff) interfaces"))
+            }
+            if let bad = off.first(where: { !Self.isInterfaceName($0) }) {
+                issues.append(.init("\(p).switched_off", "\"\(bad.prefix(20))\" isn't an interface's name such as en0"))
+            }
+            if Set(off).count != off.count { issues.append(.init("\(p).switched_off", "names an interface twice")) }
+        }
         return issues
     }
 }
