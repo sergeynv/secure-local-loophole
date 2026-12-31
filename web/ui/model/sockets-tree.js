@@ -1,7 +1,7 @@
 // @ts-check
 // The sockets pop-up's words (docs/DESIGN.md 5, 8): every listening socket once, by where it's bound, from
 // /api/v1/sockets' `groups`. The order of the groups, what each line says and its tooltips; the view draws them. And,
-// from the same lines, the app listening on a service's port, for the Services table's Process column. No DOM: the
+// from the same lines, the app listening on a service's port, for the Services table's Program column. No DOM: the
 // model tier tests this alone. Adapted from smgw's web/ui/model/sockets-tree.js: SLL's own sockets are `own`, and
 // the tree comes from its own route, not the state.
 
@@ -168,7 +168,7 @@ export function socketKeys(parent, sockets) {
   });
 }
 
-/** Where a service's app may listen on this Mac, in the order the Services table's Process column takes them: 0 on
+/** Where a service's app may listen on this Mac, in the order the Services table's Program column takes them: 0 on
  * 127.0.0.1, where SLL forwards; 1 on every address, not pinned, IPv4 or dual-stack, which 127.0.0.1 reaches too; 2 on
  * ::1, and 3 on every IPv6 address, which a browser's localhost reaches and SLL doesn't; -1 anywhere else (another
  * loopback address, an interface's, pinned to one). By the line's `binding`, as the pop-up places and draws it.
@@ -179,7 +179,7 @@ export function localRank(p) {
   return -1;
 }
 
-/** The app listening on `port` on this Mac, from a scan (/api/v1/sockets' `groups`), for the Services table's Process
+/** The app listening on `port` on this Mac, from a scan (/api/v1/sockets' `groups`), for the Services table's Program
  * column: a TCP line at that port that isn't SLL's own, the first by localRank; null for none. `forwarded`: SLL
  * reaches it at 127.0.0.1. @param {any} scan @param {number} port
  * @returns {{pid: number, process: string, address: string, forwarded: boolean} | null} */
@@ -199,7 +199,11 @@ export function listenerAt(scan, port) {
   return best && { pid: best.pid, process: best.process, address: best.address, forwarded: rank < 2 };
 }
 
-/** A Process cell's tooltip: who listens on `port`, and where; or that nothing does.
+/** A command as the Program column shows it: without a versioned build's tail, "my-dev-server-1.17.1.darwin-arm64" as
+ * "my-dev-server"; whole in the tooltip and in Edit. @param {string} process */
+export const programName = (process) => process.replace(/-\d+(\.\d+)+.*$/, "") || process;
+
+/** A Program cell's tooltip: who listens on `port`, and where; or that nothing does.
  * @param {ReturnType<typeof listenerAt>} l @param {number} port */
 export function listenerTitle(l, port) {
   if (!l) return "Nothing listens on localhost:" + port;

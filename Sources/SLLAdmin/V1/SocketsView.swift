@@ -4,7 +4,7 @@
 // SMGDaemon/PortsView.swift: SLL's own listeners come from the state's open listeners, a service listens on its own
 // port (no listen port apart from the upstream's), and the Expose dialog's facts are about one port at every trusted
 // address. No regular scan: nothing here runs unless the page asks (its sockets pop-up while it's open; its Services
-// table's Process column at load, after a service change and on Scan again).
+// table's Program column at load, after a service change and on Scan again).
 //
 //   bound to ─► `*`, not pinned                   "wildcard", by family: any IPv4, any IPv4 + IPv6 (dual-stack), IPv6
 //            ─► `*`, pinned, interface unknown    "wildcard_pinned_unknown", by family
@@ -140,7 +140,7 @@ public struct SocketsView {
     static let loopback = StateWire.Interface(
         bsd: loopbackBSD, kind: "loopback", label: "Loopback", name: "Loopback", address: "127.0.0.1",
         subnet: "127.0.0.0/8", ssid: nil, security: nil, router: nil, routerMAC: nil, network: nil, trusted: false,
-        reason: "only this Mac reaches it", unusable: nil, ssidHidden: nil)
+        reason: "only this Mac reaches it", unusable: nil, ssidHidden: nil, switchedOff: nil)
 
     enum Place: Hashable {
         case wildcard(ListeningSocket.Family)
@@ -367,7 +367,7 @@ public struct SocketsView {
     /// address); the ports another app holds on every address; what SLL holds.
     func exposure(taken: [String: [SocketsWire.Holder]], interfaces: [StateWire.Interface]) -> SocketsWire.Exposure {
         let targets = interfaces.compactMap { i -> SocketsWire.Target? in
-            guard i.trusted, i.unusable == nil, let address = i.address else { return nil }
+            guard i.trusted, i.unusable == nil, i.switchedOff != true, let address = i.address else { return nil }
             let holders = (taken[address] ?? []) + (taken["if:" + i.bsd] ?? [])
             return .init(bsd: i.bsd, address: address, interface: i, taken: holders.sorted { ($0.port, $0.by) < ($1.port, $1.by) })
         }
@@ -405,7 +405,7 @@ public struct SocketsView {
             bsd: bsd, kind: "other", label: "", name: name, address: nil, subnet: nil, ssid: nil, security: nil, router: nil,
             routerMAC: nil, network: nil, trusted: false,
             reason: "the network watcher doesn't list it, so nothing is exposed on it\(what)", unusable: nil,
-            ssidHidden: nil)
+            ssidHidden: nil, switchedOff: nil)
     }
 
     /// `en21` < `utun4` < `utun10`: by the letters, then the number.

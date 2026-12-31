@@ -3,7 +3,7 @@
 // /api/v1/sockets when it opens and every 3 s while it stays open (a tick is skipped while a scan is still out), and
 // nothing once it closes: the timer stops, the scan in flight is aborted, and an answer that arrives after all is
 // dropped. A failed scan is said inside it. The tree is redrawn only when a scan differs from the last. The Services'
-// Process column asks for scans of its own (views/processes.js). New in SLL: smgw drew the same tree on its page, from
+// Program column asks for scans of its own (views/processes.js). New in SLL: smgw drew the same tree on its page, from
 // a scan every 10 s whatever the page did.
 
 import { $ } from "../lib/dom.js";

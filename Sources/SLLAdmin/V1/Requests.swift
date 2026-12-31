@@ -103,11 +103,7 @@ enum TrustBody {
     }
 
     /// `en0`, `en16`: letters then digits, short.
-    static func isInterfaceName(_ s: String) -> Bool {
-        let letters = s.prefix { $0.isASCII && $0.isLowercase }
-        let digits = s.dropFirst(letters.count)
-        return (1...15).contains(s.utf8.count) && !letters.isEmpty && !digits.isEmpty && digits.allSatisfy { $0.isASCII && $0.isNumber }
-    }
+    static func isInterfaceName(_ s: String) -> Bool { NetworkRule.isInterfaceName(s) }
 }
 
 func parseSubnets(_ texts: [String]) throws(MalformedRequest) -> [IPv4CIDR] {
@@ -207,6 +203,20 @@ enum RenameBody {
     static func parse(_ data: Data) throws(MalformedRequest) -> String {
         let o = try BodyObject(data, allowed: ["id"])
         return try o.requiredString("id")
+    }
+}
+
+/// `POST /api/v1/networks/<id>/sll`: `{interface, on}`, both given: SLL on or off on that interface.
+struct SLLBody: Equatable {
+    var interface: String
+    var on: Bool
+
+    static func parse(_ data: Data) throws(MalformedRequest) -> SLLBody {
+        let o = try BodyObject(data, allowed: ["interface", "on"])
+        let interface = try o.requiredString("interface")
+        guard TrustBody.isInterfaceName(interface) else { throw MalformedRequest("\(interface.prefix(20)) isn't an interface's name") }
+        guard let on = try o.bool("on") else { throw MalformedRequest("on is missing") }
+        return SLLBody(interface: interface, on: on)
     }
 }
 

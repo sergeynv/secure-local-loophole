@@ -3,6 +3,7 @@
     {
       "certificate" : "ca-b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2b8d2",
       "name" : "Example MacBook Pro, SLL CA 1",
+      "not_after" : "2036-11-01T08:00:00Z",
       "number" : 1,
       "ranges" : [
         "10.20.30.0/23",
@@ -32,6 +33,7 @@
     {
       "certificate" : "ca-d4a7d4a7d4a7d4a7d4a7d4a7d4a7d4a7d4a7d4a7d4a7d4a7d4a7d4a7d4a7d4a7",
       "name" : "Example MacBook Pro, SLL CA 3",
+      "not_after" : "2036-12-21T08:00:00Z",
       "number" : 3,
       "ranges" : [
         "10.20.30.0/23",
@@ -58,6 +60,7 @@
   ],
   "device_signer" : {
     "certificate" : "signer-9e639e639e639e639e639e639e639e639e639e639e639e639e639e639e639e63",
+    "not_after" : "2036-12-21T08:00:00Z",
     "sha256" : "9e639e639e639e639e639e639e639e639e639e639e639e639e639e639e639e63"
   },
   "devices" : [

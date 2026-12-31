@@ -1,4 +1,4 @@
-// What Trust networks offers (docs/DESIGN.md 4), as a pure function: each Wi-Fi and Ethernet interface with an address
+// What Trust a network offers (docs/DESIGN.md 4), as a pure function: each Wi-Fi and Ethernet interface with an address
 // that isn't trusted yet, and the rule its network gets, read from what the interface reports, never typed. Ported
 // from smgw's web/ui/model/networks.js (`trustOffers`, `ruleSecurity`, `suggestNetworkID`), which the daemon now
 // decides itself.
@@ -51,7 +51,7 @@ public enum TrustCandidates {
         }
     }
 
-    /// Every interface Trust networks lists, by BSD name, each with its rule or why it can't have one. `location`
+    /// Every interface Trust a network lists, by BSD name, each with its rule or why it can't have one. `location`
     /// words why a hidden Wi-Fi name can't be read.
     public static func candidates(
         _ observations: [InterfaceObservation], config: Config, location: LocationAuthorization = .unknown

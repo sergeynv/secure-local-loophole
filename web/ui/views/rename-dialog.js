@@ -1,6 +1,6 @@
 // @ts-check
-// Rename (docs/DESIGN.md 8): one dialog for every Rename on the page, a service's, a trust rule's and a device's,
-// opened by its pencil button. A text field holding the name as it is, selected; what the name may be beneath it;
+// Rename (docs/DESIGN.md 8): the page's Rename dialog, a device's, opened by its pencil button (a service and a trust rule
+// are renamed in their Edit dialogs). A text field holding the name as it is, selected; what the name may be beneath it;
 // why the name typed can't be, as it's typed, checked on the page first (a rule's name is its id: lowercase letters,
 // digits and -, capitals and spaces folded as they're typed); Rename only for a new name that can be. Enter renames, Esc
 // and Cancel close. The request goes through ask(), its waiting words and any refusal in the dialog's own message line,

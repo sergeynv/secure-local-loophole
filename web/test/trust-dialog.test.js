@@ -1,5 +1,5 @@
 // @ts-check
-// Trust networks and Replace the CAs in the DOM tier (docs/DESIGN.md 4): the trust dialog over each proposal fixture
+// Trust a network and Replace the CAs in the DOM tier (docs/DESIGN.md 4): the trust dialog over each proposal fixture
 // (a new CA, reusing one, nothing to trust, refused with Replace offered); confirming sends exactly the interfaces and
 // subnets shown; unticking asks again for what's still ticked; a 409 `changed` asks again and says why. Replace the
 // CAs: the subnets to choose from, and exactly those ticked sent. New in SLL.
@@ -61,7 +61,7 @@ test("a new CA for Wi-Fi and Ethernet: both ticked, what confirming does, confir
   assert.deepEqual(p.posts()[0].body, fixture("requests/trust.json"), "the request fixture's body");
   assert.ok(!p.$("trust-dialog").open, "closed");
   assert.equal(p.text("message"), fixture("actions/trusted.json").message);
-  assert.equal(p.document.activeElement, p.$("trust"), "focus back on Trust networks");
+  assert.equal(p.document.activeElement, p.$("trust"), "focus back on Trust a network");
   await p.close();
 });
 

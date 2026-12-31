@@ -207,6 +207,7 @@ public final class AdminAPI: AdminRouter {
         (.POST, "/api/v1/networks/trust"),
         (.POST, "/api/v1/networks/{network}/remove"),
         (.POST, "/api/v1/networks/{network}/rename"),
+        (.POST, "/api/v1/networks/{network}/sll"),
         (.POST, "/api/v1/cas/replace"),
         (.POST, "/api/v1/cas/{ca}/remove"),
         (.POST, "/api/v1/services"),
@@ -440,6 +441,11 @@ public final class AdminAPI: AdminRouter {
             let id = params["network"] ?? ""
             guard Identifier.isValid(id) else { throw MalformedRequest("a network rule's id is lowercase letters, digits and -") }
             return answer(await gateway.renameRule(id: id, to: newID), ActionWire.init)
+        case "/api/v1/networks/{network}/sll":
+            let change = try SLLBody.parse(body)
+            let id = params["network"] ?? ""
+            guard Identifier.isValid(id) else { throw MalformedRequest("a network rule's id is lowercase letters, digits and -") }
+            return answer(await gateway.switchSLL(network: id, interface: change.interface, on: change.on), ActionWire.init)
         case "/api/v1/cas/replace":
             let subnets = try ReplaceBody.parse(body)
             return answer(await gateway.replaceCAs(subnets: subnets), ActionWire.init)

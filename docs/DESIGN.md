@@ -211,7 +211,7 @@ So:
 - **When it's consulted:** in the daemon, only once a name is hidden; never on a Mac whose ipconfig shows the name. The state reads only what's already known, and the page's request is refused (409) when no name is hidden.
 - **The signature:** under the hardened runtime, Core Location refuses a process whose signature doesn't name `com.apple.security.personal-information.location`, so the app is signed with that entitlement (`Support/loophole.entitlements`). It isn't a restricted entitlement: ad hoc signing carries it with no provisioning profile. Checked on this Mac: `codesign` signs and verifies the bundle, `codesign -d --entitlements` shows it, and the signed binary launches.
 - **What it takes from CoreWLAN:** an SSID of 1 to 32 bytes of UTF-8 with no control, format or invisible character (it would break a log line, or read like another network on the page), never `<redacted>`; anything else stays hidden.
-- **The page:** Networks says, on a hidden Wi-Fi's row, "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location", with Ask for Location while unknown or unanswered, that macOS is asking while the request runs, or where to turn it on (System Settings › Privacy & Security › Location Services) once denied or off. The state's JSON has `location` {`needed`, `status`, `asked`, `asking`} and the interface's `ssid_hidden`.
+- **The page:** the Network section says, on a hidden Wi-Fi's row, "macOS hides this Wi-Fi's name until Secure Localhost Loophole may use Location", with Ask for Location while unknown or unanswered, that macOS is asking while the request runs, or where to turn it on (System Settings › Privacy & Security › Location Services) once denied or off. The state's JSON has `location` {`needed`, `status`, `asked`, `asking`} and the interface's `ssid_hidden`.
 - **Uninstalling can't revoke a grant:** it stays in System Settings, which is the only place to turn it off.
 - **Open** (step 11): C7, whether the daemon's reads keep working for minutes, across Wi-Fi off and on; and whether an app that checked in but never runs AppKit's event loop is ever treated as not responding, at logout above all.
 
@@ -232,7 +232,7 @@ The hardware address has its limits:
 **Trusting is one step for everything the Mac is on now:**
 
 ```text
- Trust networks ─► the dialog lists each Wi-Fi and Ethernet interface with an address, not trusted yet:
+ Trust a network ─► the dialog lists each Wi-Fi and Ethernet interface with an address, not trusted yet:
                      [x] Wi-Fi "Office Wi-Fi" (en0), WPA2/WPA3 Enterprise, 10.20.30.0/23
                      [x] Ethernet (en8), router 10.20.40.1 (aa:bb:cc:dd:ee:ff), domain office.example, 10.20.40.0/23
                    and what confirming does:
@@ -256,8 +256,9 @@ The hardware address has its limits:
 - **Replace the CAs:** an explicit action. It makes one CA covering a chosen set of subnets (the ranges of some CAs, and the subnets of current rules), retires the CAs it covers, and says plainly that every device must install the new profile before those addresses work again.
 - **Remove a CA:** only when no rule uses it. It deletes its key and files, and says to remove its profile from each device.
 - **Removing a rule** keeps its CA, so trusting the network again needs nothing on the devices.
-- **Naming a rule when trusting** (decided 2026-12-29): Trust networks shows each connection's rule with a field for its name, the id the proposal suggests (made from the SSID or the interface) until another is typed. The page calls a rule's id its name. Confirming sends every name shown, `ids` by interface; each must be an id (else 422 `bad-id`), no rule's yet (else 409 `exists`), and not two the same (else 422 `duplicate-id`); a suggested id that a chosen one takes gives way to the next free one. The page checks the same as each name is typed and says why beneath it, so Confirm waits for names that can be.
-- **Renaming a rule** changes its id and nothing else. A rule is known only by its id (lowercase letters, digits and `-`, at most 32, made from the SSID or the interface when trusting, or as typed there): the page's rule labels, the interfaces' Trusted, the log and `loophole status` all name it. The new id must be an id and no other rule's (else 422 or 409). config.json keeps it in one place, `rules[].id`, and everything else that names a rule (a CA's rules, the plan's places, the state's interfaces) is worked out from it, so a rename opens and closes no listener, scans nothing again, and leaves every CA, certificate, setup and device as it was. The log has one line, "rule <old> renamed <new>".
+- **Naming a rule when trusting** (decided 2026-12-29): Trust a network shows each connection's rule with a field for its name, the id the proposal suggests (made from the SSID or the interface) until another is typed. The page calls a rule's id its name. Confirming sends every name shown, `ids` by interface; each must be an id (else 422 `bad-id`), no rule's yet (else 409 `exists`), and not two the same (else 422 `duplicate-id`); a suggested id that a chosen one takes gives way to the next free one. The page checks the same as each name is typed and says why beneath it, so Confirm waits for names that can be.
+- **Renaming a rule** changes its id and nothing else. A rule is known only by its id (lowercase letters, digits and `-`, at most 32, made from the SSID or the interface when trusting, or as typed there): the page's cards, the log and `loophole status` all name it. The new id must be an id and no other rule's (else 422 or 409). config.json keeps it in one place, `rules[].id`, and everything else that names a rule (a CA's rules, the plan's places, the state's interfaces) is worked out from it, so a rename opens and closes no listener, scans nothing again, and leaves every CA, certificate, setup and device as it was. The log has one line, "rule <old> renamed <new>".
+- **Switching SLL off on an interface** isn't about trust: the rule keeps trusting it ([5](#5-exposure)). A rule removed takes its switches with it, so the network trusted again starts with SLL on.
 
 **Problems with this model, and what the design does about them:**
 
@@ -287,12 +288,13 @@ Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `L
 **A top-level navigation reaches the service as a bookmark's** (decided after the review): a GET or HEAD with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document` that the gate admits goes upstream with `Sec-Fetch-Site: none`, whatever the browser sent. A link from the home page on 8443 to a service's port is `same-site` to the browser (one address, another port), and a local tool that takes only `none` or `same-origin` would refuse it, while a bookmark works. The service then can't tell a link from a bookmark: which sites may navigate here is SLL's gate's decision ([10](#10-request-checks)), and cross-site top-level navigations are what the threat model already lets through ([1](#1-threat-model)). Every other request's Fetch Metadata goes up as it came, a frame's navigation, a POST and a fetch included.
 
 ```text
- bindings = { (service, interface address) : service on, interface trusted } ∪ home ∪ setup (while open)
+ bindings = { (service, interface address) : service on, interface trusted, SLL on there } ∪ home ∪ setup (while open)
  SCDynamicStore event ─(200 ms)─► classify ─► trusted set changed? ─► close what's gone (and its connections), open what's new
                          also every 60 s, as a safety net
 ```
 
 - **Ports close** at once when an interface leaves the trusted network, connections included. They reopen when it returns.
+- **SLL on or off per interface** (decided 2026-12-30): each interface a rule trusts has a switch, on by default. Off, it gives the plan no place: its listeners close with their connections, the home page's too, and an open setup there ends as on a network that's gone. The trust, the CAs and the certificates stay as they are, so switching it on again needs nothing. It's kept in the rule, `rules[].switched_off`, the interfaces' BSD names, sorted, left out when there's none (so an older config.json loads as it is; a version from before it refuses a file that has it, as it does any field it doesn't know). So it holds after the Mac leaves the network and comes back, and after a restart, until it's switched on again; another interface the same rule trusts has its own. Off on every trusted interface, each service that's on waits: "SLL is switched off on every trusted interface".
 - **Pinned:** `IP_BOUND_IF` on every listener, read back after the bind. A connection that arrives at another of the Mac's addresses is closed. Never on loopback.
 - **The open-port check** (kept from smgw): before opening a listener, the daemon scans the listening sockets once, on a thread of its own with a 10 s deadline, takes out the bindings that conflict and says why, then applies the rest. A conflict is another process's TCP listener on that port that takes IPv4 (`tcp4` or dual-stack), bound to `*` or to that address (`::ffff:a.b.c.d` included); UDP and IPv6-only sockets don't count. Its own sockets are recognised by pid. If the scan fails, it retries every 30 s, and only until those openings are done. There's no regular scan. A scan's finding for a binding holds while the binding stays wanted; a binding that comes back (the network returns) and any change to `config.json` are scanned again.
 - **Switching on a service** needs only the ports listening on `127.0.0.1`: the add form scans once when it opens.
@@ -302,7 +304,7 @@ Fixed for every service: `Host` and `Origin` rewritten to `localhost:<port>`, `L
 ```text
  Mac: localhost:9171       daemon                         Secure Localhost Loophole.app       iPad
  ──────────────────        ──────                         ─────────────────────────────       ────
- Devices › Add a device ─► spawn the app ───────────────► Touch ID: "enroll a new device"
+ Enroll a device ─► spawn the app ──────────────────────► Touch ID: "enroll a new device"
                                                           code = 16 random bytes
                            ◄──────── SHA-256 of the code ─ QR window: http://A:9171/setup/#c=<code>
                            open A:9171 (http + https)     (the covering CA's fingerprint, the steps)
@@ -389,12 +391,13 @@ The daemon spawns its own executable only from the root-owned install (`TrustedP
 |---|---|
 | `GET /` | The page, with its CSRF token |
 | `GET /ui/<file>` | The page's scripts and stylesheet, from the installed `web/ui/`, read when the daemon starts |
-| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not, and each one's last connect to its app (`backend`, below); devices; the setup's progress (never the code); banners. A pure function of the daemon's state, never of the clock (the page works out expiry from the dates). `ETag` `"<run>-<generation>"`: the generation moves only when something changed, and the run's token keeps a restarted daemon's count from matching an old tag. A device's last-seen time alone isn't a change (the tag would move at every poll while a device is in use): the state keeps the last one until something else changes. Nor is a service's newer connect with the same outcome, unless the page has had a socket scan since the time the state gives. The page polls it every 3 s |
-| `GET /api/v1/sockets` | Scans the listening sockets now: the tree grouped by interface and address, with **Expose** on `127.0.0.1` TCP sockets. The page asks once when it loads, again after a service changes and when Scan again is clicked, for the Services table's Process column; the pop-up asks every 3 s while it's open. Never on the state's poll |
-| `GET /api/v1/networks/proposal` | What Trust networks would do now ([4](#4-trusted-networks-and-cas)) |
+| `GET /api/v1/state` | Interfaces and their trust; rules; CAs (ranges, fingerprint, server certificate, in use); services and where each listens or why not, and each one's last connect to its app (`backend`, below); devices; the setup's progress (never the code); banners. A pure function of the daemon's state, never of the clock (the page works out expiry from the dates). `ETag` `"<run>-<generation>"`: the generation moves only when something changed, and the run's token keeps a restarted daemon's count from matching an old tag. A device's last-seen time is a change once a minute at most (the tag would move at every poll while a device is in use), so the page can say which devices connected within the last hour, and how many minutes ago. Nor is a service's newer connect with the same outcome, unless the page has had a socket scan since the time the state gives. The page polls it every 3 s |
+| `GET /api/v1/sockets` | Scans the listening sockets now: the tree grouped by interface and address, with **Expose** on `127.0.0.1` TCP sockets. The page asks once when it loads, again after a service changes and when Scan again is clicked, for the Services table's Program column; the pop-up asks every 3 s while it's open. Never on the state's poll |
+| `GET /api/v1/networks/proposal` | What Trust a network would do now ([4](#4-trusted-networks-and-cas)) |
 | `POST /api/v1/networks/trust` | `{interfaces, subnets, ids}`: confirm, with the subnets shown and each new rule's id by interface ([4](#4-trusted-networks-and-cas)); 409 `changed` or `exists`, 422 `bad-id` or `duplicate-id` |
 | `POST /api/v1/networks/<id>/remove` | Remove a rule; its CA stays |
 | `POST /api/v1/networks/<id>/rename` | `{id}`: the rule's new id ([4](#4-trusted-networks-and-cas)); 422 `bad-id` or `same-id`, 409 `exists` |
+| `POST /api/v1/networks/<id>/sll` | `{interface, on}`: SLL on or off on one interface the rule trusts now ([5](#5-exposure)); 409 `changed` when that interface isn't on that rule any more; nothing written when it's so already |
 | `POST /api/v1/cas/replace`, `POST /api/v1/cas/<n>/remove` | The explicit CA actions |
 | `POST /api/v1/services`, `/services/<id>`, `/services/<id>/remove` | Add (`{name, port, id?, enabled?, websocket?}`: on by default, as Expose does; the id made from the name when it isn't given), change, remove |
 | `POST /api/v1/setup`, `/setup/cancel` | Start an enrollment (`{address?}`; the device's name is typed on the device): the Touch ID is the app's. Answers `{started, expires, address}`, never the code; 409 `setup-open` while a setup is open, `busy` while one starts. Approving a redemption is the setup window's alone |
@@ -403,18 +406,40 @@ The daemon spawns its own executable only from the root-owned install (`TrustedP
 | `GET /api/v1/log?n=200` | The log's tail, which holds no secrets |
 | `POST /api/v1/location/request` | Launches `loophole location-request` through LaunchServices, which asks macOS for Location (its prompt, on the Mac's screen), while a Wi-Fi name is hidden and Location is unknown or unanswered; one at a time; 409 when none is hidden, or when only System Settings can change the answer ([4](#4-trusted-networks-and-cas)) |
 
-**Rename is a dialog of the page's own** (decided 2026-12-29), for a service, a trust rule and a device alike, opened by the row's pencil: never `window.prompt`. Its field holds the name as it is, selected; beneath it, what a name may be and, as it's typed, why the one typed can't be (a rule's name is its id: capitals and spaces become lowercase and `-` as they're typed); Rename waits for a new name that can be. The request's waiting words and any refusal show in the dialog, which stays open, where they're seen; once it goes through, the dialog closes and the page's message line says so. With the prompt, a refusal went to that message line at the top of the page, out of sight of a rule's row, so a rename that was refused looked like one that did nothing. The form's submit is cancelled by the page, so the CSP's `form-action 'none'` never blocks it. Rename and Remove are square icon buttons, a pencil and a bin, in every table that has them: the services', the trust rules' and the devices'. The Networks section's two tables have titles of their own, Interfaces and Trust rules, as Live at has.
+**Rename, for a device, is a dialog of the page's own** (decided 2026-12-29), opened by its pencil: never `window.prompt`. Its field holds the name as it is, selected; beneath it, what a name may be and, as it's typed, why the one typed can't be; Rename waits for a new name that can be. The request's waiting words and any refusal show in the dialog, which stays open, where they're seen; once it goes through, the dialog closes and the page's message line says so. A service and a rule are renamed under **Edit**, the same way: checked as it's typed, a refusal in the dialog; a rule's capitals and spaces become lowercase and `-` as they're typed, since its name is its id. The page cancels each form's own submit, so the CSP's `form-action 'none'` never blocks it.
 
-**The page asks for a socket scan only when it needs one**, since the daemon runs no regular scan ([5](#5-exposure)). The Services table's Process column shows the app listening on each service's port on this Mac, as `pid:<pid> • <command>`, or `-` when nothing listens (the tooltip says so, and when it was read): another process's TCP socket listening at that port on `127.0.0.1`, else on every address, else on `::1`. For it, the page asks for a scan once when it loads, again after any service change that went through (added, removed, switched on or off, renamed), and when the user clicks **Scan again** in the column's head, whose tooltip says when it was read. It never asks on the state's 3 s poll. The sockets pop-up asks every 3 s while it's open, and not once it's closed.
+**The page, top to bottom** (redesigned 2026-12-30 and 31):
 
-**A service's state on the page** is a coloured dot and a word or two, the dot decorative:
-
-| Badge | When |
+| Part | Shows |
 |---|---|
-| `● live`, green, bold | The daemon has it live, and nothing says its app is missing. The home page, which the daemon serves itself, whenever it's live |
-| `● no backend`, amber, bold | The daemon has it live (on, and SLL listening for it), but nothing SLL can reach answers on `127.0.0.1:<port>`: nobody listening, or an app on `::1` alone. The tooltip says why and from what source |
-| `● waiting: <why>`, grey | As the daemon says |
-| `● off`, grey | Switched off, whatever is or isn't listening |
+| Status bar | Three equal columns, each counted, with a chip for each thing: the trusted networks (every rule; an interface on one by its address and its network's name, a rule the Mac isn't on by its name alone), the enrolled devices, the services (all but the home page). On no trusted network, the first says that instead, with **Trust a network** |
+| 1 Services | A row each: a switch, the name, `localhost → SLL` ports, the state, the program, **Edit** (its name, WebSockets, the whole command and pid, Remove). The home page last |
+| 2 Network | A card for each trust rule, green while an interface passes it, with what it checks in a line and **Edit** (its name, everything it pins, Remove); in it, a row for each interface that passes, headed by its network's own name (a Wi-Fi's SSID, an Ethernet's adapter): its type, its address, a link to the home page there while that's open, and its On switch ([5](#5-exposure)), which turns its row alone white. Then the untrusted interfaces in one grey card, each one's reason its tooltip, those with no network folded in one line. The round **?** beside the heading opens how trust rules work |
+| 3 Enrolled devices | One card, headed by the device-signing key and until when it's valid; a row for each device, with Rename, when it was last seen ("14 minutes ago" within the hour) and Remove. An open setup's progress above it |
+| 4 Certificates | A card for each CA: its subnets, each with a chip for the interface on it now, or "Not in use"; until when. In it, a row for each server certificate it signed, with the addresses it names, the same way |
+| 5 Log | Its last 200 lines, fetched when it's opened |
+
+**A chip's colour means the same everywhere**, and its tooltip says it in words:
+
+| Colour | A network | A device | A service |
+|---|---|---|---|
+| Green, it works | A listener is open there | Connected within the last hour | Live |
+| Amber, a problem | On, but nothing is open there | | Its app isn't there, or a port of it couldn't open |
+| Grey, switched off | Switched off | | Switched off |
+| White, not in use now | Trusted, but the Mac isn't on it | Not connected within the last hour | On, waiting for a trusted network |
+
+Every certificate is a link by its short fingerprint, always the first two groups and the last two (`F638 CCC8 … ED8A C73F`). It opens a pop-up with the whole fingerprint to compare and copy, its state, its dates, what signed it (a link too) and what it's for; the certificate taken apart is under All details.
+
+**The page asks for a socket scan only when it needs one**, since the daemon runs no regular scan ([5](#5-exposure)). The Services table's Program column shows the app listening on each service's port on this Mac by its command, without a versioned build's tail (`my-dev-server-1.17.1.darwin-arm64` as `my-dev-server`; whole, with its pid and where it listens, in the tooltip and in Edit), or "Nothing on port 4290" (the tooltip says when that was read): another process's TCP socket listening at that port on `127.0.0.1`, else on every address, else on `::1`. For it, the page asks for a scan once when it loads, again after any service change that went through (added, removed, switched on or off, renamed), and when the user clicks **Scan again** in the column's head, whose tooltip says when it was read. It never asks on the state's 3 s poll. The sockets pop-up asks every 3 s while it's open, and not once it's closed.
+
+**A service's state on the page** is a pill, a few words with a dot or a warning triangle, both decorative:
+
+| State | When |
+|---|---|
+| `Live`, green | The daemon has it live, and nothing says its app is missing. The home page, which the daemon serves itself, whenever it's live |
+| `App not running`, `App not reachable`, `App not answering`, amber | The daemon has it live (on, and SLL listening for it), but nothing SLL can reach answers on `127.0.0.1:<port>`: the scan found nobody; it found an app on `::1` alone; a device's request couldn't connect. The tooltip says why and from what source |
+| `Waiting for a trusted network` (switched off on every one, too), else `Waiting: <why>`, white | As the daemon says, whose own words are the tooltip |
+| `Off`, plain | Switched off, whatever is or isn't listening |
 
 Two sources say whether anybody answers on a live service's port, and the newer decides: the page's last scan (no listener on `127.0.0.1` or every address), and the daemon's record of the service's last connect to its app, a device's request's (`backend: {connect: "ok" | "failed", at}`, absent before the first since the daemon started). Neither saying nobody is there: live. A backend that dies after a scan shows on the next poll after a device's request fails to connect; one that comes back shows live after its next successful connect or scan. The record is the TCP connect only (refused, another error or the 5 s timeout is `failed`; an HTTP status is never looked at), kept in memory, never written, and made only by devices' requests: the daemon adds no timer, no poll and no probe, and never connects to an app just to check it.
 

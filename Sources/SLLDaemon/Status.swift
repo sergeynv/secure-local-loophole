@@ -57,6 +57,7 @@ public struct StatusCommand: Sendable {
             let trusted = i["trusted"] as? Bool ?? false
             var line = InterfaceLabel.trustLine(facts, trusted: trusted, reason: i["reason"] as? String ?? "")
             if let why = i["unusable"] as? String { line += "; nothing opens there: \(why)" }
+            if i["switched_off"] as? Bool == true { line += "; SLL is switched off there" }
             out.append("  network: \(line)")
         }
         if let home = s["home"] as? [String: Any], let port = home["port"] as? Int {

@@ -1,8 +1,8 @@
 <!doctype html>
 <!-- The admin page on localhost:9171 (docs/DESIGN.md 8): its markup, served by the daemon with its CSRF token filled
      in; one stylesheet and one module, no inline script or style (the CSP allows neither). Adapted from smgw's
-     web/ui/index.html: services on or off, the home page and where SLL is live, networks (the interfaces and the trust
-     rules), server certificates and CAs, devices; the sockets in a pop-up; one Rename dialog for all. -->
+     web/ui/index.html: the trusted networks, devices and services at a glance; services, the network, enrolled devices, certificates and the
+     log, numbered; each service's and rule's Edit, the certificates and the sockets in pop-ups. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -16,75 +16,139 @@
 <body>
 <main id="page">
 <header>
-  <h1>Secure Localhost Loophole <span id="host" class="dim"></span></h1>
-  <p class="dim">Your Mac's localhost pages, for your own iPad and iPhone only. <span id="version"></span></p>
+  <h1>Secure Localhost Loophole</h1>
+  <p id="host" class="dim"></p>
 </header>
 <noscript><p class="banner refused">This page needs JavaScript.</p></noscript>
 <div id="offline" class="banner refused" role="alert" hidden></div>
 <div id="banners"></div>
+<div id="status" class="status" role="region" aria-label="At a glance" hidden></div>
 <div id="message" class="message" role="status" aria-live="polite" hidden></div>
 
-<section aria-labelledby="services-title">
-  <h2 id="services-title">Services</h2>
-  <p class="dim">A service that's on answers at every address this Mac has on a trusted network, on its own port, for
-    enrolled devices only, and is forwarded to the same port on 127.0.0.1.</p>
-  <p id="services-hint" class="warn" hidden>No network is trusted yet, so nothing answers on the network. Trust a network
-    first, under Networks.</p>
+<section class="section" aria-labelledby="services-title">
+  <div class="section-head">
+    <span class="num" aria-hidden="true">1</span>
+    <h2 id="services-title">Services</h2>
+    <button id="add-service" type="button">Add a service</button>
+  </div>
   <div class="scroll"><table id="services" class="services"></table></div>
-  <p><button id="add-service" type="button" class="primary">Add a service</button></p>
-  <h3 id="live-at-title" class="table-title">Live at</h3>
-  <div class="scroll"><table id="live-at" class="live-at" aria-labelledby="live-at-title"></table></div>
+  <p class="dim">Every service that's on is served at every trusted address where SLL is on.</p>
 </section>
 
-<section aria-labelledby="networks-title">
-  <h2 id="networks-title">Networks</h2>
-  <p class="dim">Ports open only on trusted networks, and close when the Mac leaves one.</p>
-  <h3 id="interfaces-title" class="table-title">Interfaces</h3>
-  <div class="scroll"><table id="interfaces" class="ifaces" aria-labelledby="interfaces-title"></table></div>
-  <h3 id="rules-title" class="table-title">Trust rules</h3>
+<section class="section" aria-labelledby="network-title">
+  <div class="section-head">
+    <span class="num" aria-hidden="true">2</span>
+    <div class="section-words"><div class="title-help"><h2 id="network-title">Network</h2>
+      <button id="rules-help" type="button" class="help" aria-label="How trust rules work" title="How trust rules work"><span aria-hidden="true">?</span></button></div>
+      <p class="dim">Each trust rule, and the interfaces it lets through</p></div>
+    <button id="trust" type="button">Trust a network</button>
+  </div>
   <div id="trust-offer" class="offer" hidden>
     <p><strong>Trust a network to start.</strong> Connect everything you'll use here, Wi-Fi and Ethernet both, then
-      trust them in one step: one CA names them all, and each device installs its profile once.</p>
+      trust them in one step: one certificate authority covers them all, and each device installs its profile once.</p>
   </div>
-  <div class="scroll"><table id="rules" class="rules" aria-labelledby="rules-title"></table></div>
-  <p><button id="trust" type="button" class="primary">Trust networks</button></p>
+  <div id="rules" class="cards"></div>
+  <div id="untrusted" class="cards"></div>
 </section>
 
-<section aria-labelledby="cas-title">
-  <h2 id="cas-title">Server certificates and CAs</h2>
-  <p class="dim">Each device trusts these CAs. Each CA vouches for this Mac at the addresses in its ranges, and for no
-    host name, through the server certificate beneath it, which names this Mac's addresses there and is what the
-    listeners present. Nothing replaces or removes a CA unless you do it here.</p>
-  <div id="cas"></div>
-  <p><button id="replace" type="button">Replace the CAs…</button></p>
-</section>
-
-<section aria-labelledby="devices-title">
-  <h2 id="devices-title">Devices</h2>
-  <p class="dim">Only these devices get in. Removing one refuses it at once, with no Touch ID.</p>
-  <div class="scroll"><table id="devices"></table></div>
-  <p><button id="setup" type="button" class="primary">Add a device</button></p>
-  <p class="dim">Secure Localhost Loophole asks for Touch ID on this Mac, then shows the QR code in its own window. This
-    page never shows the code.</p>
+<section class="section" aria-labelledby="devices-title">
+  <div class="section-head">
+    <span class="num" aria-hidden="true">3</span>
+    <div class="section-words"><h2 id="devices-title">Enrolled devices</h2>
+      <p class="dim">The devices this Mac lets in, and the key that signed their certificates</p></div>
+    <button id="setup" type="button">Enroll a device</button>
+  </div>
   <div id="setup-progress"></div>
-  <p id="signer" class="dim"></p>
+  <div id="devices" class="cards"></div>
 </section>
 
-<section>
+<section class="section" aria-labelledby="cas-title">
+  <div class="section-head">
+    <span class="num" aria-hidden="true">4</span>
+    <div class="section-words"><h2 id="cas-title">Certificates</h2>
+      <p class="dim">Each certificate authority, and the server certificates it signed</p></div>
+    <button id="replace" type="button">Replace the CA</button>
+  </div>
+  <div id="cas" class="cards"></div>
+</section>
+
+<section class="section log-section">
   <details id="log-fold">
-    <summary>Log</summary>
+    <summary><span class="num" aria-hidden="true">5</span> <h2>Log</h2> <span id="log-word" class="button">Show</span></summary>
     <pre id="log"></pre>
   </details>
 </section>
+<p id="version" class="dim"></p>
 </main>
 
-<dialog id="cert-dialog" class="dialog" aria-labelledby="cert-title">
+<dialog id="cert-dialog" class="dialog narrow" aria-labelledby="cert-title">
   <div class="frame">
     <div class="head">
-      <div class="heading"><h2 id="cert-title">Certificate</h2><p id="cert-badges" class="cert-badges"></p></div>
+      <div class="heading"><h2 id="cert-title">Certificate</h2><p id="cert-sub" class="dim sub"></p></div>
       <button id="cert-close" type="button" class="close" data-close>Close</button>
     </div>
     <div id="cert-body" class="body"></div>
+  </div>
+</dialog>
+
+<dialog id="service-dialog" class="dialog narrow" aria-labelledby="service-title">
+  <div class="frame">
+    <div class="head">
+      <div class="heading"><h2 id="service-title">Edit</h2></div>
+      <button id="service-close" type="button" class="close" data-close>Close</button>
+    </div>
+    <div class="body">
+      <p id="service-message" class="dialog-message" role="status" hidden></p>
+      <div id="service-body"></div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="rule-dialog" class="dialog narrow" aria-labelledby="rule-title">
+  <div class="frame">
+    <div class="head">
+      <div class="heading"><h2 id="rule-title">Edit</h2></div>
+      <button id="rule-close" type="button" class="close" data-close>Close</button>
+    </div>
+    <div class="body">
+      <p id="rule-message" class="dialog-message" role="status" hidden></p>
+      <div id="rule-body"></div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="rules-help-dialog" class="dialog" aria-labelledby="rules-help-title">
+  <div class="frame">
+    <div class="head">
+      <div class="heading"><h2 id="rules-help-title">How trust rules work</h2>
+        <p class="dim sub">A rule describes one network. SLL fills it in from the network itself when you choose Trust a
+          network.</p></div>
+      <button id="rules-help-close" type="button" class="close" data-close>Close</button>
+    </div>
+    <div class="body">
+      <div class="help-kinds">
+        <div class="card good help-kind"><h3>A Wi-Fi rule checks</h3>
+          <dl><dt>Wi-Fi name</dt><dd>The exact name of the network</dd>
+            <dt>Security</dt><dd>The same kind, such as WPA2 or WPA3 Personal, or 802.1X</dd>
+            <dt>Subnet</dt><dd>The range of addresses the network uses</dd></dl></div>
+        <div class="card good help-kind"><h3>An Ethernet rule checks</h3>
+          <dl><dt>Router</dt><dd>Its IP address and its hardware address</dd>
+            <dt>Subnet</dt><dd>The range of addresses the network uses</dd>
+            <dt>DHCP domain</dt><dd>Only if the network gave one when you trusted it</dd></dl></div>
+      </div>
+      <h3>When it applies</h3>
+      <p class="dim">SLL compares each interface with your rules, and again whenever the network changes.</p>
+      <dl class="kv help-applies">
+        <dt>Everything matches</dt><dd>The interface is trusted, and SLL serves there unless you switched it off.</dd>
+        <dt>Anything differs</dt><dd>The interface is untrusted, and nothing is served on it. The same goes for anything SLL
+          can't read yet.</dd>
+        <dt>New router</dt><dd>An Ethernet rule stops matching. Remove the rule and trust the network again. Your devices need
+          nothing new.</dd>
+        <dt>Never trusted</dt><dd>Open or WEP Wi-Fi, iPhone and iPad links, Thunderbolt Bridge, and VPNs.</dd>
+      </dl>
+      <p class="help-note">A rule tells networks apart. It doesn't decide who gets in: on a trusted network, only your
+        enrolled devices can open your services.</p>
+    </div>
   </div>
 </dialog>
 
@@ -121,7 +185,7 @@
 <dialog id="trust-dialog" class="dialog" aria-labelledby="trust-title">
   <div class="frame">
     <div class="head">
-      <div class="heading"><h2 id="trust-title">Trust networks</h2></div>
+      <div class="heading"><h2 id="trust-title">Trust a network</h2></div>
       <button id="trust-close" type="button" class="close" data-close>Close</button>
     </div>
     <div class="body">

@@ -12,7 +12,7 @@ export const CLOSED = {
   enrolled: "the device is enrolled",
   cancelled: "it was cancelled",
   window_closed: "its window on the Mac was closed",
-  network_untrusted: "the QR code's network is no longer trusted",
+  network_untrusted: "the QR code's network is no longer trusted, or SLL is off there",
   expired: "10 minutes passed with no device",
   profile_not_fetched: "the device didn't download its certificate within 10 minutes",
   no_sign_in: "the device's certificate made no request in time",

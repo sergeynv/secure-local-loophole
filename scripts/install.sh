@@ -761,7 +761,7 @@ step_done() {
     say "  ${LOCATION_SUMMARY:-not asked}."
     say "Next:"
     say "  1. Open http://localhost:$ADMIN_PORT/ on this Mac."
-    say "  2. Trust networks: connect everything you'll use there first (Wi-Fi and Ethernet, say). Nothing opens"
+    say "  2. Trust a network: connect everything you'll use there first (Wi-Fi and Ethernet, say). Nothing opens"
     say "     until a network is trusted."
     say "  3. Add a device: Touch ID, then scan the QR code with the iPad's or iPhone's camera (README.md, Enrolling"
     say "     a device)."

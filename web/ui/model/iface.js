@@ -1,7 +1,6 @@
 // @ts-check
 // How the page names an interface wherever it names one: `<badge> <title> (<BSD name> · <name>)`, from the state's
-// facts. The badge is an emoji for what the interface is, trusted or not: never the trusted seal, which is the rule's
-// (lib/dom.js's ruleLabel, after a trusted interface's label where the page names its rule). The title is the Wi-Fi's
+// facts. The badge is an emoji for what the interface is, trusted or not. The title is the Wi-Fi's
 // SSID, else a word for what it is, a trusted Ethernet's too (its rule's label names the rule); the name is what
 // macOS's Network settings call it (a hardware port's name), left out when there's none or it repeats the title. These
 // are the parts and the plain text (tooltips, aria-labels); lib/dom.js's labelNode draws them. No DOM: the model tier
@@ -98,12 +97,19 @@ export function interfaceLabel(i) {
   });
 }
 
-/** The same label, its badge's name and tooltip what the interface is alone (and what that means, where the word needs
- * it): for Networks' tables, whose rows say what's trusted and why. @param {any} i @returns {Label} */
-export function kindLabel(i) {
-  const l = interfaceLabel(i), k = KINDS[l.kind];
-  return finish({ ...l, badge: k.badge, badgeName: k.word, badgeTip: cap(k.word) + (k.hint ? ". " + k.hint : "") });
+/** What an interface is, as a card's row says it: "Wi-Fi", "Ethernet", "iPhone or iPad link". @param {any} i */
+export function kindName(i) {
+  const kind = kindOf(i);
+  return kind === "device" ? "iPhone or iPad link" : cap(KINDS[kind].word);
 }
+
+/** An interface's plain name, for the list of the untrusted ones: what macOS calls its port ("USB 10/100/1000 LAN"),
+ * else what it is. @param {any} i */
+export const portName = (i) => macName(i) || kindName(i);
+
+/** An interface by its network's own name, as a card's row and the chips head it: a Wi-Fi's SSID ("Wi-Fi" while macOS
+ * hides it), an Ethernet's port or adapter as macOS calls it ("USB 10/100/1000 LAN"). @param {any} i */
+export const netName = (i) => (kindOf(i) === "wifi" ? i.ssid || "Wi-Fi" : portName(i));
 
 /** An interface the state doesn't know now, named where it's referred to. @param {string} bsd @returns {Label} */
 export function absentLabel(bsd) {

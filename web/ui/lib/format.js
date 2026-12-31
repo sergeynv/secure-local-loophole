@@ -6,7 +6,7 @@
 
 export const PRODUCT = "Secure Localhost Loophole";
 
-const DAY = 86400000;
+const DAY = 86400000, MINUTE = 60000;
 
 /** A date or a time the daemon sent (an ISO 8601 string), or the page's clock (ms), or a Date.
  * @typedef {string | number | Date | null | undefined} Time */
@@ -48,11 +48,24 @@ export function daysBetween(from, to) {
   return a && b ? b.daynum - a.daynum : NaN;
 }
 
-/** When a device was last seen, by this browser's clock: "Today, 07:23", "Yesterday, 21:10" (the local calendar
- * day's), else "25/12/2026, 16:03". @param {Time} t @param {number} now */
+/** Whether `t` is within the hour before `now`: a device that connected then counts as in use. A time a little ahead
+ * (the daemon read its clock after the page did) counts too. @param {Time} t @param {number} now */
+export function recent(t, now) {
+  if (!local(t)) return false;
+  const ago = now - new Date(/** @type {any} */ (t)).getTime();
+  return ago > -MINUTE && ago < 60 * MINUTE;
+}
+
+/** When a device was last seen, by this browser's clock: within the last hour "Just now", "14 minutes ago"; before that
+ * "Today, 07:23", "Yesterday, 21:10" (the local calendar day's), else "25/12/2026, 16:03". @param {Time} t
+ * @param {number} now */
 export function seen(t, now) {
   const l = local(t), n = daysBetween(t, now);
   if (!l) return "";
+  if (recent(t, now)) {
+    const m = Math.floor((now - new Date(/** @type {any} */ (t)).getTime()) / MINUTE);
+    return m < 1 ? "Just now" : plural(m, "minute", "minutes") + " ago";
+  }
   return n === 0 ? "Today, " + l.time : n === 1 ? "Yesterday, " + l.time : l.date + ", " + l.time;
 }
 
@@ -63,9 +76,12 @@ export const pairs = (hex) => (hex || "").toUpperCase().replace(/(..)(?=.)/g, "$
  * @param {string | null | undefined} hex */
 export const grouped = (hex) => (hex || "").toUpperCase().replace(/(....)(?=.)/g, "$1 ");
 
-/** "41F7 41F7 41F7 41F7 …": a SHA-256's first four groups, for a certificate named in a row or a line (a server
- * certificate, the device signer). @param {string | null | undefined} hex */
-export const shortSHA = (hex) => grouped((hex || "").slice(0, 16)) + " …";
+/** "41F7 41F7 … 41F7 41F7": a SHA-256's first two groups and its last two, the one way the page shortens one: every
+ * certificate named in a card is a link with this text, and its pop-up has it whole. @param {string | null | undefined} hex */
+export function shortSHA(hex) {
+  const h = hex || "";
+  return h.length > 16 ? grouped(h.slice(0, 8)) + " … " + grouped(h.slice(-8)) : grouped(h);
+}
 
 /** @param {number} n @param {string} one @param {string} many */
 export const plural = (n, one, many) => n + " " + (n === 1 ? one : many);

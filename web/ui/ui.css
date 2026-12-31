@@ -1,223 +1,311 @@
 /* The admin page's one stylesheet (docs/DESIGN.md 8), light and dark. No inline style anywhere: the CSP allows none.
-   One font family, the page's: no monospace anywhere. What a code font used to set apart (addresses, subnets, ports,
-   ids, fingerprints, the certificate pop-up's values, the sockets' values, the log) is italic instead, its digits all
-   one width (tabular-nums), so fingerprint groups and addresses line up without a second font. The Services table's
-   ports are upright, their digits one width all the same.
-   Adapted from smgw's web/ui/ui.css: no grid or staging; the sockets tree in a pop-up; the dialogs share one frame;
-   networks, CAs, devices and the setup's steps. */
+   One font family, the page's: no monospace anywhere. On the page itself an address, a port, a date and a fingerprint
+   are upright, their digits all one width (tabular-nums), so they line up without a second font. In the denser places
+   (a certificate's All details, the sockets pop-up, the log) what a code font would set apart is italic too.
+   Top to bottom: colours; the page and its controls; the chips and the status bar; the numbered sections and their cards; the Services
+   table; devices and the setup's steps; the sockets tree; certificates; the dialogs.
+   Adapted from smgw's web/ui/ui.css: no grid or staging; the sockets tree in a pop-up; the dialogs share one frame. */
 :root {
   color-scheme: light dark;
-  --fg: #1d1d1f; --bg: #fbfbfd; --dim: #6e6e73; --line: #d2d2d7; --card: #fff;
-  --ok: #1f7a35; --wait: #9a6700; --err: #b42318; --accent: #0066cc;
-  --trusted-bg: #e3f5e8; --trusted-badge: #248a3d;
-  --own-bg: #e3edff; --own-fg: #0050a8; --wild: #a15c00; --pin: #6f42c1;
+  --fg: #1c2330; --bg: #eef0f3; --dim: #566072; --line: #dde1e7; --edge: #cdd2da; --card: #fff; --soft: #f3f5f8;
+  --control: #8b94a3; --accent: #2350c4; --accent-over: #173a94; --on-accent: #fff;
+  --ok: #1a7f3e; --wait: #8a4b00; --err: #b42318;
+  /* The status bar: dark in both themes. */
+  --bar-bg: #1c2330; --bar-edge: #1c2330; --bar-fg: #fff; --bar-dim: #c3cad6; --bar-line: #465064;
+  /* A card in use: its ground, its outline, the line between its rows; and a badge's mark on its colour. */
+  --good-bg: #ebf8ef; --good-edge: #8ccaa0; --good-line: #a9d8b8; --good-off: #fff;
+  --badge-bg: #1a7f3e; --badge-idle: #566072; --badge-fg: #fff;
+  --switch-on: #1a7f3e; --switch-off: #7b8594;
+  --ok-bg: #e1f4e7; --ok-fg: #14532d; --ok-dot: #1f9d4d;
+  --wait-bg: #ffe8bd; --wait-fg: #7a3e00; --wait-mark: #b45f00;
+  --err-bg: #fde4e1; --err-fg: #8f1d14;
+  --idle-bg: #e6e9ee; --idle-fg: #333b49; --idle-dot: #566072;
+  --off-bg: #c9d0da; --off-fg: #333b49; --off-edge: #a3acba; --chip-idle-edge: transparent;
+  --trusted-bg: #e3f5e8; --own-bg: #e3edff; --own-fg: #0050a8; --wild: #a15c00; --pin: #6f42c1;
   --guide: #c7c7cc; --hover: rgba(0, 0, 0, 0.045);
-  --ok-bg: #e3f5e8; --wait-bg: #fff4d6; --err-bg: #fde8e6; --ca-bg: #efe8ff; --ca-fg: #5b3ab0; --on-accent: #fff;
-  --danger-fill: #b42318; --on-danger: #fff;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --fg: #f5f5f7; --bg: #161617; --dim: #a1a1a6; --line: #424245; --card: #1d1d1f;
-          --ok: #4cc26a; --wait: #f0b429; --err: #ff6b5e; --accent: #4da3ff;
-          --trusted-bg: #1c3a25; --trusted-badge: #30d158;
-          --own-bg: #15335a; --own-fg: #9ccaff; --wild: #f5b553; --pin: #c6a9ff;
-          --guide: #545458; --hover: rgba(255, 255, 255, 0.06);
-          --ok-bg: #1c3a25; --wait-bg: #3d3112; --err-bg: #44201c; --ca-bg: #2e2450; --ca-fg: #c6a9ff; --on-accent: #000;
-          --danger-fill: #d93b2f; }
+  :root {
+    --fg: #eceff4; --bg: #12151b; --dim: #a3adbd; --line: #333a46; --edge: #363e4b; --card: #1a1f28; --soft: #222934;
+    --control: #6d788a; --accent: #8fb0ff; --accent-over: #bccfff; --on-accent: #0d1530;
+    --ok: #5fd08a; --wait: #f3b95a; --err: #ff8478;
+    --bar-bg: #262e3c; --bar-edge: #414b5c; --bar-fg: #fff; --bar-dim: #c3cad6; --bar-line: #4d596d;
+    --good-bg: #16291d; --good-edge: #37694a; --good-line: #2b5039; --good-off: #1a1f28;
+    --badge-bg: #1f8a45; --badge-idle: #566072; --badge-fg: #fff;
+    --switch-on: #24994e; --switch-off: #6d788a;
+    --ok-bg: #1b4229; --ok-fg: #b6efc8; --ok-dot: #4cc97b;
+    --wait-bg: #48340f; --wait-fg: #ffd591; --wait-mark: #f3b95a;
+    --err-bg: #4a211d; --err-fg: #ffb8b0;
+    --idle-bg: #333b49; --idle-fg: #d6dce6; --idle-dot: #a3adbd;
+    --off-bg: #465064; --off-fg: #eceff4; --off-edge: #6d788a; --chip-idle-edge: #6d788a;
+    --trusted-bg: #1c3a25; --own-bg: #15335a; --own-fg: #9ccaff; --wild: #f5b553; --pin: #c6a9ff;
+    --guide: #545458; --hover: rgba(255, 255, 255, 0.06);
+  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0 auto; max-width: 1100px; padding: 16px 20px 48px; font: 14px/1.45 system-ui, sans-serif;
-       color: var(--fg); background: var(--bg); }
-h1 { font-size: 22px; margin: 8px 0 2px; }
-h1 #host { font-weight: 400; }
-h2 { font-size: 17px; margin: 0 0 8px; }
-h3 { font-size: 14px; margin: 12px 0 4px; }
-/* A table's own title within its section (Live at; the Networks' Interfaces and Trust rules): a step below the
-   section's, above the table's column heads, with room above it. */
-h3.table-title { font-size: 15px; font-weight: 650; margin: 18px 0 4px; }
-header p { margin: 0 0 4px; }
-section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 14px 0; }
-.dim { color: var(--dim); }
+body { margin: 0; font: 15px/22px system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+main { max-width: 1200px; margin: 0 auto; padding: 32px 24px 48px; display: flex; flex-direction: column; gap: 20px; }
+main > * { margin: 0; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 24px; line-height: 32px; }
+h2 { font-size: 20px; line-height: 28px; }
+h3 { font-size: 15px; line-height: 22px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.dim { color: var(--dim); font-size: 14px; line-height: 20px; }
 .ok { color: var(--ok); }
 .warn { color: var(--wait); }
 .no { color: var(--err); }
+.num-text { font-variant-numeric: tabular-nums; }
 .value, pre { font-style: italic; font-variant-numeric: tabular-nums; }
-table { border-collapse: collapse; width: 100%; }
-/* Every cell of every table centred vertically, a cell of several lines (a rule's Network) as one block, still to the
-   left. */
-th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: middle;
-         font-variant-numeric: tabular-nums; }
-th { font-weight: 600; color: var(--dim); font-size: 12px; }
-td.actions { text-align: right; white-space: nowrap; }
-td.value, td.nowrap { white-space: nowrap; }
-input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; vertical-align: -2px; }
-.scroll { overflow-x: auto; }
-.banner { border-radius: 8px; padding: 10px 12px; margin: 10px 0; border: 1px solid var(--wait); color: var(--wait); }
-.banner.refused { border: 2px solid var(--err); color: var(--err); background: var(--err-bg); font-size: 15px; }
-.banner.info { border-color: var(--accent); color: var(--accent); }
-.message { border-radius: 8px; padding: 10px 12px; margin: 10px 0; border: 1px solid var(--accent); }
-.message.err, .dialog-message.err { border-color: var(--err); color: var(--err); }
-.message ul, .dialog-message ul { margin: 4px 0 0; padding-left: 20px; }
-.dialog-message { border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; border: 1px solid var(--accent); }
-.offer { border: 1px solid var(--accent); border-radius: 8px; padding: 2px 12px; margin: 10px 0; background: var(--own-bg); }
-.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-label { color: var(--fg); }
-input, select, button { font: inherit; }
-input { padding: 3px 6px; }
-button { padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-button.danger { color: var(--err); border-color: var(--err); }
-button.danger-fill { background: var(--err); border-color: var(--err); color: var(--on-accent); }
-/* Rename and Remove, in the Services' rows, the rules' and the devices' (lib/dom.js's iconButton): square, the height of a text
-   button, an icon and no text, a small gap between them. Rename white (the dark theme's button surface) with the blue
-   outline and icon; Remove red with a white icon in both themes: the page's red in the light theme, where white on it
-   reads at 6.6:1, a deeper one than the dark theme's (white on #ff6b5e is 2.8:1) at 4.6:1. The icons 18px, stroked as
-   Scan again's arrow is, about 1.3px; hover and press darken; focus and disabled as every button's. */
-button.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0;
-              vertical-align: middle; }
-button.icon + button.icon { margin-left: 6px; }
-.button-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round;
-               stroke-linejoin: round; }
-button.icon.rename { background: var(--card); border-color: var(--accent); color: var(--accent); }
-button.icon.rename:hover:not(:disabled) { background: var(--own-bg); }
-button.icon.rename:active:not(:disabled) { background: var(--own-bg); border-color: var(--own-fg); color: var(--own-fg); }
-button.icon.remove { background: var(--danger-fill); border-color: var(--danger-fill); color: var(--on-danger); }
-button.icon.remove:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-fill) 86%, #000);
-                                          border-color: color-mix(in srgb, var(--danger-fill) 86%, #000); }
-button.icon.remove:active:not(:disabled) { background: color-mix(in srgb, var(--danger-fill) 72%, #000);
-                                           border-color: color-mix(in srgb, var(--danger-fill) 72%, #000); }
-button:disabled { opacity: 0.5; cursor: default; }
-button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-ul.plain { list-style: none; padding: 0; margin: 4px 0; }
-ul.plain li { padding: 2px 0; }
-pre { white-space: pre-wrap; word-break: break-all; max-height: 420px; overflow: auto; background: var(--bg);
-      border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
-fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
-legend { font-weight: 600; }
-details summary { cursor: pointer; font-weight: 600; }
-
-/* Services: each on or off, its state a coloured dot and a word or two; the listeners held or failed beneath it; the
-   home page's row last. Every head and every cell of a row on one line, the name, the state, the ports and the
-   buttons too; but the lines that span the table (no service yet, a listener's issue) wrap. When the table doesn't fit
-   its card, the command alone gives way: its cell takes what the others leave (width 100%, max-width 0), and ends in
-   an ellipsis, its whole name in the tooltip, down to a few characters; past that, the table scrolls sideways in its
-   card. Service, On and WS as narrow as what's in them; the switches centred under their heads. The ports, "localhost
-   → SLL", in three narrow columns so that every row's "→" and the head's land in one place: the left one
-   right-aligned, the arrow centred, the right one left-aligned, with little room either side of the arrow; upright,
-   in the page's font, their digits one width; the arrows all one size and dim, the head's too. Process the same way
-   about its "•" (or "-" when nothing listens): "pid:" upright as the rules' keys are, the pid and the command italic;
-   its head, "Process", centred on the "•" in a box of no width (so it neither widens that column nor moves the "•"),
-   Scan again just to its right, out of the centring, and room in the pid's head cell for the word's left half while
-   no pid shows. A state's dot and word share its colour: live green and no backend amber, both bold; waiting and off
-   grey. Then Live at, each column as wide as it needs but the last, as the interfaces'. */
-table.services th, table.services td { white-space: nowrap; }
-table.services td.note, table.services tr.issues-row td { white-space: normal; }
-.svc-name, .dev-name, .rule-name { font-weight: 600; }
-th.tight, td.tight { width: 1%; white-space: nowrap; }
-th.switch, td.switch { text-align: center; }
-th.port-l, td.port-l, th.port-arrow, td.port-arrow, th.port-r, td.port-r { width: 1%; white-space: nowrap;
-  font-style: normal; font-variant-numeric: tabular-nums; }
-th.port-l, td.port-l { text-align: right; padding-right: 4px; }
-th.port-arrow, td.port-arrow { text-align: center; padding-left: 0; padding-right: 0; }
-th.port-r, td.port-r { text-align: left; padding-left: 4px; }
-th.port-arrow, td.port-arrow { font-size: 14px; font-weight: 400; color: var(--dim); }
-td.proc-l, td.proc-sep, th.proc-sep, td.proc-r { white-space: nowrap; }
-td.proc-l { width: 1%; text-align: right; padding-right: 4px; }
-td.proc-sep, th.proc-sep { width: 1%; text-align: center; padding-left: 0; padding-right: 0; }
-td.proc-r { width: 100%; max-width: 0; min-width: calc(6ch + 12px); text-align: left; padding-left: 4px; overflow: hidden;
-            text-overflow: ellipsis; }
-.proc-pid, .proc-cmd { font-style: italic; font-variant-numeric: tabular-nums; }
-.proc-none { color: var(--dim); }
-th.proc-head .proc-anchor { display: inline-flex; justify-content: center; width: 0; }
-th.proc-head .proc-label { flex: none; position: relative; }
-thead td.proc-l::before { content: ""; display: inline-block; width: 2.5em; }
-button.again { padding: 0 3px; margin-left: 4px; border: 0; border-radius: 4px; background: none; color: var(--dim);
-               line-height: 0; vertical-align: -3px; }
-th.proc-head button.again { position: absolute; left: 100%; top: calc(50% - 6px); }
-button.again:hover:not(:disabled) { color: var(--accent); }
-.again-arrow { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round;
-               stroke-linejoin: round; }
-.state .dot { font-size: 0.7em; vertical-align: 0.12em; margin-right: 0.4em; }
-.state-live { color: var(--ok); font-weight: 600; }
-.state-nobackend { color: var(--wait); font-weight: 600; }
-.state-waiting { color: var(--dim); }
-.state-off { color: var(--dim); }
 /* Text for a screen reader only: what a decorative mark stands for. */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%);
            white-space: nowrap; border: 0; }
-table.live-at th:not(:last-child), table.live-at td:not(:last-child) { width: 1%; white-space: nowrap; padding-right: 28px; }
-.cert-and-ca { white-space: nowrap; }
-tr.issues-row td { border-bottom: 1px solid var(--line); padding-top: 0; padding-left: 24px; }
-ul.issues { margin: 0; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { color: var(--accent-over); }
+#banners:empty, #setup-progress:empty, #rules:empty, #untrusted:empty { display: none; }
+.banner { border-radius: 10px; padding: 10px 14px; border: 1px solid var(--wait-mark); background: var(--wait-bg); color: var(--wait-fg); }
+#banners { display: flex; flex-direction: column; gap: 10px; }
+.banner.refused { border: 2px solid var(--err); color: var(--err-fg); background: var(--err-bg); }
+.message, .dialog-message { border-radius: 10px; padding: 10px 14px; border: 1px solid var(--accent); background: var(--card); }
+.dialog-message { margin: 0 0 14px; }
+.message.err, .dialog-message.err { border-color: var(--err); color: var(--err); }
+.message ul, .dialog-message ul { margin: 4px 0 0; padding-left: 20px; }
+.offer { border: 1px solid var(--accent); border-radius: 10px; padding: 12px 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+ul.plain { list-style: none; padding: 0; margin: 0; }
+pre { margin: 0; font-family: inherit; white-space: pre-wrap; word-break: break-all; max-height: 420px; overflow: auto; background: var(--soft);
+      border-radius: 8px; padding: 12px; font-size: 13px; line-height: 20px; }
+fieldset { border: 1px solid var(--edge); border-radius: 10px; margin: 12px 0; }
+legend { font-weight: 600; }
+details summary { cursor: pointer; }
+
+/* Controls: outlined buttons, tall enough for a finger; the one that carries out a dialog filled. */
+input, select, button { font: inherit; }
+input:not([type=checkbox]) { padding: 9px 12px; border: 1px solid var(--control); border-radius: 8px; background: var(--card); color: var(--fg); }
+input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; vertical-align: -2px; }
+button, .button { display: inline-block; font-weight: 600; font-size: 14px; line-height: 20px; padding: 10px 16px; min-height: 44px;
+                  border-radius: 8px; border: 1.5px solid var(--control); background: var(--card); color: var(--fg);
+                  text-decoration: none; cursor: pointer; }
+button:hover:not(:disabled), a.button:hover, summary:hover .button { background: var(--soft); color: var(--fg); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover:not(:disabled) { background: var(--accent-over); border-color: var(--accent-over); color: var(--on-accent); }
+button.danger { color: var(--err); border-color: var(--err); }
+button.danger-fill, button.danger-fill:hover:not(:disabled) { background: #b42318; border-color: #b42318; color: #fff; }
+button:disabled, input:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* A device's Rename, beside its name: a pencil, no outline, so Remove stays the row's one button. */
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 0; padding: 0;
+              border: 0; background: none; color: var(--dim); }
+button.icon:hover:not(:disabled) { background: var(--hover); color: var(--accent); }
+.button-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round;
+               stroke-linejoin: round; }
+/* A switch: a checkbox drawn as one, its knob a circle at one end. */
+input.sw { appearance: none; -webkit-appearance: none; display: block; flex: none; width: 44px; height: 26px; margin: 0; border-radius: 13px;
+           cursor: pointer; background: var(--switch-off) radial-gradient(circle, #fff 9px, transparent 10px) left center / 26px 26px no-repeat; }
+input.sw:checked { background-color: var(--switch-on); background-position: right center; }
+input.sw:focus-visible { border-radius: 13px; }
+@media (forced-colors: active) { input.sw { appearance: auto; -webkit-appearance: auto; } }
+
+/* A state as a pill: a dot or a warning triangle, then its words. */
+.pill { display: inline-flex; align-items: center; gap: 7px; border-radius: 14px; padding: 4px 12px 4px 10px; font-size: 14px;
+        line-height: 20px; font-weight: 600; }
+.pill-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ok-dot); }
+.pill-ok { background: var(--ok-bg); color: var(--ok-fg); }
+.pill-wait { background: var(--wait-bg); color: var(--wait-fg); }
+.pill-bad { background: var(--err-bg); color: var(--err-fg); }
+.pill-idle { background: var(--card); color: var(--idle-fg); box-shadow: inset 0 0 0 1px var(--off-edge); }
+.pill-idle .pill-dot { background: none; border: 2px solid var(--idle-dot); }
+.pill-mark { flex: none; width: 15px; height: 15px; fill: none; stroke: var(--wait-mark); stroke-width: 1.8; stroke-linecap: round;
+             stroke-linejoin: round; }
+.pill-bad .pill-mark { stroke: currentColor; }
+.tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; background: var(--idle-bg);
+       color: var(--idle-fg); border-radius: 6px; padding: 3px 8px; font-size: 13px; line-height: 18px; }
+.glyph { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round;
+         stroke-linejoin: round; }
+
+/* A chip: an address, an icon, a name, on the colour of how it is: green, it works; amber, a problem; grey, switched off;
+   white, on or trusted but not in use now. A long name gives way, in an ellipsis. */
+.chip { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; border-radius: 14px; padding: 3px 11px; border: 1px solid;
+        font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; vertical-align: top; }
+.chip .glyph { width: 16px; height: 16px; stroke-width: 1.7; }
+.chip-lead { font-weight: 500; }
+.chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chip-live { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--good-edge); }
+.chip-warn { background: var(--wait-bg); color: var(--wait-fg); border-color: var(--wait-mark); }
+.chip-off { background: var(--off-bg); color: var(--off-fg); border-color: var(--off-edge); }
+.chip-idle { background: var(--card); color: var(--idle-fg); border-color: var(--off-edge); }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.chips > li { min-width: 0; max-width: 100%; }
+
+/* The status bar: three equal columns, the trusted networks, the enrolled devices, the services; one under another only
+   where they can't stand side by side. */
+.status { background: var(--bar-bg); border: 1px solid var(--bar-edge); color: var(--bar-fg); border-radius: 14px; padding: 22px 24px;
+          display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.status-column { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 0 20px; }
+.status-column:first-child { padding-left: 0; }
+.status-column:last-child { padding-right: 0; }
+.status-column + .status-column { border-left: 1px solid var(--bar-line); }
+.status-title { font-size: 24px; line-height: 30px; font-weight: 700; }
+.status-sub { color: var(--bar-dim); }
+.status .chip { border-color: transparent; }
+.status .chip-idle { border-color: var(--chip-idle-edge); }
+.status button { background: #fff; border-color: #fff; color: #1c2330; }
+.status button:hover:not(:disabled) { background: #e6e9ee; color: #1c2330; }
+.status button:focus-visible { outline-color: #fff; }
+
+/* The numbered sections, and a card's parts: a head (a badge, a title and a line, then what stands at its right end) and
+   rows, each with a line above it from edge to edge. A card in use is green, its badge a white mark on green; one that
+   isn't is white with a grey badge, and one that never could be (untrusted, retired) grey. */
+.section { background: var(--card); border: 1px solid var(--edge); border-radius: 14px; padding: 24px; display: flex; flex-direction: column;
+           gap: 20px; }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.section-head h2, .section-words { flex: 1 1 200px; }
+.num { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%;
+       background: var(--fg); color: var(--card); font-size: 14px; font-weight: 700; }
+/* The round ? beside a heading: a finger's target around a small ring. */
+.title-help { display: flex; align-items: center; gap: 2px; }
+.section-words .title-help h2 { flex: none; }
+button.help { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -8px 0; padding: 0;
+              border: 0; background: none; color: var(--accent); }
+button.help:hover:not(:disabled) { background: none; color: var(--accent-over); }
+.help > span { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1.5px solid; border-radius: 50%;
+               font-size: 15px; line-height: 1; font-weight: 700; }
+.section-head > .num:has(+ .section-words) { align-self: flex-start; }
+.cards { display: flex; flex-direction: column; gap: 20px; }
+.card { background: var(--card); border: 1.5px solid var(--edge); border-radius: 10px; overflow: hidden; scroll-margin-top: 20px; }
+.card.good { background: var(--good-bg); border-color: var(--good-edge); }
+.card.plain { background: var(--soft); }
+.card.troubled { border-color: var(--err); }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 14px 16px; }
+.card-lead { flex: 1 1 300px; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.card-words { min-width: 0; }
+.card-title { overflow-wrap: anywhere; }
+.card-line { color: var(--dim); font-size: 14px; line-height: 20px; }
+.badge { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px;
+         background: var(--badge-bg); color: var(--badge-fg); }
+.badge.idle { background: var(--badge-idle); }
+.badge .glyph { width: 20px; height: 20px; }
+.card-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 14px 16px; border-top: 1px solid var(--edge); }
+.card.good .card-row { border-top-color: var(--good-line); }
+.card-row:first-child { border-top: 0; }
+.row-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.row-title { font-weight: 700; overflow-wrap: anywhere; }
+.field { min-width: 0; }
+.field-label { color: var(--dim); font-size: 14px; line-height: 20px; }
+.field-value { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.row-note { flex: 1 0 100%; }
+.hidden-name button { display: block; margin-top: 8px; }
+
+/* Network: an interface's fields in even columns, SLL's switch always at the right end; its row white when it's off. */
+.iface-fields { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: center;
+                gap: 12px 24px; }
+.iface-row { flex-wrap: wrap; }
+.sll-field { flex: none; width: 60px; }
+.card.good .iface-row.off { background: var(--good-off); }
+.fold { border-top: 1px solid var(--edge); }
+.fold > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 16px; list-style: none; font-weight: 500; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary:focus-visible { outline-offset: -3px; border-radius: 10px; }
+.fold > summary .chevron { flex: none; color: var(--dim); }
+.fold[open] > summary .chevron { transform: rotate(90deg); }
+.idle-list { list-style: none; margin: 0; padding: 4px 16px 16px 38px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 24px; }
+
+/* Enrolled devices and Certificates: the fingerprints in one column down the card, Remove beyond it. A fingerprint never
+   breaks. */
+.fp { flex: none; width: 210px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.action { flex: none; width: 92px; text-align: right; }
+.device-row > .row-name { flex: 1 1 200px; }
+.device-row > .field:not(.fp) { flex: 1 1 130px; }
+#devices .card-head > .until { flex: none; width: 200px; }
+/* Certificates: a CA's subnets and a server certificate's addresses, each with what's on it now, in the same columns. */
+#cas .card-head, .server-row { align-items: flex-start; }
+#cas .card-lead, .server-row > .row-name { flex: 1 1 240px; align-self: center; }
+#cas .where { flex: none; width: 412px; max-width: 100%; }
+#cas .until { flex: none; width: 110px; }
+table.where { table-layout: fixed; }
+table.where th, table.where td { padding: 0 0 6px; border: 0; }
+table.where th { font-size: 14px; line-height: 20px; }
+table.where th:first-child { width: 114px; }
+table.where tr:last-child > td { padding-bottom: 0; }
+table.where td .chip + .chip { margin-top: 6px; }
+.edit-remove { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.expiry-soon { color: var(--wait); font-weight: 600; }
+.expiry-expired { color: var(--err); font-weight: 600; }
+#setup-progress { border: 1px solid var(--edge); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+ol.steps { list-style: none; padding: 0; margin: 0; }
+ol.steps li::before { display: inline-block; width: 1.4em; content: "○"; color: var(--dim); }
+ol.steps li.done::before { content: "✓"; color: var(--ok); font-weight: 700; }
+ol.steps li.todo { color: var(--dim); }
+
+/* The log: a fold as wide as its section, its word a button's twin. */
+.log-section { padding: 14px 24px; }
+#log-fold > summary { display: flex; align-items: center; gap: 12px; list-style: none; }
+#log-fold > summary::-webkit-details-marker { display: none; }
+#log-fold > summary h2 { flex: 1 1 auto; }
+#log-fold > pre { margin-top: 14px; }
+#version { text-align: center; }
+
+/* Tables: every cell of a row centred vertically, its digits one width. */
+.scroll { position: relative; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle;
+         font-variant-numeric: tabular-nums; }
+th { font-weight: 500; color: var(--dim); font-size: 13px; }
+/* Services: each on or off by its switch, its name, its ports, its state as a pill, its program, Edit; the listeners held
+   or failed beneath it; the home page's row last. Every head and every cell of a row on one line; but the lines that span
+   the table (no service yet, a listener's issue) wrap. When the table doesn't fit its card it scrolls sideways in it;
+   first a long program's name gives way, in an ellipsis, its whole name in the tooltip. The ports, "localhost → SLL", in
+   three narrow columns so that every row's "→" and the head's land in one place: the left one right-aligned, the arrow
+   centred, the right one left-aligned. */
+table.services { min-width: 820px; }
+table.services thead th { padding-top: 0; }
+table.services th, table.services td { white-space: nowrap; }
+table.services tbody tr:last-child > td { border-bottom: 0; }
+table.services td.note, table.services tr.issues-row td { white-space: normal; }
+table.services tr.off td { color: var(--dim); }
+table.services tr[data-home] td { height: 69px; }
+.svc-name { font-weight: 600; }
+tr.off .svc-name { font-weight: 500; }
+th.tight, td.tight { width: 1%; white-space: nowrap; }
+th.port-l, td.port-l, th.port-arrow, td.port-arrow, th.port-r, td.port-r { width: 1%; white-space: nowrap; }
+th.port-l, td.port-l { text-align: right; padding-right: 5px; }
+th.port-arrow, td.port-arrow { text-align: center; padding-left: 5px; padding-right: 5px; color: var(--dim); }
+th.port-r, td.port-r { text-align: left; padding-left: 5px; padding-right: 40px; }
+th.program, td.program { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+td.actions { width: 1%; text-align: right; }
+td.state .dim { padding-left: 10px; }
+button.again { padding: 4px; margin: -4px 0; min-height: 0; border: 0; border-radius: 4px; background: none; color: var(--dim);
+               line-height: 0; vertical-align: -2px; }
+button.again:hover:not(:disabled) { color: var(--accent); }
+.again-arrow { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round;
+               stroke-linejoin: round; }
+table.services tr:has(+ tr.issues-row) > td { border-bottom: 0; }
+tr.issues-row td { padding-top: 0; }
+ul.issues li { padding: 2px 0; }
 .issue-held .issue-what { color: var(--wait); font-weight: 600; }
 .issue-failed .issue-what { color: var(--err); font-weight: 600; }
 tr.flash > td { animation: flash 1.6s ease-out; }
 @keyframes flash { from { background: var(--wait-bg); } to { background: transparent; } }
 
-/* Networks: the interfaces, each column as wide as it needs but the last, a trusted one's row green; then the rules.
-   Both in the page's text font. */
-table.ifaces { margin: 4px 0 12px; }
-table.ifaces th:not(:last-child), table.ifaces td:not(:last-child) { width: 1%; white-space: nowrap; padding-right: 28px; }
-tr.iface-row.trusted > td { background: var(--trusted-bg); }
-td > .hidden-name { max-width: 46em; }
-td > .hidden-name button { margin-top: 4px; }
-/* The rules: a rule's label, on one line, wherever it is: the seal when an interface passes it now, else the seal's
-   outline, dim, in the seal's 14px box, then its id, bold; the Network as YAML would write it, its subnet first, nested
-   definition lists with a field a line (one too long for the column goes on indented) and a group's fields indented
-   beneath it, the title bold, the keys regular, the values italic. The Services' Process column labels its pid as
-   these keys are ("pid:"). */
-.rule-label { white-space: nowrap; }
-.rule-badge { display: inline-block; width: 14px; height: 14px; margin-right: 0.45em; vertical-align: -2px; }
-.idle-seal { display: block; width: 14px; height: 14px; }
-.idle-seal .seal { fill: none; stroke: var(--dim); stroke-width: 1.6; opacity: 0.7; }
-dl.rule-net, dl.rule-map { margin: 0; }
-dl.rule-map { padding-left: 1.25em; }
-.rule-field { padding-left: 1em; text-indent: -1em; }
-.rule-field > dt, .rule-field > dd, .rule-group > dt { display: inline; margin: 0; }
-.rule-group > dd { display: block; margin: 0; }
-.rule-title { font-weight: 600; }
-.rule-key, .proc-key { font-weight: 400; }
-.rule-value { font-style: italic; font-variant-numeric: tabular-nums; }
-
-/* CAs: one card each, its server certificates beneath it; a retired one dim, one with a problem outlined in red. */
-.ca { border: 1px solid var(--line); border-radius: 8px; padding: 2px 12px 4px; margin: 8px 0; }
-.ca h3 { margin: 8px 0 6px; }
-.ca .ca-name { font-weight: 400; }
-.ca.retired { opacity: 0.75; }
-.ca.troubled { border-color: var(--err); }
-.ca p { margin: 6px 0; }
-.retired-badge { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 7px;
-                 border-radius: 9px; background: var(--wait-bg); color: var(--wait); }
-.fp { font-style: italic; font-variant-numeric: tabular-nums; line-height: 1.6; word-spacing: 0.1em; }
-/* A fingerprint's groups: an underline would run through the spaces between them, like underscores. */
-.fp a.cert-link { text-decoration: none; }
-.fp a.cert-link:hover { text-decoration: underline; }
-/* A CA's server certificates, a tree beneath it as a terminal draws one: a guide down the left past each but the last,
-   a stub to each one's first line, and its naming lines indented beneath that line, the first beside "naming:". */
-ul.server-certs { list-style: none; margin: 4px 0 6px 0.5em; padding: 0; }
-ul.server-certs > li { position: relative; padding: 1px 0 1px 1.6em; }
-ul.server-certs > li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--guide); }
-ul.server-certs > li:last-child::before { bottom: auto; height: 11px; }
-ul.server-certs > li::after { content: ""; position: absolute; left: 0; top: 11px; width: 1.1em; border-top: 1px solid var(--guide); }
-.server-naming { display: flex; gap: 0.5em; align-items: baseline; padding-left: 1.6em; }
-ul.addresses { margin: 0; }
-ul.addresses li { padding: 0 0 2px; }
-
-/* Devices: the expiry warned of within 30 days, red once past; the setup's steps ticked as they're done. */
-.expiry-soon { color: var(--wait); font-weight: 600; }
-.expiry-expired { color: var(--err); font-weight: 600; }
-ol.steps { list-style: none; padding: 0; margin: 4px 0; }
-ol.steps li { padding: 1px 0; }
-ol.steps li::before { display: inline-block; width: 1.4em; content: "○"; color: var(--dim); }
-ol.steps li.done::before { content: "✓"; color: var(--ok); font-weight: 700; }
-ol.steps li.todo { color: var(--dim); }
+@media (max-width: 720px) {
+  main { padding: 20px 12px 32px; }
+  .section { padding: 16px; }
+  .log-section { padding: 12px 16px; }
+  .status { padding: 16px; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .status-column, .status-column:first-child, .status-column:last-child { padding: 0; }
+  .status-column + .status-column { border-left: 0; border-top: 1px solid var(--bar-line); padding-top: 16px; }
+  table.where th:first-child { width: 112px; }
+  /* The address is in its subnet beside it; the network's name matters more here. */
+  table.where .chip-lead { display: none; }
+}
 
 /* The sockets pop-up's tree, drawn as a terminal tree view draws one, in the page's font: a line per node, names bold,
    metadata dim, the values (ports, protocols, bindings, addresses, pids, counts) italic with digits one width, counts
    grey in one column at the right whatever the depth. The guides are each child's borders (a vertical through it and
    its children, a stub to its line; the last child's vertical stops at its line), so they stay crisp and line up at
    every depth. A long value ends in an ellipsis; its tooltip has it whole. */
-.tree-head, ul.tree { font-size: 12px; line-height: 20px; }
+.tree-head, ul.tree, ul.tree .dim { font-size: 12px; line-height: 20px; }
 .tl .port, .tl .proto, .tl .bind, .tl .addr, .tl .label.value, .tl .pid, .tl .n, .tl .times, .tl .reach, .tree-head .n {
   font-style: italic; font-variant-numeric: tabular-nums; }
 ul.tree, ul.tree ul { list-style: none; margin: 0; padding: 0; }
@@ -256,13 +344,12 @@ li[aria-expanded="true"] > .tl > .caret .chevron { transform: rotate(90deg); }
 .tl .main .label { flex: 0 1 auto; min-width: 12ch; }
 .tl .main .addr { flex: none; min-width: 8ch; }
 .tl .act { overflow: visible; text-align: right; }
-/* A trusted interface's line is green, its seal's check cut out of that green. An idle one is dim. */
+/* A trusted interface's line is green. An idle one is dim. */
 .tl.trusted { background-color: var(--trusted-bg); }
 .tl.idle { color: var(--dim); }
 .tl .idle-word { font-weight: 600; margin-right: 2ch; }
-.trusted-badge { display: block; width: 14px; height: 14px; }
-/* An interface's label, wherever the page names an interface (model/iface.js, lib/dom.js's labelNode): the badge, the
-   trusted seal or an emoji in the seal's 14px box; the title semi-bold; in parentheses, the BSD name italic and the
+/* An interface's label, wherever the page names an interface (model/iface.js, lib/dom.js's labelNode): an emoji for
+   what it is, in a 14px box; the title semi-bold; in parentheses, the BSD name italic and the
    port's name regular, or a dim word for why there's none. */
 .iface-label { font-weight: 400; white-space: nowrap; }
 .iface-badge { display: inline-block; overflow: hidden; width: 14px; height: 14px; margin-right: 0.45em; vertical-align: -2px;
@@ -271,9 +358,7 @@ li[aria-expanded="true"] > .tl > .caret .chevron { transform: rotate(90deg); }
 .iface-title { font-weight: 600; }
 .iface-bsd { font-style: italic; }
 .iface-none { color: var(--dim); }
-.trusted-badge .seal { fill: var(--trusted-badge); }
-.trusted-badge .check { fill: none; stroke: var(--trusted-bg); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
-button.expose { padding: 0 9px; font: 11px/16px system-ui, sans-serif; }
+button.expose { min-height: 0; padding: 0 9px; border-width: 1px; border-radius: 6px; font: 11px/16px system-ui, sans-serif; }
 .expose-note { font: 11px/16px system-ui, sans-serif; cursor: help; }
 .bind-wildcard { color: var(--wild); }
 .bind-pinned { color: var(--pin); }
@@ -282,56 +367,68 @@ button.expose { padding: 0 9px; font: 11px/16px system-ui, sans-serif; }
 .own-badge { display: inline-block; font-size: 11px; font-weight: 600; line-height: 15px; padding: 0 6px; margin-right: 6px;
              border-radius: 8px; background: var(--own-bg); color: var(--own-fg); }
 
-/* Certificates: every one is a link (each CA's fingerprint, its server certificate, the device signer, each device)
-   that opens it in a modal dialog, laid out as a certificate viewer lays one out. */
-a { color: var(--accent); }
-a.cert-link { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px;
-              cursor: pointer; overflow-wrap: anywhere; }
-a.cert-link:hover { text-decoration-thickness: 2px; }
-a.cert-link:focus-visible, a.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
-.kind-badge, .status-badge, .critical { display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.5;
-  padding: 0 7px; border-radius: 9px; white-space: nowrap; }
-.kind-badge { background: var(--own-bg); color: var(--own-fg); min-width: 4.6em; text-align: center; }
-.kind-badge.kind-ca { background: var(--ca-bg); color: var(--ca-fg); }
-.status-valid { background: var(--ok-bg); color: var(--ok); }
-.status-expiring, .status-not-yet-valid { background: var(--wait-bg); color: var(--wait); }
-.status-expired { background: var(--err-bg); color: var(--err); }
-.critical { background: var(--err-bg); color: var(--err); margin-left: 8px; }
-a.button { display: inline-block; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card);
-           color: var(--fg); text-decoration: none; }
+/* Certificates: every one is a link, its fingerprint's first and last two groups, that opens it in a dialog: its whole
+   fingerprint in a box, on two lines of fours; what matters in a few rows; the rest folded under All details, laid out as
+   a certificate viewer lays one out. */
+a.cert-link { font-weight: 500; font-variant-numeric: tabular-nums; }
+.fingerprint { background: var(--soft); border-radius: 10px; padding: 14px 16px; margin-bottom: 18px; }
+.fingerprint-head { display: flex; align-items: center; gap: 12px; }
+.fingerprint-head h3 { flex: 1 1 auto; }
+.fingerprint-whole { font-size: 17px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 4px 0 8px; }
+.fingerprint-whole > span { display: block; }
+.cert-actions { margin-top: 18px; }
+.cert-details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.cert-details > summary { font-weight: 600; color: var(--accent); }
+.critical { display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 7px; border-radius: 9px;
+            white-space: nowrap; background: var(--err-bg); color: var(--err-fg); margin-left: 8px; }
 
 /* Every dialog: one frame, a head with the title and Close, a body that scrolls. */
-dialog.dialog { padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg);
-  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3); }
+dialog.dialog { padding: 0; border: 1px solid var(--edge); border-radius: 16px; background: var(--card); color: var(--fg);
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); box-shadow: 0 24px 60px rgba(10, 16, 28, 0.35); }
 dialog.dialog.wide { width: min(1080px, calc(100vw - 32px)); }
-dialog.dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+dialog.dialog.narrow { width: min(640px, calc(100vw - 32px)); }
+dialog.dialog::backdrop { background: rgba(20, 26, 38, 0.5); }
 .frame { display: flex; flex-direction: column; max-height: calc(100vh - 50px); }
-.head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 14px 18px 10px;
-        border-bottom: 1px solid var(--line); }
+.head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; padding: 24px 24px 18px; }
 .heading { min-width: 0; }
-.head h2 { margin: 0 0 4px; font-size: 17px; overflow-wrap: anywhere; }
-.head .sub { margin: 0; }
-.cert-badges { margin: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.head h2 { overflow-wrap: anywhere; }
 .close { flex: none; }
-.body { padding: 4px 18px 18px; overflow: auto; min-height: 0; }
-.cert-sub { margin: 8px 0 0; }
+.body { padding: 2px 24px 24px; overflow: auto; min-height: 0; }
+
+/* Edit, for a service and for a trust rule: its name and Save on one line, a switch with its words, facts, Remove. */
+.edit-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 18px; }
+.edit-name { flex: 1 1 260px; }
+.edit-name > .field-label { display: block; margin-bottom: 4px; }
+.edit-name > input { width: 100%; }
+.edit-switch { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+p.edit-remove { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px; }
 .cert-section { margin-top: 14px; }
 .cert-section h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); margin: 0 0 4px;
                    padding-bottom: 3px; border-bottom: 1px solid var(--line); }
 .cert-ext { margin: 8px 0 10px; }
 .cert-ext h4 { font-size: 13px; margin: 0 0 2px; }
 .oid { font-weight: 400; margin-left: 8px; font-size: 11px; }
-dl.kv { display: grid; grid-template-columns: 11.5em minmax(0, 1fr); gap: 2px 16px; margin: 0; }
+dl.kv { display: grid; grid-template-columns: 11.5em minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+dl.kv.summary { grid-template-columns: 120px minmax(0, 1fr); gap: 12px 16px; align-items: center; }
+dl.rule-facts { gap: 8px 16px; margin-bottom: 14px; }
 dl.kv dt { color: var(--dim); }
 dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+/* How trust rules work: what each kind checks, side by side; then what follows from it. */
+.help-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 18px; }
+.help-kind { padding: 14px 16px; }
+.help-kind dl { margin: 6px 0 0; }
+.help-kind dt { margin-top: 8px; font-weight: 600; }
+.help-kind dd { margin: 0; color: var(--dim); font-size: 14px; line-height: 20px; }
+dl.kv.help-applies { gap: 10px 16px; margin: 12px 0 18px; }
+dl.kv.help-applies dt { color: var(--fg); font-weight: 600; }
+.help-note { background: var(--soft); border-radius: 8px; padding: 12px 14px; }
 ul.names { margin: 0; }
-details.pem summary { cursor: pointer; color: var(--accent); margin: 4px 0; font-weight: 400; }
 pre.pem-text { white-space: pre; overflow-x: auto; word-break: normal; max-height: 260px; }
-@media (max-width: 560px) { dl.kv { grid-template-columns: minmax(0, 1fr); } dl.kv dd { margin-bottom: 4px; } }
+@media (max-width: 560px) { dl.kv, dl.kv.summary { grid-template-columns: minmax(0, 1fr); } dl.kv dd { margin-bottom: 4px; } }
 
-/* Expose, Trust networks, Replace the CAs: a form in the dialog's frame. */
+/* Expose, Trust a network, Replace the CAs: a form in the dialog's frame. */
 .expose-form { margin-top: 10px; }
-.expose-warning { border: 1px solid var(--wait); background: var(--wait-bg); color: var(--fg); border-radius: 8px;
+.expose-warning { border: 1px solid var(--wait-mark); background: var(--wait-bg); color: var(--fg); border-radius: 8px;
                   padding: 8px 10px; margin: 10px 0 12px; }
 .expose-fields { margin: 0 0 10px; }
 .expose-fields label { display: inline-flex; gap: 6px; align-items: baseline; }
@@ -347,10 +444,12 @@ li.expose-target { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: ba
 .candidate .cand-rule, .candidate .cand-warning, .candidate .cand-problem, .candidate .cand-name,
 .candidate .cand-name-problem { padding-left: 1.7em; font-size: 13px; }
 .candidate .cand-name { display: flex; gap: 8px; align-items: baseline; margin: 2px 0; }
-.cand-name-input { width: 20em; max-width: 100%; }
+.candidate .cand-name label { flex: none; }
+.cand-name-input { width: 20em; min-width: 0; flex: 0 1 auto; }
+fieldset.candidates { min-width: 0; }
 
 /* Rename: one field, what a name may be beneath it, why the one typed can't be, then Cancel and Rename. A name field
-   (here, and each rule's in Trust networks) red-outlined while what's typed can't be a name. */
+   (here, and each rule's in Trust a network) red-outlined while what's typed can't be a name. */
 dialog.dialog.narrow { width: min(520px, calc(100vw - 32px)); }
 .rename-form { margin-top: 12px; }
 .rename-form label { display: block; font-weight: 600; margin: 0 0 4px; }
@@ -360,6 +459,7 @@ dialog.dialog.narrow { width: min(520px, calc(100vw - 32px)); }
 .rename-form input[aria-invalid="true"], .cand-name-input[aria-invalid="true"] { border-color: var(--err); }
 .field-hint { font-size: 12px; margin: 4px 0 0; }
 .field-problem { font-size: 13px; margin: 4px 0 0; }
+dl.rule-facts { margin-top: 14px; }
 .trust-notes p { margin: 8px 0; }
 .trust-notes.stale { opacity: 0.5; }
 .refusal { font-weight: 600; }

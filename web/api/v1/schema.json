@@ -159,6 +159,10 @@
         "certificate": {
           "$ref": "#/$defs/CertificateID"
         },
+        "not_after": {
+          "$ref": "#/$defs/Date",
+          "description": "Until when its certificate is valid, once loaded."
+        },
         "rules": {
           "type": "array",
           "items": {
@@ -902,6 +906,10 @@
         "ssid_hidden": {
           "const": true,
           "description": "A Wi-Fi interface whose network's name macOS hides from the daemon (ipconfig prints none, or <redacted>, and Location doesn't allow reading it): State.location says what would show it. Absent otherwise."
+        },
+        "switched_off": {
+          "const": true,
+          "description": "Trusted, but SLL is switched off here: nothing listens on it. Absent otherwise."
         }
       },
       "additionalProperties": false,
@@ -1152,7 +1160,7 @@
         "services",
         "subnets"
       ],
-      "description": "GET /api/v1/networks/proposal: what Trust networks would do now."
+      "description": "GET /api/v1/networks/proposal: what Trust a network would do now."
     },
     "PublicKey": {
       "type": "object",
@@ -1283,6 +1291,14 @@
           "type": "integer",
           "minimum": 1,
           "description": "The active CA whose ranges hold its subnet."
+        },
+        "switched_off": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "The interfaces SLL is switched off on while this rule trusts them, by BSD name. Absent for none."
         }
       },
       "additionalProperties": false,
@@ -1515,6 +1531,10 @@
         },
         "certificate": {
           "$ref": "#/$defs/CertificateID"
+        },
+        "not_after": {
+          "$ref": "#/$defs/Date",
+          "description": "Until when its certificate is valid, once loaded."
         }
       },
       "additionalProperties": false,
@@ -1816,6 +1836,23 @@
     "Subnet": {
       "type": "string",
       "pattern": "^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}/([0-9]|[12][0-9]|3[0-2])$"
+    },
+    "SwitchRequest": {
+      "type": "object",
+      "properties": {
+        "interface": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "interface",
+        "on"
+      ],
+      "description": "POST /api/v1/networks/<id>/sll: SLL on or off on one interface the rule trusts now, by its BSD name."
     },
     "Target": {
       "type": "object",

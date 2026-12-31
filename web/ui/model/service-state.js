@@ -1,7 +1,7 @@
 // @ts-check
-// A service's state on the Services table (docs/DESIGN.md 5, 8), in a word or two, its colour and its tooltip: live;
-// no backend; waiting and why; off. "no backend" is a service the daemon has live (on, and SLL listening for it) when
-// nothing SLL can reach answers on 127.0.0.1:<port>: nobody listening there, or an app on ::1 alone. Two sources say
+// A service's state on the Services table (docs/DESIGN.md 5, 8), in a few words, its colour and its tooltip: Live; its app
+// not there; waiting; Off. "App not running" and its kin are for a service the daemon has live (on, and SLL listening
+// for it) when nothing SLL can reach answers on 127.0.0.1:<port>: nobody there, or an app on ::1 alone. Two sources say
 // so, and the newer decides: the page's own scan (store.processes, read at load, after a service change and on Scan
 // again; model/sockets-tree.js's listenerAt), and the daemon's record of the service's last connect, a device's
 // request's (the state's `backend`, by the daemon's clock, which is this Mac's). Neither saying nobody is there: live.
@@ -17,13 +17,23 @@ import { listenerAt } from "./sockets-tree.js";
 /** Whether anybody SLL can reach answers on a service's port, by one source, and when that source said so.
  * @typedef {{source: "scan" | "connect", at: number, answers: boolean, listener: ReturnType<typeof listenerAt>}} Verdict */
 
-/** A state as the daemon gives it, for the home page and every service that isn't live: "live", "waiting: <why>",
- * "off". @param {any} st @returns {StateBadge} */
+/** The daemon's reasons to wait that have a shorter word; its own words are the tooltip. @type {Record<string, string>} */
+const WAITING = {
+  "no network is trusted yet": "Waiting for a trusted network",
+  "the Mac isn't on a trusted network now": "Waiting for a trusted network",
+  "SLL is switched off on every trusted interface": "Waiting for a trusted network",
+};
+
+/** A state as the daemon gives it, for the home page and every service that isn't live: "Live"; "Waiting for a trusted
+ * network", or "Waiting: <why>" for a reason with no shorter word; "Off". @param {any} st @returns {StateBadge} */
 export function stateWords(st) {
   switch (st.state) {
-    case "live": return { word: "live", cls: "state-live", title: null };
-    case "waiting": return { word: "waiting: " + (st.reason || "why isn't known"), cls: "state-waiting", title: null };
-    default: return { word: "off", cls: "state-off", title: null };
+    case "live": return { word: "Live", cls: "state-live", title: null };
+    case "waiting": {
+      const why = st.reason || "why isn't known", short = WAITING[why];
+      return { word: short || "Waiting: " + why, cls: "state-waiting", title: short ? "Waiting: " + why : null };
+    }
+    default: return { word: "Off", cls: "state-off", title: null };
   }
 }
 
@@ -45,14 +55,16 @@ export function backendVerdict(v, scan) {
   return read || tried;
 }
 
-/** A service's state on the table: the daemon's, but "no backend" in place of live when the newer source says nobody
- * SLL can reach answers there, with why and from what source in its tooltip. @param {any} v @param {Scan | null} scan
- * @returns {StateBadge} */
+/** A service's state on the table: the daemon's, but amber in place of live when the newer source says nobody SLL can
+ * reach answers there: "App not running" (the scan found nothing on its port), "App not reachable" (it listens where
+ * SLL doesn't connect: ::1 alone), "App not answering" (a device's request couldn't connect); why, and from what source,
+ * in its tooltip. @param {any} v @param {Scan | null} scan @returns {StateBadge} */
 export function serviceState(v, scan) {
   if (v.state.state !== "live") return stateWords(v.state);
   const b = backendVerdict(v, scan);
   if (!b || b.answers) return stateWords(v.state);
-  return { word: "no backend", cls: "state-nobackend", title: noBackendWhy(v.port, b) };
+  const word = b.source === "connect" ? "App not answering" : b.listener ? "App not reachable" : "App not running";
+  return { word, cls: "state-nobackend", title: noBackendWhy(v.port, b) };
 }
 
 /** Why a live service has no backend, and from what source. @param {number} port @param {Verdict} b */

@@ -1,7 +1,7 @@
 // @ts-check
 // The page's state (docs/DESIGN.md 8): the last /api/v1/state and its ETag, and the page's own state, which no poll
 // touches: the controls as last drawn and the actions running, each dialog with its opener, the sockets pop-up's scan
-// and folds, the Process column's scan, the trust dialog's proposal and names, the rename. Adapted from smgw's web/ui/lib/store.js: no staging, grid, approver or
+// and folds, the Program column's scan, the trust dialog's proposal and names, a device's rename. Adapted from smgw's web/ui/lib/store.js: no staging, grid, approver or
 // builds. One store per page: the views get it, with the API and the page's own actions, as `page`.
 
 export function createStore() {
@@ -55,7 +55,7 @@ export function createStore() {
       },
     },
 
-    // The Services table's Process column (views/processes.js): the last scan the page asked for itself, at load, after
+    // The Services table's Program column (views/processes.js): the last scan the page asked for itself, at load, after
     // a service changed and on Scan again, never on the poll; when it was read, by the page's clock; why the newest one
     // failed, if it did. A newer scan aborts the one out, and that one's answer is dropped.
     processes: {
@@ -69,6 +69,9 @@ export function createStore() {
       /** @type {string | null} */
       failed: null,
     },
+
+    /** What the Edit dialogs are open on: a service's id, a rule's. @type {{service: string | null, rule: string | null}} */
+    editing: { service: null, rule: null },
 
     // The trust dialog: the newest proposal asked for (an older one still in flight is dropped), the interfaces ticked,
     // and the names typed for their rules, by interface (the rest are the proposal's): kept while it's open, whatever

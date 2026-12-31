@@ -3,7 +3,7 @@
 // dialog over the pop-up: its name (from the process's, to change), its port (the app's own, fixed), its WebSocket
 // switch, where it will answer (each trusted address, from the scan's `exposure`) and what's in the way there, then one
 // request, POST /api/v1/services {name, port, websocket?}: on at once, its id made by the daemon; then a fresh scan for
-// the pop-up and one for the Services' Process column. Adapted from smgw's
+// the pop-up and one for the Services' Program column. Adapted from smgw's
 // web/ui/views/expose-dialog.js: no id, listen port, cells, options or staging, and no Touch ID.
 
 import { $, el, labelNode } from "../lib/dom.js";

@@ -1,73 +1,82 @@
 // @ts-check
-// Server certificates and CAs (docs/DESIGN.md 3, 4): each CA's number, name, ranges, fingerprint and the rules using
-// it, then beneath it, as a tree, the server certificates it issued: each one's short fingerprint, until when, and
-// the addresses it names, a line each with the interface that has it now and the label of that one's rule (an address
-// no interface has now, bare). The state holds one server certificate per CA, naming the Mac's addresses in its
-// ranges; the tree takes as many as it's given. Then its problem; retired ones shown as such. Remove only a CA no rule
-// uses, saying its profile then has to go from each device. Replace the CAs opens its dialog: nothing replaces a CA
-// without that explicit step. New in SLL, from the certificate parts of smgw's web/ui/views/certificates.js and
-// options.js.
+// Certificates (docs/DESIGN.md 3, 4, 8): a card for each certificate authority, headed by a seal: its subnets, each with
+// the interfaces on it now as chips (the status bar's colours, model/status.js) or "Not in use"; until when; its
+// fingerprint, a link to its certificate; in it, a row for each server certificate it signed: the addresses it names, each
+// with the interface that has it now the same way; until when; its
+// fingerprint. Green while it's in use; a retired one grey, one that can't be used outlined in red with why. The state
+// holds one server certificate per CA; a card takes as many as it's given. Remove only for a CA no rule uses, saying its
+// profile then has to go from each device. Replace the CA opens its dialog: nothing replaces a CA without that explicit
+// step. New in SLL, from the certificate parts of smgw's web/ui/views/certificates.js and options.js.
 
-import { $, el } from "../lib/dom.js";
-import { day, grouped, list, shortSHA } from "../lib/format.js";
+import { $, cardHead, chip, el, field, notInUse, rowName, whereTable } from "../lib/dom.js";
+import { shortSHA } from "../lib/format.js";
 import { addressInterface } from "../model/iface.js";
+import { inSubnet } from "../model/networks.js";
+import { interfaceChip } from "../model/status.js";
 import { ask, control } from "./ask.js";
-import { certLink } from "./certificates.js";
-import { interfaceAndRule } from "./networks.js";
+import { certLink, validUntil } from "./certificates.js";
 
 /** @typedef {import("../lib/store.js").Page} Page */
 
-/** A CA's server certificates, as the tree draws them: the state's one, or none. @param {any} c @returns {any[]} */
+/** A CA's server certificates, as its card draws them: the state's one, or none. @param {any} c @returns {any[]} */
 export const serverCertificates = (c) => (c.server ? [c.server] : []);
+
+/** What the page calls a CA, on its card and heading its certificate. @param {number} n */
+export const caName = (n) => "Certificate authority (CA " + n + ")";
 
 /** @param {Page} page */
 export function renderCAs(page) {
   const s = page.store.state, ready = s.health.state === "ready";
-  const box = $("cas");
-  box.replaceChildren();
-  for (const c of s.cas) box.append(caCard(page, c, ready));
-  if (!s.cas.length) box.append(el("p", { class: "dim" }, "No CA yet. Trusting a network makes one, naming its subnet."));
+  $("cas").replaceChildren(...s.cas.map((/** @type {any} */ c) => caCard(page, c, ready)),
+    ...(s.cas.length ? [] : [el("p", { class: "dim" }, "None yet. Trusting a network makes one, for its subnet.")]));
   const active = s.cas.filter((/** @type {any} */ c) => !c.retired).length;
+  $("replace").textContent = active > 1 ? "Replace the CAs" : "Replace the CA";
   control(page, "replace", $("replace"), !ready || (!active && !s.rules.length));
+}
+
+/** What a CA is for, under its name; a retired one says what became of it. @param {any} c */
+function caLine(c) {
+  if (c.retired) return "Retired: a newer one took its place";
+  return "Installed on the enrolled devices" + (c.rules.length ? "" : ". No trust rule uses it");
+}
+
+/** A CA's subnets, each with the interfaces on it now; none for one that serves nothing. @param {any} c @param {any} s */
+function subnetTable(c, s) {
+  const serves = !c.retired && !c.problem;
+  return whereTable("Subnets", c.ranges.map((/** @type {string} */ range) => {
+    const on = !serves ? [] : s.interfaces.filter((/** @type {any} */ i) => i.trusted && i.address && inSubnet(i.address, range));
+    return [range, on.length ? on.map((/** @type {any} */ i) => chip(interfaceChip(i, s)))
+      : notInUse(serves ? "This Mac isn't on this subnet now" : "This CA serves nothing now")];
+  }));
 }
 
 /** @param {Page} page @param {any} c @param {boolean} ready */
 function caCard(page, c, ready) {
-  const label = "CA " + c.number;
-  const rows = [
-    el("dt", {}, "Names"), el("dd", { class: "value" }, c.ranges.join(", ")),
-    el("dt", {}, "SHA-256"), el("dd", { class: "fp" }, c.certificate
-      ? certLink(page, c.certificate, grouped(c.sha256), "ca", label, "Show " + label + "'s certificate")
-      : el("span", { class: "dim" }, "not loaded")),
-    el("dt", {}, "Used by"), el("dd", {}, c.rules.length ? list(c.rules) : el("span", { class: "dim" }, "no rule")),
-  ];
-  const servers = serverCertificates(c);
-  return el("div", { class: "ca" + (c.retired ? " retired" : "") + (c.problem ? " troubled" : ""), "data-ca": String(c.number) },
-    el("h3", {}, label, c.name ? el("span", { class: "dim ca-name" }, " · " + c.name) : null,
-      c.retired ? el("span", { class: "retired-badge" }, "retired") : null),
-    el("dl", { class: "kv" }, ...rows),
-    servers.length ? el("ul", { class: "server-certs", "aria-label": label + "'s server certificates" },
-      ...servers.map((v) => serverItem(page, label, v)))
-      : c.retired ? null : el("ul", { class: "server-certs" }, el("li", { class: "server-cert dim" }, "no server certificate now")),
-    c.problem ? el("p", { class: "no" }, "Can't be used: " + c.problem) : null,
-    c.rules.length ? el("p", { class: "dim" }, "Remove " + (c.rules.length === 1 ? "its rule" : "its rules") + " first to remove it.")
-      : el("p", {}, removeCA(page, c, ready)));
+  const s = page.store.state, good = !c.retired && !c.problem, servers = serverCertificates(c), removable = !c.rules.length;
+  return el("div", { class: "card" + (good ? " good" : "") + (c.retired ? " plain retired" : "") + (c.problem ? " troubled" : ""),
+    "data-ca": String(c.number) },
+  cardHead({ mark: "seal", idle: !good, title: caName(c.number), titleTip: c.name || null, line: [caLine(c)] },
+    subnetTable(c, s), validUntil(page, c.not_after), field("Fingerprint", c.certificate ? certLink(page, c.certificate, shortSHA(c.sha256), "ca", caName(c.number))
+      : el("span", { class: "dim" }, "Not loaded"), "fp")),
+  c.problem ? el("p", { class: "card-row no" }, "Can't be used: " + c.problem) : null,
+  ...(servers.length ? servers.map((v) => serverRow(page, c, v))
+    : c.retired || c.problem ? [] : [el("div", { class: "card-row dim" }, "No server certificate now")]),
+  removable ? el("div", { class: "card-row edit-remove" }, removeCA(page, c, ready),
+    el("span", { class: "dim" }, "Then remove its profile from each device too.")) : null);
 }
 
-/** A server certificate in its CA's tree: "server certificate <short fingerprint> until <day>", the fingerprint a link
- * to its pop-up; beneath it, "naming:" and a line for each address it names. @param {Page} page @param {string} label
- * @param {any} v */
-function serverItem(page, label, v) {
+/** @param {Page} page @param {any} c @param {any} v */
+function serverRow(page, c, v) {
   const s = page.store.state;
-  return el("li", { class: "server-cert", "data-server": v.sha256 },
-    el("div", { class: "server-line" }, "server certificate ",
-      el("span", { class: "fp" }, certLink(page, v.certificate, shortSHA(v.sha256), "server", label + "'s server certificate")),
-      " until " + day(v.not_after)),
-    el("div", { class: "server-naming" }, el("span", { class: "dim" }, "naming:"),
-      v.addresses.length ? el("ul", { class: "plain addresses" }, ...v.addresses.map((/** @type {string} */ a) => {
-        const i = addressInterface(a, s);
-        return el("li", {}, el("span", { class: "value" }, a), ...(i ? [" ", ...interfaceAndRule(i, s)] : []));
-      })) : el("span", { class: "dim" }, "no address yet")));
+  return el("div", { class: "card-row server-row", "data-server": v.sha256 },
+    rowName("certificate", "Server certificate"),
+    v.addresses.length ? whereTable("Addresses", v.addresses.map((/** @type {string} */ a) => {
+      const i = addressInterface(a, s);
+      // The address stands beside it already, so the chip leaves it out.
+      return [a, i ? chip({ ...interfaceChip(i, s), lead: "" }) : notInUse("No interface has this address now")];
+    })) : field("Addresses", "None yet", "where"),
+    validUntil(page, v.not_after),
+    field("Fingerprint", certLink(page, v.certificate, shortSHA(v.sha256), "server", "Server certificate", "Show CA " + c.number + "'s server certificate"), "fp"));
 }
 
 /** @param {Page} page @param {any} c @param {boolean} ready */

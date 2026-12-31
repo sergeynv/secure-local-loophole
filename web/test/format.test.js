@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clock, day, daysBetween, expiry, explain, grouped, list, local, noAnswer, pairs, seen, sentence, untilText, when }
+import { clock, day, daysBetween, expiry, explain, grouped, list, local, noAnswer, pairs, recent, seen, sentence, shortSHA, untilText, when }
   from "../ui/lib/format.js";
 import { closedText, setupOpen, setupSteps } from "../ui/model/devices.js";
 import { hiddenName, LOCATION_SETTINGS } from "../ui/model/networks.js";
@@ -16,6 +16,8 @@ import { fixture } from "./fixtures.js";
 
 test("fingerprints, lists, sentences", () => {
   assert.equal(grouped("b8d2".repeat(4)), "B8D2 B8D2 B8D2 B8D2");
+  assert.equal(shortSHA("f638ccc8" + "0".repeat(48) + "ed8ac73f"), "F638 CCC8 … ED8A C73F", "two groups, then two: one short form everywhere");
+  assert.deepEqual([shortSHA("b8d2".repeat(4)), shortSHA(""), shortSHA(null)], ["B8D2 B8D2 B8D2 B8D2", "", ""], "nothing left out: no dots");
   assert.equal(pairs("5e503e"), "5E 50 3E");
   assert.deepEqual([list([]), list(["a"]), list(["a", "b"]), list(["a", "b", "c"])], ["", "a", "a and b", "a, b and c"]);
   assert.equal(sentence("the page's token is missing or wrong: reload the page"), "The page's token is missing or wrong: reload the page.");
@@ -71,10 +73,14 @@ test("calendar days between two times, by the local calendar, across months, yea
   });
 });
 
-test("when a device was last seen: Today, Yesterday, by the local calendar day, else its day and time", () => {
+test("when a device was last seen: minutes ago within the hour; then Today, Yesterday, by the local calendar day, else its day and time", () => {
   inZone("UTC", () => {
     const now = Date.parse("2026-12-25T09:00:00Z");
     assert.equal(seen("2026-12-25T07:23:41Z", now), "Today, 07:23");
+    assert.deepEqual(["08:59:30", "08:59:00", "08:58:01", "08:46:00", "08:00:01", "08:00:00", "09:00:30"].map((t) => seen("2026-12-25T" + t + "Z", now)),
+      ["Just now", "1 minute ago", "1 minute ago", "14 minutes ago", "59 minutes ago", "Today, 08:00", "Just now"]);
+    assert.deepEqual(["08:00:01", "08:00:00", "09:00:30", "09:02:00"].map((t) => recent("2026-12-25T" + t + "Z", now)), [true, false, true, false]);
+    assert.equal(recent(undefined, now), false);
     assert.equal(seen("2026-12-25T00:00:00Z", now), "Today, 00:00", "since midnight: today");
     assert.equal(seen("2026-12-24T23:59:59Z", now), "Yesterday, 23:59", "a minute before midnight: yesterday");
     assert.equal(seen("2026-12-24T00:00:00Z", now), "Yesterday, 00:00");

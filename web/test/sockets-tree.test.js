@@ -1,6 +1,6 @@
 // @ts-check
 // The sockets pop-up in the DOM tier (docs/DESIGN.md 5, 8): it scans only while it's open (nothing of its own before,
-// beside the Services' Process column's one scan at load; one scan as it opens, one more every 3 s while it stays open,
+// beside the Services' Program column's one scan at load; one scan as it opens, one more every 3 s while it stays open,
 // none once it closes, no timer left, the scan in flight aborted and a late answer dropped); its tree is grouped by interface and address as the scan has it, folds kept by key across
 // scans and reopenings; each loopback line offers Expose, the service already there, or why not; a failed scan is said
 // inside it. Over fixtures/v1/sockets/desk.json. Adapted from smgw's web/test/sockets-tree.test.js, whose tree was on
@@ -24,7 +24,7 @@ const top = (p) => [...p.$("sockets-tree").children].map((li) => li.getAttribute
 
 test("the pop-up scans only while it's open", { skip: SKIP }, async () => {
   const p = await openPage();
-  assert.equal(scans(p), 1, "none of its own before it opens: the one at load is the Process column's");
+  assert.equal(scans(p), 1, "none of its own before it opens: the one at load is the Program column's");
   await p.tick(3000);
   await p.tick(3000);
   assert.equal(scans(p), 1, "the state's poll scans nothing");
@@ -78,7 +78,7 @@ test("an answer that arrives after it closed is dropped, the scan aborted; a tic
   hold = true;
   p.intervals.filter((t) => t.live).forEach((t) => t.task());
   await settle();
-  assert.equal(scans(p), 3, "the Process column's at load, the pop-up's as it opened, and its tick's");
+  assert.equal(scans(p), 3, "the Program column's at load, the pop-up's as it opened, and its tick's");
   p.intervals.filter((t) => t.live && t !== p.intervals[0]).forEach((t) => t.task());
   await settle();
   assert.equal(scans(p), 3, "no second scan while one is out");
@@ -182,7 +182,7 @@ test("each loopback line's offer: Expose, the service there already, or why not;
   assert.ok(row.classList.contains("flash"), "Dashboard's row is marked");
   assert.equal(p.document.activeElement, p.page.store.controls.get("service-enabled|dashboard"), "its switch takes the focus");
   await p.tick(3000);
-  assert.equal(scans(p), 2, "and the scanning stopped: the Process column's at load, the pop-up's as it opened");
+  assert.equal(scans(p), 2, "and the scanning stopped: the Program column's at load, the pop-up's as it opened");
   await p.close();
 });
 

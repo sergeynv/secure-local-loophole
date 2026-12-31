@@ -49,6 +49,12 @@ final class FakeGateway: AdminGateway, @unchecked Sendable {
         rule.id = newID
         return result(RuleRenamed(from: id, rule: rule, ca: 1, message: "renamed"))
     }
+    func switchSLL(network id: String, interface bsd: String, on: Bool) async -> AdminResult<SLLSwitched> {
+        note("sll \(id) \(bsd) \(on ? "on" : "off")")
+        var rule = Samples.wifiRule
+        rule.setSwitchedOff(!on, on: bsd)
+        return result(SLLSwitched(rule: rule, ca: 1, message: "switched"))
+    }
     func replaceCAs(subnets: [IPv4CIDR]) async -> AdminResult<CAReplaced> {
         note("replace \(subnets.map(\.description).joined(separator: ","))")
         return result(CAReplaced(newCA: CARecord(number: 2, ranges: subnets), retired: [1], message: "replaced"))
@@ -393,6 +399,7 @@ final class AdminAPITests: XCTestCase {
             "POST /api/v1/networks/trust": (post("/api/v1/networks/trust", #"{"interfaces":["en0"],"subnets":["10.20.30.0/23"]}"#), "Action"),
             "POST /api/v1/networks/{network}/remove": (post("/api/v1/networks/office-wifi/remove"), "Action"),
             "POST /api/v1/networks/{network}/rename": (post("/api/v1/networks/office-wifi/rename", #"{"id":"floor-3-wifi"}"#), "Action"),
+            "POST /api/v1/networks/{network}/sll": (post("/api/v1/networks/office-wifi/sll", #"{"interface":"en0","on":false}"#), "Action"),
             "POST /api/v1/cas/replace": (post("/api/v1/cas/replace", #"{"subnets":["10.20.30.0/23","10.20.40.0/23"]}"#), "Action"),
             "POST /api/v1/cas/{ca}/remove": (post("/api/v1/cas/1/remove"), "Action"),
             "POST /api/v1/services": (post("/api/v1/services", #"{"name":"Dashboard","port":5173}"#), "ServiceRecord"),
@@ -472,6 +479,14 @@ final class AdminAPITests: XCTestCase {
             ("/api/v1/networks/trust", #"{"interfaces":["en0"],"subnets":["10.20.30.0/23"],"ids":["office-wifi"]}"#),
             ("/api/v1/networks/trust", #"{"interfaces":["en0"],"subnets":["10.20.30.0/23"],"ids":{"en8":"office-wifi"}}"#),
             ("/api/v1/networks/trust", #"{"interfaces":["en0"],"subnets":["10.20.30.0/23"],"ids":{"en0":7}}"#),
+            ("/api/v1/networks/office-wifi/sll", "{}"),
+            ("/api/v1/networks/office-wifi/sll", #"{"interface":"en0"}"#),
+            ("/api/v1/networks/office-wifi/sll", #"{"on":false}"#),
+            ("/api/v1/networks/office-wifi/sll", #"{"interface":"en0","on":0}"#),
+            ("/api/v1/networks/office-wifi/sll", #"{"interface":"en0","on":"off"}"#),
+            ("/api/v1/networks/office-wifi/sll", #"{"interface":"en0;rm","on":false}"#),
+            ("/api/v1/networks/office-wifi/sll", #"{"interface":"en0","on":false,"rule":"x"}"#),
+            ("/api/v1/networks/Office_WiFi/sll", #"{"interface":"en0","on":false}"#),
             ("/api/v1/setup/cancel", "not json"),
             ("/api/v1/location/request", #"{"ask":true}"#),
         ]
@@ -503,6 +518,7 @@ final class AdminAPITests: XCTestCase {
         XCTAssertNil(try SetupBody.parse(try fixture("setup-default")))
         XCTAssertEqual(try NameBody.parse(try fixture("name")), "Kitchen iPad")
         XCTAssertEqual(try RenameBody.parse(try fixture("rename")), "floor-3-wifi")
+        XCTAssertEqual(try SLLBody.parse(try fixture("sll")), SLLBody(interface: "en8", on: false))
         XCTAssertNoThrow(try EmptyBody.parse(try fixture("empty")))
         XCTAssertNoThrow(try EmptyBody.parse(Data()))
     }
@@ -531,6 +547,8 @@ final class AdminAPITests: XCTestCase {
         _ = await u.handle(post("/api/v1/networks/office-wifi/rename", #"{"id":"floor-3-wifi"}"#))
         // An id that can't be one still reaches the daemon, which says why (422): the body is well formed.
         _ = await u.handle(post("/api/v1/networks/office-wifi/rename", #"{"id":"Floor 3"}"#))
+        _ = await u.handle(post("/api/v1/networks/office-wifi/sll", #"{"interface":"en0","on":false}"#))
+        _ = await u.handle(post("/api/v1/networks/office-ethernet/sll", #"{"interface":"en8","on":true}"#))
         _ = await u.handle(post("/api/v1/cas/replace", #"{"subnets":["10.20.30.0/23"]}"#))
         _ = await u.handle(post("/api/v1/cas/12/remove", ""))
         _ = await u.handle(post("/api/v1/services/notes", #"{"websocket":true}"#))
@@ -546,7 +564,8 @@ final class AdminAPITests: XCTestCase {
         _ = await u.handle(request(.GET, "/api/v1/log?n=5000"))
         XCTAssertEqual(g.calls, [
             "trust en0,en8 10.20.30.0/23,10.20.40.0/23", "remove rule office-wifi", "rename rule office-wifi floor-3-wifi",
-            "rename rule office-wifi Floor 3", "replace 10.20.30.0/23", "remove ca 12",
+            "rename rule office-wifi Floor 3", "sll office-wifi en0 off", "sll office-ethernet en8 on",
+            "replace 10.20.30.0/23", "remove ca 12",
             "change notes - true -", "remove service notes", "setup 10.20.40.15", "setup -", "cancel", "remove device \(device)",
             "rename \(device) Kitchen iPad", "location", "proposal all", "proposal en8", "log 1000",
         ])
